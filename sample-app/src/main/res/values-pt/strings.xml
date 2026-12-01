@@ -130,6 +130,12 @@
     <string name="flow_starting_subtitle">Isso pode levar um momento dependendo do emissor ou verificador - aguarde um instante.</string>
     <string name="flow_cancel">Cancelar</string>
     <string name="flow_close">Fechar</string>
+    <string name="response_code_title">Apresentação entregue</string>
+    <string name="response_code_explainer">Mostre este código (ou o QR) na página do verificador onde começou - ele conclui a verificação lá.</string>
+    <string name="response_code_scan_hint">Ou digitalize este no dispositivo inicial:</string>
+    <string name="response_code_qr_description">O código QR do URL de conclusão</string>
+    <string name="response_code_open">Abrir aqui</string>
+    <string name="response_code_done">Concluído</string>
     <string name="flow_error_title">Falha no Fluxo</string>
     <string name="flow_step_parsing_offer">Lendo oferta de credencial…</string>
     <string name="flow_step_offer_parsed">Oferta de credencial analisada</string>

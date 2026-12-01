@@ -130,6 +130,12 @@
     <string name="flow_starting_subtitle">Αυτό μπορεί να διαρκέσει λίγο ανάλογα με τον εκδότη ή τον επαληθευτή - περιμένετε λίγο.</string>
     <string name="flow_cancel">Ακύρωση</string>
     <string name="flow_close">Κλείσιμο</string>
+    <string name="response_code_title">Η παρουσίαση παραδόθηκε</string>
+    <string name="response_code_explainer">Δείξτε αυτόν τον κωδικό (ή το QR) στη σελίδα του επαληθευτή από την οποία ξεκινήσατε - ολοκληρώνει τον έλεγχο εκεί.</string>
+    <string name="response_code_scan_hint">Ή σκανάρετε αυτό στη συσκευή εκκίνησης:</string>
+    <string name="response_code_qr_description">Ο κωδικός QR του URL ολοκλήρωσης</string>
+    <string name="response_code_open">Άνοιγμα εδώ</string>
+    <string name="response_code_done">Τέλος</string>
     <string name="flow_error_title">Η Ροή Απέτυχε</string>
     <string name="flow_step_parsing_offer">Ανάγνωση προσφοράς πιστοποιητικού…</string>
     <string name="flow_step_offer_parsed">Η προσφορά πιστοποιητικού αναλύθηκε</string>
