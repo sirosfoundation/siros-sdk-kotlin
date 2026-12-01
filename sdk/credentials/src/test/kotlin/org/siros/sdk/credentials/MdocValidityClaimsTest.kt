@@ -90,4 +90,35 @@ class MdocValidityClaimsTest {
         assertNull(statusList(claims)!!["idx"])
         assertNull(TokenStatusList.extractReference(claims))
     }
+
+    /**
+     * #451's follow-up: the record's `expiresAt` is only ever the SD-JWT `exp`,
+     * so an mdoc's expiry lives in the MSO — `mdocValidUntilEpochSeconds` reads
+     * it live, and the match's expiry filter consults it when the record's own
+     * field is null (an expired nym_auth credential was offered on-device
+     * because the null-expiry fail-open branch kept it).
+     */
+    @Test
+    fun mdocValidUntilEpochSeconds_readsTheMsoValidityLive() {
+        val valid = credential(statusListIdx = CBORObject.FromObject(1))
+        val until = CredentialUtils.mdocValidUntilEpochSeconds(valid)
+        assertNotNull("the MSO's validUntil reads as epoch seconds", until)
+        assertEquals(
+            java.time.Instant.parse("2027-01-01T00:00:00Z").epochSecond,
+            until,
+        )
+    }
+
+    @Test
+    fun mdocValidUntilEpochSeconds_isNullForOtherFormatsAndUnreadableCredentials() {
+        val jwt = StoredCredential(
+            id = 2, format = "dc+sd-jwt", raw = "a.b.c", batchId = 2, instanceId = 0,
+        )
+        assertNull("a non-mdoc is not this helper's question", CredentialUtils.mdocValidUntilEpochSeconds(jwt))
+        val unreadable = StoredCredential(
+            id = 3, format = "mso_mdoc", raw = "not-base64-cbor", batchId = 3, instanceId = 0,
+        )
+        assertNull("an unreadable credential answers null — the caller's offer rule stands",
+            CredentialUtils.mdocValidUntilEpochSeconds(unreadable))
+    }
 }
