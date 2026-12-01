@@ -318,6 +318,27 @@ presents
     fun onFlowComplete(flowId: String, redirectUri: String? = null, matchedNothing: Boolean = false) {}
 
     /**
+     * Called when a presentation completes carrying the §14.2 Response
+     * Code — the verifier's one-time completion-gate code (wallet-core
+     * #138 relays the engine's `response_code` beside the
+     * `redirect_uri`; the code's only source is the verifier's answer —
+     * the SDK never generates or caches it). The cross-device relay: the
+     * code must reach the STARTING browser out-of-band — display it, or
+     * render the `redirectUri` (whose query carries it) as a QR.
+     * Opening the `redirectUri` on the wallet's own browser only
+     * completes the flow same-device (the §14.2 gate contract,
+     * verifier-core #136: the flow cookie is on the starting browser).
+     * Fires beside [onFlowComplete] when the completion payload carried
+     * the code (the [onNoMatchingCredential] precedent: both fire).
+     *
+     * @param responseCode The one-time gate code (URL-safe base64,
+     *   exactly as the verifier's answer carried it).
+     * @param redirectUri The completion URL the code rides — the QR the
+     *   starting browser scans; the same-device open still works.
+     */
+    fun onPresentationResponseCode(flowId: String, responseCode: String, redirectUri: String? = null) {}
+
+    /**
      * Called when a flow fails.
      *
      * @param redirectUri Some verifiers return a `redirect_uri` even from

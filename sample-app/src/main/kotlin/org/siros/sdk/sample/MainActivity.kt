@@ -324,6 +324,7 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
     val errorMessage by viewModel.errorMessage.collectAsState()
     val infoMessage by viewModel.infoMessage.collectAsState()
     val flowErrorDialog by viewModel.flowErrorDialog.collectAsState()
+    val presentationGate by viewModel.presentationGate.collectAsState()
     val pendingWscdChoice by viewModel.pendingWscdChoice.collectAsState()
     val pendingPinEntry by viewModel.pendingPinEntry.collectAsState()
     val pendingTransportChoice by viewModel.pendingTransportChoice.collectAsState()
@@ -412,6 +413,16 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                 }
             },
         )
+    }
+
+    // The §14.2 completion gate (verifier-core #136's contract): the
+    // one-time code a gated presentation carried, with the completion URL
+    // as a QR — the out-of-band material for the starting browser (a
+    // QR-scanned presentation's starting browser is on another device).
+    // Rendered here beside the other app-global dialogs for the same
+    // reason they are: the flow can complete under any screen.
+    presentationGate?.let { gate ->
+        ResponseCodeDialog(gate, onDismiss = viewModel::dismissPresentationGate)
     }
 
     // The SDK asking which registered WSCD plugin to use for an upcoming

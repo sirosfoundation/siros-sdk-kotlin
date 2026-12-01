@@ -194,6 +194,14 @@
     <string name="flow_cancel">Cancel</string>
     <string name="flow_close">Close</string>
     <string name="flow_error_title">Flow Failed</string>
+    <!-- The §14.2 completion gate (verifier-core #136): the one-time code a
+         gated presentation carried - the out-of-band sheet. -->
+    <string name="response_code_title">Presentation Delivered</string>
+    <string name="response_code_explainer">Show this code (or the QR) to the verifier\'s page you started from - it completes the check-in there.</string>
+    <string name="response_code_scan_hint">Or scan this on the starting device:</string>
+    <string name="response_code_qr_description">The completion URL QR code</string>
+    <string name="response_code_open">Open here</string>
+    <string name="response_code_done">Done</string>
 
     <!-- Flow step labels (localized display of go-wallet-backend's FlowStep
          tokens - see internal/engine/messages.go). flow_step_unknown is the
