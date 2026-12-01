@@ -5043,7 +5043,10 @@ class SirosWallet private constructor(
             )
         }
 
-        val allCreds = credentialStore.getAll()
+        // The candidates exclude the expired (getCredentials' filter): an
+        // expired credential can never satisfy the sign step that follows
+        // the consent - found on-device validating the SDK.
+        val allCreds = getCredentials()
         val dcqlOutput = if (request.dcqlQuery != null) {
             CredentialMatcher.matchDcql(
                 request.dcqlQuery, allCreds, zkSystemIds, circuitZkSupport,
@@ -5399,8 +5402,8 @@ class SirosWallet private constructor(
         val consentHandler = currentCoroutineContext()[DcApiPresentationConsentHandler]?.handler ?: presentationConsentHandler
             ?: refuse("no-consent-handler", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.CONSENT_UNAVAILABLE)
 
-        // Plan, validate, match.
-        val allCreds = credentialStore.getAll()
+        // Plan, validate, match. The candidates exclude the expired.
+        val allCreds = getCredentials()
         val output = CredentialMatcher.matchDcql(query, allCreds, zkSystemIds, support, request.clientMetadata)
         val results = output.queryResults
 
@@ -12543,7 +12546,16 @@ class SirosWallet private constructor(
         // ConsentTicket's doc comment) only so direct-invocation tests of this function alone need not know about it.
         ticket: ConsentTicket = issueConsentTicket(flowId),
     ): org.siros.sdk.transport.wmp.openid4x.MatchResult {
-        val allCreds = credentialStore.getAll()
+        // The candidates: the store's credentials EXCLUDING the expired ones.
+        // An expired credential can never satisfy the sign step that follows
+        // the consent (the validity test refuses it — found on-device while
+        // validating the SDK: the match offered an expired credential, the
+        // consent showed it, and the presentation predictably failed). The
+        // record carries `expiresAt` (the mdoc MSO's validUntil / the
+        // SD-JWT's exp, derived at hydration); a credential whose expiry is
+        // unknown (never hydrated) is still offered — never hidden for a
+        // hydration gap. The same filter `getCredentials` applies.
+        val allCreds = getCredentials()
         // The verifier the request named, as the engine resolved it (the
         // match ask's `verifier` object - name, client_id, trusted,
         // framework): recorded as THIS flow's trust result, so the consent
@@ -13328,7 +13340,10 @@ class SirosWallet private constructor(
                 val consentTicket = ConsentTicket(engineEpoch, msg.flowId)
                 try {
                     Timber.d("Match request for flow ${msg.flowId}")
-                    val allCreds = credentialStore.getAll()
+                    // The candidates exclude the expired (getCredentials'
+                    // filter): an expired credential can never satisfy the
+                    // sign step that follows the consent.
+                    val allCreds = getCredentials()
                     val listener = eventListener
 
                     // Filter credentials using DCQL query from the verifier
@@ -15582,7 +15597,10 @@ class SirosWallet private constructor(
                     ?: verifierInfo?.get("client_id")?.jsonPrimitive?.contentOrNull
                 val verifierName = rawVerifierName?.let { ClientIdScheme.parse(it).displayName }
 
-                val allCreds = credentialStore.getAll()
+                // The candidates exclude the expired (getCredentials'
+                // filter): an expired credential can never satisfy the sign
+                // step that follows the consent.
+                val allCreds = getCredentials()
                 // "mso_mdoc_zk" queries match here on purpose - see the same
                 // note in the matchRequests() collector: sign_presentation's
                 // ZK branch serves this transport, and reads these results

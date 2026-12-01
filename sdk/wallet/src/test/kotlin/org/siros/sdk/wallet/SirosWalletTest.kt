@@ -7229,6 +7229,79 @@ class SirosWalletTest {
     }
 
     @Test
+    fun connectEngine_matchRequest_does_not_offer_expired_credentials() = runTest(dispatcher) {
+        // Found on-device while validating the SDK: the match offered an
+        // expired credential, the consent showed it, and the presentation
+        // predictably failed at the sign step's validity test. The record
+        // carries expiresAt (the mdoc MSO's validUntil / the SD-JWT's exp);
+        // the match candidates filter it the same way getCredentials does —
+        // and a credential whose expiry is UNKNOWN (never hydrated, null) is
+        // still offered, never hidden for a hydration gap.
+        val matchFlow = MutableSharedFlow<MatchRequestMessage>()
+        val listener = mockk<WalletEventListener>()
+        val now = System.currentTimeMillis() / 1000
+        val store = FakeCredentialStore(
+            mutableListOf(
+                StoredCredential(
+                    id = 1L, format = "dc+sd-jwt", raw = "raw-expired",
+                    metadata = CredentialMetadata(name = "Expired", vct = "urn:example:vct"),
+                    batchId = 1L, instanceId = 0,
+                    expiresAt = now - 60,
+                ),
+                StoredCredential(
+                    id = 2L, format = "dc+sd-jwt", raw = "raw-fresh",
+                    metadata = CredentialMetadata(name = "Fresh", vct = "urn:example:vct"),
+                    batchId = 2L, instanceId = 0,
+                    expiresAt = now + 60,
+                ),
+                StoredCredential(
+                    id = 3L, format = "dc+sd-jwt", raw = "raw-unknown",
+                    metadata = CredentialMetadata(name = "Unknown expiry", vct = "urn:example:vct"),
+                    batchId = 3L, instanceId = 0,
+                ),
+            )
+        )
+        coEvery { listener.onCredentialSelectionRequired(any()) } returns listOf(2L)
+        val engine = mockEngineConstructor(matchRequests = matchFlow)
+        val keystore = mockk<KeystoreManager>()
+        every { keystore.isUnlocked } returns false
+        every { keystore.listKeys() } returns listOf(KeyInfo("test-kid", "ES256", 0L))
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(
+                WalletState.Ready(userId = "user-1", displayName = "Alice", credentials = store.getAll())
+            ),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "credentialStore" to store,
+            "keystore" to keystore,
+            "eventListener" to listener,
+            "lastTrustResults" to mutableMapOf<String, TrustResult>(),
+            "_presentationHistory" to mutableListOf<PresentationRecord>(),
+        )
+
+        invokeConnectEngine(wallet, "app-token")
+        advanceUntilIdle()
+        matchFlow.emit(MatchRequestMessage(flowId = "flow-match-expired", dcqlQuery = null))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            listener.onCredentialSelectionRequired(
+                match<PresentationRequest> { request ->
+                    // The expired one is absent; the fresh and the
+                    // unknown-expiry ones are both offered.
+                    request.candidates.map { it.id } == listOf(2L, 3L)
+                },
+            )
+        }
+        verify(exactly = 1) {
+            engine.sendMatchResponse(
+                "flow-match-expired",
+                match<List<CredentialMatch>> { matches -> matches.map { it.credentialId } == listOf("2") },
+            )
+        }
+    }
+
+    @Test
     fun aBufferedMatchRequestOnAReplacedEngine_isStillRefusedAfterTheSecondConnectEngine_evenWithoutSuspending() = runTest(dispatcher) {
         // Defence in depth (go-wallet-backend#502/PR #346 follow-up, issue #345, round 4's engine-side analog of
         // finding #1): the matchRequests() collector builds its ticket from engineEpoch (captured once, when THIS
