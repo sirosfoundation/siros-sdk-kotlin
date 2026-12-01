@@ -95,6 +95,27 @@ class AuxiliaryDataV01Test {
     private fun entry(path: String = """["ssc"]""", opening: String = openingB64, alg: String = "sha-256", type: String = "hash_commitment") =
         """{"type":"$type","alg":"$alg","path":$path,"opening":"$opening"}"""
 
+    /**
+     * The cross-repo contract pin (issuer-core's issuance_e2e's opening
+     * oracle ↔ this reader ↔ the mini-wallet's secretSeedOf): the
+     * delivered ssc entry - the §4.1 vocabulary exactly ({alg, opening,
+     * path, type}; the encoding member's return broke every strict
+     * wallet, issuer-core issue #39), sha-256, the [doctype, ssc] path,
+     * the 16-byte opening - parses to the exact bytes. The TS twin runs
+     * the SAME fixture (mini-wallet presenter.test.mjs), so drift on
+     * either side of the wire fails visibly in both readers.
+     */
+    @Test
+    fun theIssuersDeliveredSscEntry_parsesToTheExactBytes() {
+        val bytes = ByteArray(16) { it.toByte() }
+        val openingB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val delivered = """{"auxiliary_data":[{"alg":"sha-256","opening":"$openingB64","path":["eu.europa.ec.eudi.nym_auth.1","ssc"],"type":"hash_commitment"}]}"""
+        val md = Json.parseToJsonElement(delivered).jsonObject
+        val d = (AuxiliaryDataV01.parseDeliveries(md) as AuxiliaryParse.Parsed).deliveries.single()
+        assertEquals("the nym_auth doctype's own path", listOf("eu.europa.ec.eudi.nym_auth.1", "ssc"), d.path)
+        assertArrayEquals("the exact bytes back, never re-encoded", bytes, d.bytes)
+    }
+
     @Test
     fun deliveryParsesTheOpeningAsSixteenBytes_andMalformedFailsClosed() {
         val md = response(entry())
