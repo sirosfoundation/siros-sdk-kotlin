@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-01
+
+### Fixed
+
+- **The presentation match does not offer expired credentials (#451, found on-device validating the SDK)**: every presentation offer site (`handleWmpMatchRequest` both arms, the legacy engine match_request collector, the credential_selection flow action, `handleDCAPIRequestSerialized`, `handleCircuitZkDcApi`) read `credentialStore.getAll()` unfiltered — an expired credential was offered in the consent and the presentation predictably failed at the sign step's validity test. All offer sites now read `getCredentials()` (the record's `expiresAt` filter; unknown expiry stays offered — never hidden for a hydration gap). The sign/batch lookup sites keep `getAll()` deliberately (already-consented ids, not offers).
+- **The mdoc's own expiry — the MSO `validUntil`, read live in the filter (#452, #451's follow-up)**: the record's `expiresAt` is only ever set from the SD-JWT `exp` (issuance never sets it for mdoc), so an `mso_mdoc` credential's `expiresAt` is **always null** and #451's unknown-expiry fail-open branch kept offering the expired nym_auth credential (found on-device continuing the validation). `CredentialUtils.mdocValidUntilEpochSeconds` reads the MSO `validityInfo.validUntil` (the tag-0 RFC 3339 string) live from the credential's bytes; `getCredentials` consults it when the record's `expiresAt` is null — every offer site inherits it. **Device-validated: the expired credential is excluded from the presentation offer.**
+
 ## [0.26.0] - 2026-11-26
 
 ### Added
