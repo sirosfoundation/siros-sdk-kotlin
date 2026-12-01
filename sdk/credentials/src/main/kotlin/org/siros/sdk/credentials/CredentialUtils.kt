@@ -608,6 +608,24 @@ object CredentialUtils {
             parseJwtPayload(credential.raw)
         }
 
+    /**
+     * The mdoc credential's MSO `validUntil`, as epoch seconds — the record's
+     * `expiresAt` is only ever set from the SD-JWT `exp`, so an mdoc's expiry
+     * lives in its own bytes (the MSO validityInfo; #451's follow-up: the
+     * match's expiry filter read a null `expiresAt` on an expired nym_auth
+     * credential and offered it). Null for any other format, an unreadable
+     * credential, or a validityInfo without a validUntil — the caller's
+     * unknown-expiry rule (offer) stands.
+     */
+    fun mdocValidUntilEpochSeconds(credential: StoredCredential): Long? {
+        if (credential.format != "mso_mdoc") return null
+        val document = parseMdocDocument(credential) ?: return null
+        val mso = MdocCbor.decodeMso(document.issuerSigned.issuerAuth) ?: return null
+        val validUntil = mso["validityInfo"]?.get("validUntil") ?: return null
+        val text = validUntil.Untag().AsString()
+        return runCatching { java.time.Instant.parse(text).epochSecond }.getOrNull()
+    }
+
     private fun mdocValidityClaims(credential: StoredCredential): JsonObject? {
         val document = parseMdocDocument(credential) ?: return null
         val mso = MdocCbor.decodeMso(document.issuerSigned.issuerAuth)

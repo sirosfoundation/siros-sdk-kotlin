@@ -3083,6 +3083,14 @@ class SirosWallet private constructor(
     /**
      * Get credentials, excluding expired ones.
      *
+     * The expiry test, in order: the record's `expiresAt` (the SD-JWT `exp`
+     * at issuance), else — for an mdoc, whose `expiresAt` is never set — the
+     * MSO's own `validUntil` read live from the credential's bytes (#451's
+     * follow-up: an expired nym_auth credential was offered because its
+     * record's `expiresAt` was null and the null-expiry fail-open branch
+     * kept it; the mdoc's expiry lives in the MSO validityInfo, not the
+     * record). Unknown on both counts: still offered, never hidden.
+     *
      * @param includeExpired when true, returns all credentials including expired.
      */
     suspend fun getCredentials(includeExpired: Boolean = false): List<StoredCredential> {
@@ -3090,7 +3098,7 @@ class SirosWallet private constructor(
         if (includeExpired) return all
         val now = System.currentTimeMillis() / 1000
         return all.filter { cred ->
-            val exp = cred.expiresAt
+            val exp = cred.expiresAt ?: CredentialUtils.mdocValidUntilEpochSeconds(cred)
             exp == null || exp > now
         }
     }
