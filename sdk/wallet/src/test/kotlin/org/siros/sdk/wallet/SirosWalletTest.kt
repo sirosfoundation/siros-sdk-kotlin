@@ -16906,6 +16906,91 @@ class SirosWalletTest {
         assertTrue("the mid-batch attach failure is a flow error, not success: ${wallet.state.value}", wallet.state.value is WalletState.Ready)
     }
 
+    /**
+     * The §14.2 relay (verifier-core #136's gate contract, wallet-core
+     * #138's payload): a presentation completion carrying the response
+     * code fires BOTH the completion and the new out-of-band callback —
+     * the code's only source is the verifier's answer, and the
+     * redirectUri it rides is the QR the starting browser scans.
+     */
+    @Test
+    fun wmpPresentation_theResponseCodeRelay_firesBothTheCompletionAndTheOutOfBandCallback() = runTest(dispatcher) {
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        val flowId = "flow-142"
+        val keystore = org.siros.sdk.keystore.JweKeystore()
+        keystore.unlock(ByteArray(32) { it.toByte() }, ByteArray(0), ByteArray(32) { 5 }, "info".toByteArray())
+        val store = KeystoreMirroringStore(keystore, mirror = false)
+        val sessionStore = mockk<SessionStore>(relaxed = true)
+        val apiClient = mockk<BackendApiClient>(relaxed = true)
+        every { sessionStore.privateDataJwe } returns null
+        coEvery { apiClient.updatePrivateData(any()) } returns buildJsonObject {}
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(
+                WalletState.FlowActive(
+                    userId = "user-1", displayName = "Alice", flowId = flowId,
+                    flowType = "presentation", status = "in_progress", credentials = emptyList(),
+                ),
+            ),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "credentialStore" to store,
+            "keystore" to keystore,
+            "sessionStore" to sessionStore,
+            "apiClient" to apiClient,
+            "blindIssuance" to BlindIssuance(),
+            "eventListener" to listener,
+        )
+        val result = Json.parseToJsonElement(
+            """
+            {"redirect_uri":"https://verifier.example/vp/complete?response_code=Q09ERQ","response_code":"Q09ERQ"}
+            """.trimIndent(),
+        ).jsonObject
+        wallet.onWmpFlowCompleteForTest(flowId, result)
+        advanceUntilIdle()
+        verify(exactly = 1) { listener.onFlowComplete(flowId, "https://verifier.example/vp/complete?response_code=Q09ERQ", false) }
+        verify(exactly = 1) {
+            listener.onPresentationResponseCode(flowId, "Q09ERQ", "https://verifier.example/vp/complete?response_code=Q09ERQ")
+        }
+    }
+
+    /** The negative arm: a completion without the code fires the relay
+     *  never — the callback is present-when-carried, not always. */
+    @Test
+    fun wmpPresentation_aCompletionWithoutTheResponseCode_firesTheRelayNever() = runTest(dispatcher) {
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        val flowId = "flow-142-neg"
+        val keystore = org.siros.sdk.keystore.JweKeystore()
+        keystore.unlock(ByteArray(32) { it.toByte() }, ByteArray(0), ByteArray(32) { 5 }, "info".toByteArray())
+        val store = KeystoreMirroringStore(keystore, mirror = false)
+        val sessionStore = mockk<SessionStore>(relaxed = true)
+        val apiClient = mockk<BackendApiClient>(relaxed = true)
+        every { sessionStore.privateDataJwe } returns null
+        coEvery { apiClient.updatePrivateData(any()) } returns buildJsonObject {}
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(
+                WalletState.FlowActive(
+                    userId = "user-1", displayName = "Alice", flowId = flowId,
+                    flowType = "presentation", status = "in_progress", credentials = emptyList(),
+                ),
+            ),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "credentialStore" to store,
+            "keystore" to keystore,
+            "sessionStore" to sessionStore,
+            "apiClient" to apiClient,
+            "blindIssuance" to BlindIssuance(),
+            "eventListener" to listener,
+        )
+        val result = Json.parseToJsonElement(
+            """{"redirect_uri":"https://verifier.example/vp/complete"}""",
+        ).jsonObject
+        wallet.onWmpFlowCompleteForTest(flowId, result)
+        advanceUntilIdle()
+        verify(exactly = 0) { listener.onPresentationResponseCode(any(), any(), any()) }
+        verify(exactly = 1) { listener.onFlowComplete(flowId, "https://verifier.example/vp/complete", false) }
+    }
+
     @Test
     fun wmpIssuance_theSingleCredentialCompletion_isGatedAndStoresItsMetadataToo() = runTest(dispatcher) {
         // Issue #428's secondary: the single-`credential` completion stored

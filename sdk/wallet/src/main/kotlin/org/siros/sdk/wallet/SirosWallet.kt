@@ -9940,6 +9940,13 @@ class SirosWallet private constructor(
         (result?.get("redirect_uri") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
             ?.takeIf { it.isNotBlank() }
 
+    /** The completion payload's §14.2 Response Code (wallet-core #138), when the
+     *  verifier gated the flow — the engine decoded it off the answer's
+     *  `redirect_uri` query; the SDK only relays, never generates or caches. */
+    private fun responseCodeOf(result: kotlinx.serialization.json.JsonObject?): String? =
+        (result?.get("response_code") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+
     private suspend fun onWmpFlowComplete(
         peer: org.siros.sdk.transport.wmp.WmpPeer?,
         flowId: String,
@@ -10111,6 +10118,14 @@ class SirosWallet private constructor(
                 val matchedNothing =
                     (result?.get("refused") as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull == true
                 eventListener?.onFlowComplete(flowId, redirectUriOf(result), matchedNothing)
+                // The §14.2 relay beside the completion (verifier-core #136's
+                // gate contract): the payload carried the code when the
+                // verifier gated the flow — the out-of-band material the
+                // starting browser needs. Additive beside onFlowComplete
+                // (the onNoMatchingCredential precedent: both fire).
+                responseCodeOf(result)?.let { code ->
+                    eventListener?.onPresentationResponseCode(flowId, code, redirectUriOf(result))
+                }
             }
         } finally {
             blindIssuance.drop(flowId)

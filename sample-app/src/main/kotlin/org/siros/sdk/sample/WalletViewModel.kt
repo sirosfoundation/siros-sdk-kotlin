@@ -2151,6 +2151,17 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 // on the wallet side with no way back to the verifier.
                 openVerifierRedirect(redirectUri)
             }
+
+            override fun onPresentationResponseCode(flowId: String, responseCode: String, redirectUri: String?) {
+                // The §14.2 relay (the SDK's out-of-band callback, fired
+                // beside onFlowComplete): the verifier gated the flow, and
+                // the one-time code must reach the STARTING browser. A
+                // QR-scanned presentation's starting browser is on ANOTHER
+                // device - opening the redirect locally collects nothing -
+                // so the sheet below shows the code + the completion URL as
+                // a QR for the other screen to scan.
+                _presentationGate.value = PresentationGate(flowId, responseCode, redirectUri)
+            }
         })
     }
 
@@ -2502,6 +2513,29 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     // Issue #77: the invite-a-wallet screen (the invitation QR).
     private val _showInviteWallet = MutableStateFlow(false)
     val showInviteWallet: StateFlow<Boolean> = _showInviteWallet
+
+    /**
+     * The §14.2 completion gate (verifier-core #136's contract): the
+     * one-time code a gated presentation's answer carried, with the
+     * completion URL it rides. Non-null while the sheet is up — the
+     * out-of-band material for the starting browser (the code as text +
+     * the URL as a QR).
+     */
+    data class PresentationGate(
+        val flowId: String,
+        /** The one-time gate code — exactly the verifier's answer's bytes. */
+        val code: String,
+        /** The completion URL (the code rides its query) — the QR to scan. */
+        val redirectUri: String?,
+    )
+
+    private val _presentationGate = MutableStateFlow<PresentationGate?>(null)
+    val presentationGate: StateFlow<PresentationGate?> = _presentationGate
+
+    /** Close the §14.2 sheet (the flow is already complete; nothing to cancel). */
+    fun dismissPresentationGate() {
+        _presentationGate.value = null
+    }
 
     /** Issue #77: open the invite-a-wallet screen (the invitation QR). */
     fun openInviteWallet() {
