@@ -130,6 +130,12 @@
     <string name="flow_starting_subtitle">Tämä voi kestää hetken myöntäjästä tai todentajasta riippuen - odota hetki.</string>
     <string name="flow_cancel">Peruuta</string>
     <string name="flow_close">Sulje</string>
+    <string name="response_code_title">Esitys toimitettu</string>
+    <string name="response_code_explainer">Näytä tämä koodi (tai QR-koodi) verifikaattorisivulla, jolta aloitit - se viimeistelee tarkistuksen siellä.</string>
+    <string name="response_code_scan_hint">Tai skannaa tämä aloituslaitteella:</string>
+    <string name="response_code_qr_description">Viimeistely-URL:n QR-koodi</string>
+    <string name="response_code_open">Avaa täällä</string>
+    <string name="response_code_done">Valmis</string>
     <string name="flow_error_title">Prosessi epäonnistui</string>
     <string name="flow_step_parsing_offer">Luetaan todistustarjousta…</string>
     <string name="flow_step_offer_parsed">Todistustarjous luettu</string>

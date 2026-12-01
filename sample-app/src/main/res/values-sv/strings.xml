@@ -130,6 +130,12 @@
     <string name="flow_starting_subtitle">Detta kan ta en stund beroende på utfärdaren eller granskaren - vänta lite.</string>
     <string name="flow_cancel">Avbryt</string>
     <string name="flow_close">Stäng</string>
+    <string name="response_code_title">Presentationen levererad</string>
+    <string name="response_code_explainer">Visa denna kod (eller QR-koden) på verifieringssidan du startade från - den slutför kontrollen där.</string>
+    <string name="response_code_scan_hint">Eller skanna denna på startenheten:</string>
+    <string name="response_code_qr_description">QR-koden för slutförande-URL:en</string>
+    <string name="response_code_open">Öppna här</string>
+    <string name="response_code_done">Klar</string>
     <string name="flow_error_title">Flödet misslyckades</string>
     <string name="flow_step_parsing_offer">Läser in intygserbjudande…</string>
     <string name="flow_step_offer_parsed">Intygserbjudande inläst</string>
