@@ -349,7 +349,6 @@ class MddlSchemaFetcherTest {
         assertEquals("org.iso.18013.5.1.mDL", schema!!.doctype)
         assertEquals(1, callCount)
     }
-}
 
     /**
      * The EUCC reproduction's VCTM routing finding (2026-12-03): a
@@ -391,3 +390,4 @@ class MddlSchemaFetcherTest {
             CredentialUtils.parseMdocDocument(sdJwt),
         )
     }
+}
