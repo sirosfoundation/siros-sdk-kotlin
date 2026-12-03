@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-03
+
+### Added
+
+- **The §14.2 relay — the response code reaches the starting browser (#456, verifier-core #136's gate contract)**: the engine hands `redirect_uri` + `response_code` in the completion payload (wallet-core #138, since the 0.7.1 pin), but the listener surfaced only the redirect — and the sample app opened it locally, which collects the gate only same-device. `WalletEventListener.onPresentationResponseCode(flowId, code, redirectUri)` fires beside `onFlowComplete` when the payload carried the code (additive, a default no-op so no implementor breaks); the sample app's **§14.2 sheet** shows the code as text, the completion URL as a QR (the code rides its query, so scanning collects the gate on the starting device), with the local open kept for the same-device case.
+- **The wallet-core pin to 0.7.8 (#455)**: the presenter-refusal line — the 0.7.x fix line this SDK validated on-device (the expired-credential match twins #451/#452 are already in 0.26.1) plus the `did:mls` self-resolving method (wallet-core #169) and the presenter-refusal event (wallet-core #164).
+
+### Fixed
+
+- **The ambiguity pick narrows the consent ask (#460, found on-device, the EUCC reproduction 2026-12-03)**: with two PIDs matching one query, the user picked one in the ambiguity ask — and the consent screen still showed the requested attributes for BOTH, because the consent ask's per-credential record read the match stash the pick never narrowed. The pick now narrows the stash: only the chosen credential's claims are the consent's subject.
+- **The legacy stateless resume carries the redirect's state and iss (#461, the state-mismatch report, 2026-12-03)**: after the OAuth browser round-trip, the resume sent a fresh stateless `flow_start` with no `state` member — the backend (go-wallet-backend's `validateAuthorizationResponse`, since 2026-11-13) compares `msg.State` against the original transaction's and answered `AUTHORIZATION_FAILED` "state parameter mismatch (possible CSRF)" within a second. The WMP resume is immune by construction (the state rides its action payload, the engine holds the transaction server-side). `FlowStartMessage` gains `state` + `iss` (RFC 9207), riding `WalletEngineSession.AuthorizationResponse`; `resumeIssuance`, `completeAuthorization`, the deep-link classifier and the sample app's redirect handler carry the redirect's values through.
+
 ## [0.26.1] - 2026-12-01
 
 ### Fixed
