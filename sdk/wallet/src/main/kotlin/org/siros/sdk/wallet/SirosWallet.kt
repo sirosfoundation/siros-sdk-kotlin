@@ -12740,6 +12740,18 @@ class SirosWallet private constructor(
                     Timber.i("WMP match for flow $flowId is ambiguous; the user chose ${answer.selections.size} of ${matches.size}")
                     val chosen = answer.selections.map { it.credentialId.toString() }.toSet()
                     matchResultByCredentialId = matchResultByCredentialId.filterKeys { it.toString() in chosen }
+                    // The consent ask's per-credential record narrows with the
+                    // pick (found on-device: the user chose ONE of two PIDs
+                    // and the consent screen still showed the requested
+                    // attributes for BOTH - the stash below still held every
+                    // match candidate). Only the picked credentials' claims
+                    // are the consent's subject now; the unpicked ones are
+                    // out of focus, off the screen.
+                    synchronized(consentLock) {
+                        pendingMatchResultsByFlow[flowId] = matchResults.map { r ->
+                            r.copy(candidates = r.candidates.filter { it.id.toString() in chosen })
+                        }.filter { it.candidates.isNotEmpty() }
+                    }
                     matches = matchResultByCredentialId.map { (credentialId, result) ->
                         org.siros.sdk.transport.wmp.openid4x.CredentialMatch(
                             credentialId = credentialId.toString(),
