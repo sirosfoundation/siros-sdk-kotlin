@@ -260,6 +260,13 @@ object CredentialUtils {
      * DCAPICredentialEntryBuilder.
      */
     fun parseMdocDocument(credential: StoredCredential): DocumentMdoc? {
+        // The format check first: an SD-JWT (dot-separated segments) is
+        // not an mdoc, and the base64 decode of its first segment fails
+        // with a confusing "Illegal base64 character 2e" (the dot)
+        // warning on every match — found in the EUCC reproduction
+        // (2026-12-03): every stored SD-JWT logged a full stack trace
+        // as the matcher tried it against an mdoc-typed query.
+        if (credential.format != "mso_mdoc") return null
         return try {
             MdocCbor.parseStoredCredential(Base64.getUrlDecoder().decode(padBase64(credential.raw)))
         } catch (e: Exception) {

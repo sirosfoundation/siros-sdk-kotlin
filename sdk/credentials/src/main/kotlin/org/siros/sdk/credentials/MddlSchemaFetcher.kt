@@ -138,6 +138,18 @@ class MddlSchemaFetcher(
 
     /** Parse an MDDL schema from raw JSON, e.g. if embedded in an issuer metadata response. */
     fun parseMddlSchema(jsonString: String): MddlSchema? {
+        // A VCTM-shaped document (the `vct` key, claims as an array of
+        // path-based descriptors) is not an MDDL schema: it lacks `format`
+        // and `doctype`, and the strict parse below logs a full stack trace
+        // for what is a routing artifact, not a defect (found in the EUCC
+        // reproduction, 2026-12-03: the eu_poa type metadata from the
+        // apigw is VCTM-shaped, and the MDDL fetcher tried it on every
+        // match because the fetch chain probes all sources). A debug
+        // line, never a warn.
+        if (jsonString.contains("\"vct\"")) {
+            Timber.d("MDDL schema JSON carries a vct key: a VCTM-shaped document, not MDDL")
+            return null
+        }
         return try {
             json.decodeFromString(MddlSchema.serializer(), jsonString)
         } catch (e: Exception) {
