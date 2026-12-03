@@ -558,6 +558,18 @@ class WalletEngineSession(
      *   on a fresh one (`Execute()` runs its attestation setup before
      *   branching on `msg.AuthCode`) - see [startIssuance]'s note.
      */
+    /**
+     * The authorization response's members the stateless resume re-sends
+     * (go-wallet-backend's `validateAuthorizationResponse`): the redirect's
+     * `state` — the CSRF check compares it against the original
+     * transaction's (since 2026-11-13) — and the `iss` (RFC 9207), which
+     * the backend requires when the AS's policy demands.
+     */
+    data class AuthorizationResponse(
+        val state: String? = null,
+        val iss: String? = null,
+    )
+
     fun resumeIssuance(
         offer: String? = null,
         credentialOfferUri: String? = null,
@@ -565,20 +577,21 @@ class WalletEngineSession(
         authCode: String,
         codeVerifier: String?,
         authorizationContext: String? = null,
-        state: String? = null,
-        iss: String? = null,
+        authorizationResponse: AuthorizationResponse? = null,
     ) {
         // The deprecated clientAttestation/clientAttestationPoP parameters are gone:
         // both were documented leave-null (the engine requests attestation itself on
-        // the resumed flow), and eight parameters tripped the maintainability gate.
+        // the resumed flow), and eight parameters tripped the maintainability gate —
+        // the response's two members ride [AuthorizationResponse] for the same
+        // reason.
         send(FlowStartMessage.serializer(), FlowStartMessage(
             protocol = "oid4vci",
             offer = offer,
             credentialOfferUri = credentialOfferUri,
             redirectUri = redirectUri,
             authCode = authCode,
-            state = state,
-            iss = iss,
+            state = authorizationResponse?.state,
+            iss = authorizationResponse?.iss,
             codeVerifier = codeVerifier,
             authorizationContext = authorizationContext,
         ))

@@ -1598,7 +1598,7 @@ class SirosWalletTest {
         val listener = mockk<WalletEventListener>(relaxed = true)
         val store = FakeCredentialStore(mutableListOf())
         val engine = mockEngineConstructor(progressFlow = progressFlow)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
         val wallet = newWallet(
             "_state" to MutableStateFlow<WalletState>(
@@ -1658,8 +1658,10 @@ class SirosWalletTest {
                 authCode = "auth-code-xyz",
                 codeVerifier = "verifier-abc",
                 authorizationContext = "ctx-jwt-signed-transaction",
-                state = "state-from-url",
-                iss = "https://issuer.example.com-as",
+                authorizationResponse = WalletEngineSession.AuthorizationResponse(
+                    state = "state-from-url",
+                    iss = "https://issuer.example.com-as",
+                ),
             )
         }
         verify(exactly = 0) { engine.sendFlowAction("flow-auth", "authorization_complete", any()) }
@@ -1745,7 +1747,7 @@ class SirosWalletTest {
         coEvery { apiClient.updatePrivateData(any()) } returns buildJsonObject {}
         val engine = mockEngineConstructor(progressFlow = progressFlow, flowComplete = completeFlow, generations = generations)
         every { engine.sendCredentialNotification(any(), any(), any(), any()) } just runs
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
         val wallet = newWallet(
             "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
@@ -1784,7 +1786,7 @@ class SirosWalletTest {
         generations.value = 1
         advanceUntilIdle()
 
-        verify(exactly = 1) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 1) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { listener.onFlowError("flow-auth", any(), any()) }
 
         // the resumed flow (a new id) completes, which pairs it with the original; a LATER reconnect must not sweep the original either
@@ -1850,7 +1852,7 @@ class SirosWalletTest {
             every { sessionStore.privateDataJwe } returns null
             coEvery { apiClient.updatePrivateData(any()) } returns buildJsonObject {}
             val engine = mockEngineConstructor(progressFlow = progressFlow, flowComplete = completeFlow)
-            every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+            every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
             every { engine.sendCredentialNotification(any(), any(), any(), any()) } just runs
             val resuming = java.util.concurrent.ConcurrentLinkedQueue<String>()
             val continuations = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -1966,7 +1968,7 @@ class SirosWalletTest {
         val listener = mockk<WalletEventListener>(relaxed = true)
         val store = FakeCredentialStore(mutableListOf())
         val engine = mockEngineConstructor(progressFlow = progressFlow)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
 
         val sessionStore = mockk<SessionStore>(relaxed = true)
@@ -2025,8 +2027,7 @@ class SirosWalletTest {
                 redirectUri = "siros://callback",
                 authCode = "auth-code-xyz",
                 codeVerifier = "verifier-abc",
-                state = "state-from-url",
-                iss = null,
+                authorizationResponse = WalletEngineSession.AuthorizationResponse(state = "state-from-url"),
             )
         }
         coVerify(exactly = 0) { apiClient.requestWIAChallenge() }
@@ -2079,7 +2080,7 @@ class SirosWalletTest {
         advanceUntilIdle()
 
         verify(exactly = 1) { listener.onFlowError("flow-auth", any()) }
-        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -2088,7 +2089,7 @@ class SirosWalletTest {
         val listener = mockk<WalletEventListener>(relaxed = true)
         val store = FakeCredentialStore(mutableListOf())
         val engine = mockEngineConstructor(progressFlow = progressFlow)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         val wallet = newWallet(
             "_state" to MutableStateFlow<WalletState>(
                 WalletState.Ready(userId = "user-1", displayName = "Alice")
@@ -2127,7 +2128,7 @@ class SirosWalletTest {
             thrown = e
         }
         assertTrue(thrown is WalletException)
-        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
 
         // The mismatched attempt above must not have consumed the saved
         // resume context - a subsequent call with the real state (e.g. a
@@ -2137,7 +2138,7 @@ class SirosWalletTest {
         // no CSRF validation at all.
         wallet.completeAuthorization(flowId = "flow-auth", code = "auth-code-xyz", state = "state-from-url")
         advanceUntilIdle()
-        verify(exactly = 1) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 1) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -3703,7 +3704,7 @@ class SirosWalletTest {
     ): ResumeCtx {
         val progress = MutableSharedFlow<FlowProgressMessage>()
         val engine = mockEngineConstructor(progressFlow = progress)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
         val listener = mockk<WalletEventListener>(relaxed = true)
         val wallet = newWallet(
@@ -3747,7 +3748,7 @@ class SirosWalletTest {
     fun resumingAfterTheBrowser_aCancelWhileTheContextIsResolved_sendsNoResumeAndPublishesNothing() = runTest(dispatcher) {
         val progressFlow = MutableSharedFlow<FlowProgressMessage>()
         val engine = mockEngineConstructor(progressFlow = progressFlow)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         var wallet: SirosWallet? = null
         coEvery { engine.awaitConnected(any()) } coAnswers { wallet?.cancelCurrentFlow() }
         wallet = newWallet(
@@ -3768,7 +3769,7 @@ class SirosWalletTest {
         wallet.completeAuthorization(flowId = "flow-auth", code = "code", state = "s")
         advanceUntilIdle()
 
-        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
         assertNull("the cancelled attempt published no offer context", getField(wallet, "activeOffer"))
     }
 
@@ -3776,7 +3777,7 @@ class SirosWalletTest {
     fun resumingAfterTheBrowser_aMalformedAdvertisementIsRecordedAndRefused_beforeAnyFallbackOrResume() = runTest(dispatcher) {
         val progressFlow = MutableSharedFlow<FlowProgressMessage>()
         val engine = mockEngineConstructor(progressFlow = progressFlow)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
         val listener = mockk<WalletEventListener>(relaxed = true)
         val wallet = newWallet(
@@ -3800,7 +3801,7 @@ class SirosWalletTest {
         advanceUntilIdle()
 
         assertEquals("the selection was recorded (cleared) once", 1, recorded)
-        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
         verify(exactly = 1) { listener.onFlowError("flow-auth", any(), any()) }
         assertNull("no minimal-offer fallback was built from the saved offer", getField(wallet, "activeOffer"))
     }
@@ -3826,7 +3827,7 @@ class SirosWalletTest {
         c.wallet.completeAuthorization(flowId = "flow-auth", code = "code", state = "s") // the delayed callback of A
         advanceUntilIdle()
         coVerify(exactly = 0) { c.engine.forceReconnect() }
-        verify(exactly = 0) { c.engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { c.engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -3836,7 +3837,7 @@ class SirosWalletTest {
         setField(c.wallet, "activeOffer", org.siros.sdk.credentials.CredentialOffer("other-config", "https://other.example.com", "Other", issuerName = "Other"))
         c.wallet.completeAuthorization(flowId = "flow-auth", code = "code", state = "s")
         advanceUntilIdle()
-        verify(exactly = 0) { c.engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { c.engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
         assertEquals("the other attempt's context is untouched", "other-config", (getField(c.wallet, "activeOffer") as org.siros.sdk.credentials.CredentialOffer).credentialConfigurationId)
     }
 
@@ -3859,7 +3860,7 @@ class SirosWalletTest {
         val progressFlow = MutableSharedFlow<FlowProgressMessage>()
         val generations = MutableStateFlow(0)
         val engine = mockEngineConstructor(progressFlow = progressFlow, generations = generations)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
         val listener = mockk<WalletEventListener>(relaxed = true)
         val wallet = newWallet(
@@ -3878,7 +3879,7 @@ class SirosWalletTest {
         parkAuthorization(wallet, progressFlow)
         wallet.completeAuthorization(flowId = "flow-auth", code = "code", state = "s")
         advanceUntilIdle()
-        verify(exactly = 1) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 1) { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
         assertEquals("the resume owns the issuance while it is pending", true, getField(wallet, "issuanceInFlight"))
 
         // the socket the resume was sent on is replaced before the engine replied: nothing can ever answer it
@@ -3895,7 +3896,7 @@ class SirosWalletTest {
         setField(c.wallet, "issuanceInFlight", false) // the original flow's guards were reset when it was ended locally
         c.wallet.completeAuthorization(flowId = "flow-auth", code = "code", state = "s")
         advanceUntilIdle()
-        verify(exactly = 1) { c.engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 1) { c.engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) }
         val competing = runCatching { c.wallet.startIssuance("openid-credential-offer://?credential_offer=%7B%7D") }.exceptionOrNull()
         assertTrue("a second issuance must not start while the resumed one is pending: $competing", competing is WalletException)
         assertTrue(competing!!.message!!.contains("already in progress"))
@@ -3920,7 +3921,7 @@ class SirosWalletTest {
     fun resumingAfterTheBrowser_restoresTheOfferContext_soTheCatalogTierApplies() = runTest(dispatcher) {
         val progressFlow = MutableSharedFlow<FlowProgressMessage>()
         val engine = mockEngineConstructor(progressFlow = progressFlow)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
         val soft = mockk<KeystoreManager>(relaxed = true)
         coEvery { soft.isWscdOnboarded() } returns true
