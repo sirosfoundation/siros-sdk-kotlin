@@ -350,3 +350,44 @@ class MddlSchemaFetcherTest {
         assertEquals(1, callCount)
     }
 }
+
+    /**
+     * The EUCC reproduction's VCTM routing finding (2026-12-03): a
+     * VCTM-shaped document (the `vct` key, claims as an array) reaching
+     * the MDDL parser returns null silently — a debug line, never a
+     * warn with a stack trace. The eu_poa type metadata is the live
+     * document that hit this.
+     */
+    @Test
+    fun aVctmShapedDocumentReturnsNullNotAWarn() {
+        val fetcher = MddlSchemaFetcher()
+        val vctmJson = """
+            {
+              "vct": "uri:eu.eudi.eu-poa.1",
+              "name": "EU Power of Attorney",
+              "claims": [
+                { "path": ["scope_of_representation_powers"], "display": [{ "locale": "en-US", "label": "Scope" }] }
+              ]
+            }
+        """.trimIndent()
+        assertNull("a VCTM document is not an MDDL schema", fetcher.parseMddlSchema(vctmJson))
+    }
+
+    /**
+     * The mdoc format check (the EUCC reproduction's parse-noise
+     * finding): parseMdocDocument with a non-mdoc credential returns
+     * null at the format guard, never reaching the base64 decode
+     * (whose "Illegal base64 character 2e" on every dot-separated
+     * SD-JWT was the noise).
+     */
+    @Test
+    fun parseMdocDocumentRefusesAnSdJwtByFormatBeforeTheDecode() {
+        val sdJwt = StoredCredential(
+            id = 1L, format = "dc+sd-jwt", raw = "eyJhbGciOiJFUzI1NiJ9.eyJ2Y3QiOiJ0In0.c2ln",
+            batchId = 1L, instanceId = 0,
+        )
+        assertNull(
+            "an SD-JWT is not an mdoc: the format check returns null before the decode",
+            CredentialUtils.parseMdocDocument(sdJwt),
+        )
+    }
