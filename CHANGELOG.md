@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.3] - 2026-12-03
+
+### Fixed
+
+- **The two EUCC-reproduction noise sources silenced (#463, cosmetic follow-ups from the on-device reproduction)**: `parseMdocDocument` gains the format check first — an SD-JWT is not an mdoc, and the base64 decode of its dot-separated segments logged `Illegal base64 character 2e` with a full stack trace on every match (every stored SD-JWT against every mdoc-typed query); and `parseMddlSchema` recognizes VCTM-shaped documents — the `vct` key means the document is a VCTM (claims as an array of path descriptors), not an MDDL schema, so the fetcher's probe of the same URL is a routing artifact (the eu_poa type metadata), answered with a debug line, never a warn. The match and the display resolve correctly through their own paths; only the logging was wrong.
+
 ## [0.26.2] - 2026-12-03
 
 ### Added
