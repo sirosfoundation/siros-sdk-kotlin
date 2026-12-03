@@ -1677,8 +1677,8 @@ public final class org/siros/sdk/transport/engine/WalletEngineSession : org/siro
 	public final fun messages ()Lkotlinx/coroutines/flow/Flow;
 	public final fun notificationAcks ()Lkotlinx/coroutines/flow/Flow;
 	public final fun pushMessages ()Lkotlinx/coroutines/flow/Flow;
-	public final fun resumeIssuance (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public static synthetic fun resumeIssuance$default (Lorg/siros/sdk/transport/engine/WalletEngineSession;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun resumeIssuance (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/engine/WalletEngineSession$AuthorizationResponse;)V
+	public static synthetic fun resumeIssuance$default (Lorg/siros/sdk/transport/engine/WalletEngineSession;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/engine/WalletEngineSession$AuthorizationResponse;ILjava/lang/Object;)V
 	public fun sendCredentialNotification (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun sendCredentialsMatched (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)V
 	public static synthetic fun sendCredentialsMatched$default (Lorg/siros/sdk/transport/engine/WalletEngineSession;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)V
@@ -1699,6 +1699,21 @@ public final class org/siros/sdk/transport/engine/WalletEngineSession : org/siro
 	public static synthetic fun startPresentation$default (Lorg/siros/sdk/transport/engine/WalletEngineSession;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)V
 	public final fun startRenewal (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public static synthetic fun startRenewal$default (Lorg/siros/sdk/transport/engine/WalletEngineSession;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+}
+
+public final class org/siros/sdk/transport/engine/WalletEngineSession$AuthorizationResponse {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lorg/siros/sdk/transport/engine/WalletEngineSession$AuthorizationResponse;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/engine/WalletEngineSession$AuthorizationResponse;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lorg/siros/sdk/transport/engine/WalletEngineSession$AuthorizationResponse;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIss ()Ljava/lang/String;
+	public final fun getState ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class org/siros/sdk/transport/engine/WalletEngineSession$Companion {
