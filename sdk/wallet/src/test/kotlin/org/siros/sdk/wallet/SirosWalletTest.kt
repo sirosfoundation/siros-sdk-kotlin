@@ -1598,7 +1598,7 @@ class SirosWalletTest {
         val listener = mockk<WalletEventListener>(relaxed = true)
         val store = FakeCredentialStore(mutableListOf())
         val engine = mockEngineConstructor(progressFlow = progressFlow)
-        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any()) } just runs
+        every { engine.resumeIssuance(any(), any(), any(), any(), any(), any(), any(), any()) } just runs
         coEvery { engine.awaitConnected(any()) } just runs
         val wallet = newWallet(
             "_state" to MutableStateFlow<WalletState>(
@@ -1636,7 +1636,17 @@ class SirosWalletTest {
         )
         advanceUntilIdle()
 
-        wallet.completeAuthorization(flowId = "flow-auth", code = "auth-code-xyz", state = "state-from-url")
+        // The state (and the redirect's iss, RFC 9207) MUST ride the
+        // stateless resume: the backend compares msg.State against the
+        // original transaction's (go-wallet-backend's CSRF check since
+        // 2026-11-13) and requires iss when the AS demands it - the old
+        // resume dropped both and answered AUTHORIZATION_FAILED "state
+        // parameter mismatch (possible CSRF)" within a second (the
+        // state-mismatch report, 2026-12-03).
+        wallet.completeAuthorization(
+            flowId = "flow-auth", code = "auth-code-xyz", state = "state-from-url",
+            iss = "https://issuer.example.com-as",
+        )
         advanceUntilIdle()
 
         coVerify(exactly = 1) { engine.forceReconnect() }
@@ -1648,6 +1658,8 @@ class SirosWalletTest {
                 authCode = "auth-code-xyz",
                 codeVerifier = "verifier-abc",
                 authorizationContext = "ctx-jwt-signed-transaction",
+                state = "state-from-url",
+                iss = "https://issuer.example.com-as",
             )
         }
         verify(exactly = 0) { engine.sendFlowAction("flow-auth", "authorization_complete", any()) }

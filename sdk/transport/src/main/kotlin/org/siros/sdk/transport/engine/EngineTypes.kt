@@ -58,6 +58,20 @@ data class FlowStartMessage(
     val vct: String? = null,
     @SerialName("redirect_uri") val redirectUri: String? = null,
     @SerialName("auth_code") val authCode: String? = null,
+    /** The authorization response's `state`, on the stateless resume — the
+     *  backend compares it against the original transaction's (its CSRF
+     *  check, go-wallet-backend's validateAuthorizationResponse since
+     *  2026-11-13). The resume after the browser round-trip MUST carry it:
+     *  the SDK's own check passed against the saved context, and the old
+     *  resume dropped it server-side — an empty state answered
+     *  AUTHORIZATION_FAILED "state parameter mismatch (possible CSRF)"
+     *  within a second (the state-mismatch report, 2026-12-03). */
+    val state: String? = null,
+    /** The authorization response's `iss` (RFC 9207), on the stateless
+     *  resume — the backend requires it when the AS's policy demands
+     *  (validateAuthorizationResponse's missing-iss branch). Read from the
+     *  redirect URL by the app and passed through. */
+    val iss: String? = null,
     @SerialName("code_verifier") val codeVerifier: String? = null,
     /**
      * The backend's signed `authorization_context` (go-wallet-backend's stateless-resume

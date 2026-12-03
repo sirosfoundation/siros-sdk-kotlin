@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
 
         Log.i(tag, "Incoming URI: ${uri.scheme}://${uri.host}")
         when (val link = classifyDeepLink(uri, REDIRECT_SCHEME)) {
-            is DeepLinkType.AuthCallback -> viewModel.handleAuthRedirect(link.code, link.state)
+            is DeepLinkType.AuthCallback -> viewModel.handleAuthRedirect(link.code, link.state, link.iss)
             is DeepLinkType.CredentialOffer -> viewModel.handleQrResult(link.uri)
             is DeepLinkType.PresentationRequest -> viewModel.handleQrResult(link.uri)
             // Issue #77: the invitation QR/deep-link - the same consume path

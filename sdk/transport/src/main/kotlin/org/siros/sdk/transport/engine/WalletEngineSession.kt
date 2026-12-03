@@ -565,6 +565,8 @@ class WalletEngineSession(
         authCode: String,
         codeVerifier: String?,
         authorizationContext: String? = null,
+        state: String? = null,
+        iss: String? = null,
     ) {
         // The deprecated clientAttestation/clientAttestationPoP parameters are gone:
         // both were documented leave-null (the engine requests attestation itself on
@@ -575,6 +577,8 @@ class WalletEngineSession(
             credentialOfferUri = credentialOfferUri,
             redirectUri = redirectUri,
             authCode = authCode,
+            state = state,
+            iss = iss,
             codeVerifier = codeVerifier,
             authorizationContext = authorizationContext,
         ))

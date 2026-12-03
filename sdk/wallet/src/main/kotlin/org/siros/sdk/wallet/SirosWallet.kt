@@ -6053,8 +6053,13 @@ class SirosWallet private constructor(
      * @param flowId The flow ID from [WalletEventListener.onAuthorizationRequired].
      * @param code The authorization code from the redirect.
      * @param state The state parameter from the redirect (for CSRF validation).
+     * @param iss The authorization response's `iss` (RFC 9207) from the
+     *   redirect URL, when it carried one. The legacy stateless resume sends
+     *   it beside the state — the backend requires it when the AS's policy
+     *   demands (go-wallet-backend's missing-iss branch). The WMP resume
+     *   ignores it (the engine holds the transaction server-side).
      */
-    fun completeAuthorization(flowId: String, code: String, state: String) {
+    fun completeAuthorization(flowId: String, code: String, state: String, iss: String? = null) {
         val engineOrPeerMissing = engineSession == null && wmpPeer == null
         if (engineOrPeerMissing) throw WalletException(NOT_CONNECTED)
         val peer = wmpPeer
@@ -6165,6 +6170,17 @@ class SirosWallet private constructor(
                     authCode = code,
                     codeVerifier = pending.codeVerifier,
                     authorizationContext = pending.authorizationContext,
+                    // The legacy stateless resume MUST carry the redirect's
+                    // state (and iss when present): the backend compares
+                    // msg.State against the original transaction's — the
+                    // SDK's own check above passed against the saved context,
+                    // and dropping it here answered AUTHORIZATION_FAILED
+                    // "state parameter mismatch (possible CSRF)" server-side
+                    // (the state-mismatch report, 2026-12-03). The WMP resume
+                    // above needs neither: its action payload carries the
+                    // state, and the engine holds the transaction itself.
+                    state = state,
+                    iss = iss,
                 )
             } catch (e: Exception) {
                 resumingFlowIds?.remove(flowId)

@@ -2223,14 +2223,17 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     /**
      * Handle an OAuth redirect from the browser.
      * Called by MainActivity when the deep-link classifier returns [DeepLinkType.AuthCallback].
+     * The `iss` query parameter (RFC 9207), when the redirect carried one,
+     * rides along: the legacy stateless resume sends it beside the state,
+     * and backends whose AS demands it refuse the resume without it.
      */
-    fun handleAuthRedirect(code: String, state: String) {
+    fun handleAuthRedirect(code: String, state: String, iss: String? = null) {
         val flowId = pendingAuthFlowId
 
         if (flowId != null) {
             Log.i(TAG, "Auth redirect: code=${code.take(8)}..., state=${state.take(8)}...")
             pendingAuthFlowId = null
-            wallet.completeAuthorization(flowId, code, state)
+            wallet.completeAuthorization(flowId, code, state, iss)
         } else {
             Log.e(TAG, "Auth redirect but no pending flow")
             reportError(activity.getString(R.string.error_auth_failed))
