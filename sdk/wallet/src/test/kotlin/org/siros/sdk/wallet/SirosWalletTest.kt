@@ -7865,6 +7865,70 @@ class SirosWalletTest {
      * The WMP transport's match handler used to answer every request with
      * every stored credential, ignoring the DCQL query entirely.
      */
+    /**
+     * Found on-device (the EUCC reproduction, 2026-12-03): with TWO PIDs
+     * matching one query, the user picked ONE in the ambiguity ask - and the
+     * consent screen still showed the requested attributes for BOTH, because
+     * the consent ask's per-credential record read the match stash that the
+     * pick never narrowed. The pick now narrows the stash: only the chosen
+     * credential's claims are the consent's subject.
+     */
+    @Test
+    fun wmpMatchRequest_theUsersAmbiguityPickNarrowsTheConsentAsk() = runBlocking {
+        val store = FakeCredentialStore(
+            mutableListOf(
+                StoredCredential(
+                    id = 1L, format = "dc+sd-jwt", raw = "raw-pid-1",
+                    metadata = CredentialMetadata(name = "Pid 1", vct = "urn:eu.europa.ec.eudi:pid:1"),
+                    batchId = 1L, instanceId = 0,
+                ),
+                StoredCredential(
+                    id = 2L, format = "dc+sd-jwt", raw = "raw-pid-2",
+                    metadata = CredentialMetadata(name = "Pid 2", vct = "urn:eu.europa.ec.eudi:pid:1"),
+                    batchId = 2L, instanceId = 0,
+                ),
+            )
+        )
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        coEvery { listener.onCredentialAmbiguity(any(), any()) } answers {
+            org.siros.sdk.wallet.WalletEventListener.CredentialAmbiguity.UserChoice(
+                listOf(
+                    org.siros.sdk.wallet.WalletEventListener.ConsentSelection(
+                        credentialId = 1L, credentialName = "Pid 1", claims = listOf("given_name"),
+                    )
+                ),
+            )
+        }
+        val selectionsSlot = slot<List<org.siros.sdk.wallet.WalletEventListener.ConsentSelection>>()
+        coEvery {
+            listener.onConsentRequested(any(), any(), any(), any(), any(), capture(selectionsSlot))
+        } returns true
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "credentialStore" to store,
+            "eventListener" to listener,
+        )
+
+        val match = invokeWmpMatchRequest(wallet, "flow-pick", vctQueryPayload("urn:eu.europa.ec.eudi:pid:1"))
+        assertEquals(listOf("1"), match.matches.map { it.credentialId })
+
+        invokeHandler(
+            wallet, "handleWmpConsent", "flow-pick",
+            org.siros.sdk.transport.wmp.openid4x.EngineConsentParams(
+                flowId = "flow-pick", purpose = null,
+                requestedClaims = listOf("given_name"), transactionData = emptyList(),
+            ),
+        )
+        assertTrue("the consent ask fired", selectionsSlot.isCaptured)
+        assertEquals(
+            "only the picked PID is the consent's subject - the unpicked one is out of focus",
+            listOf(1L),
+            selectionsSlot.captured.map { it.credentialId },
+        )
+    }
+
     @Test
     fun wmpMatchRequest_answers_only_with_credentials_the_query_asked_for() = runBlocking {
         val store = FakeCredentialStore(
