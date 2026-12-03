@@ -10,8 +10,9 @@ import android.net.Uri
  * incoming URI rather than performing their own string matching.
  */
 sealed class DeepLinkType {
-    /** OAuth authorization callback with code and state parameters. */
-    data class AuthCallback(val code: String, val state: String) : DeepLinkType()
+    /** OAuth authorization callback with code and state parameters, and
+     *  the response's `iss` (RFC 9207) when the redirect carried one. */
+    data class AuthCallback(val code: String, val state: String, val iss: String? = null) : DeepLinkType()
 
     /** OID4VCI credential offer (issuance flow). */
     data class CredentialOffer(val uri: String) : DeepLinkType()
@@ -72,7 +73,7 @@ fun classifyDeepLink(uriString: String, redirectScheme: String): DeepLinkType {
         val code = params["code"]
         val state = params["state"]
         if (code != null && state != null) {
-            return DeepLinkType.AuthCallback(code = code, state = state)
+            return DeepLinkType.AuthCallback(code = code, state = state, iss = params["iss"])
         }
         // An issuer that requires a presentation before it will issue - a
         // company credential that must be authorised by presenting a PID, say -

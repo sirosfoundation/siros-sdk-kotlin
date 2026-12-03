@@ -6053,8 +6053,13 @@ class SirosWallet private constructor(
      * @param flowId The flow ID from [WalletEventListener.onAuthorizationRequired].
      * @param code The authorization code from the redirect.
      * @param state The state parameter from the redirect (for CSRF validation).
+     * @param iss The authorization response's `iss` (RFC 9207) from the
+     *   redirect URL, when it carried one. The legacy stateless resume sends
+     *   it beside the state — the backend requires it when the AS's policy
+     *   demands (go-wallet-backend's missing-iss branch). The WMP resume
+     *   ignores it (the engine holds the transaction server-side).
      */
-    fun completeAuthorization(flowId: String, code: String, state: String) {
+    fun completeAuthorization(flowId: String, code: String, state: String, iss: String? = null) {
         val engineOrPeerMissing = engineSession == null && wmpPeer == null
         if (engineOrPeerMissing) throw WalletException(NOT_CONNECTED)
         val peer = wmpPeer
@@ -6068,24 +6073,7 @@ class SirosWallet private constructor(
         val pending = pendingAuthorizations[flowId]
         if (pending == null) {
             Timber.w("No saved resume context for flow $flowId; falling back to same-session completion")
-            val payload = buildJsonObject {
-                put("code", kotlinx.serialization.json.JsonPrimitive(code))
-                put("state", kotlinx.serialization.json.JsonPrimitive(state))
-            }
-            if (peer != null) {
-                // The WMP-native action name; the engine's adapter also accepts
-                // the legacy "authorization_complete" spelling.
-                scope.launch {
-                    try {
-                        peer.sendFlowAction(flowId, org.siros.sdk.transport.wmp.openid4x.OID4Action.AUTHORIZE, payload)
-                    } catch (e: Exception) {
-                        Timber.e(e, "Sending the authorization completion for flow $flowId failed")
-                        eventListener?.onFlowError(flowId, e.message ?: "Failed to complete authorization")
-                    }
-                }
-            } else {
-                checkNotNull(legacyEngine).sendFlowAction(flowId, "authorization_complete", payload)
-            }
+            sendSameSessionAuthorizationCompletion(flowId, code, state, peer, legacyEngine)
             return
         }
         if (pending.state != state) {
@@ -6106,23 +6094,7 @@ class SirosWallet private constructor(
             // ORIGINAL flow id - no reconnect, no re-sent flow_start, no new
             // flow id. The completion (or error) arrives on the SSE stream.
             Timber.i("Resuming authorization of flow $flowId after the browser: sending the authorize action on the original flow")
-            resumingFlowIds?.add(flowId)
-            scope.launch {
-                try {
-                    peer.sendFlowAction(
-                        flowId,
-                        org.siros.sdk.transport.wmp.openid4x.OID4Action.AUTHORIZE,
-                        buildJsonObject {
-                            put("code", kotlinx.serialization.json.JsonPrimitive(code))
-                            put("state", kotlinx.serialization.json.JsonPrimitive(state))
-                        },
-                    )
-                } catch (e: Exception) {
-                    resumingFlowIds?.remove(flowId)
-                    Timber.e(e, "Failed to resume authorization for flow $flowId")
-                    eventListener?.onFlowError(flowId, e.message ?: "Failed to resume authorization")
-                }
-            }
+            resumeAuthorizationOverWmp(peer, flowId, code, state)
             return
         }
         // The legacy path from here (a WMP peer returned above): the engine session must exist.
@@ -6165,11 +6137,89 @@ class SirosWallet private constructor(
                     authCode = code,
                     codeVerifier = pending.codeVerifier,
                     authorizationContext = pending.authorizationContext,
+                    // The legacy stateless resume MUST carry the redirect's
+                    // state (and iss when present): the backend compares
+                    // msg.State against the original transaction's — the
+                    // SDK's own check above passed against the saved context,
+                    // and dropping it here answered AUTHORIZATION_FAILED
+                    // "state parameter mismatch (possible CSRF)" server-side
+                    // (the state-mismatch report, 2026-12-03). The WMP resume
+                    // above needs neither: its action payload carries the
+                    // state, and the engine holds the transaction itself.
+                    authorizationResponse = WalletEngineSession.AuthorizationResponse(state = state, iss = iss),
                 )
             } catch (e: Exception) {
                 resumingFlowIds?.remove(flowId)
                 if (issuanceStartEpoch.get() == resumeEpoch) resetIssuanceGuards()
                 Timber.e(e, "Failed to resume authorization for flow $flowId (engine WebSocket ${engine.state.value})")
+                eventListener?.onFlowError(flowId, e.message ?: "Failed to resume authorization")
+            }
+        }
+    }
+
+    /**
+     * The no-context fallback of [completeAuthorization] (an older backend
+     * that never sent the authorization_context): the completion as a plain
+     * flow action on the ORIGINAL flow id — WMP's authorize spelling when a
+     * peer exists, the legacy "authorization_complete" spelling otherwise.
+     * Extracted for [completeAuthorization]'s cognitive-complexity budget
+     * (Sonar S3776, the resume-state PR).
+     */
+    private fun sendSameSessionAuthorizationCompletion(
+        flowId: String,
+        code: String,
+        state: String,
+        peer: org.siros.sdk.transport.wmp.WmpPeer?,
+        legacyEngine: WalletEngineSession?,
+    ) {
+        val payload = buildJsonObject {
+            put("code", kotlinx.serialization.json.JsonPrimitive(code))
+            put("state", kotlinx.serialization.json.JsonPrimitive(state))
+        }
+        if (peer != null) {
+            // The WMP-native action name; the engine's adapter also accepts
+            // the legacy "authorization_complete" spelling.
+            scope.launch {
+                try {
+                    peer.sendFlowAction(flowId, org.siros.sdk.transport.wmp.openid4x.OID4Action.AUTHORIZE, payload)
+                } catch (e: Exception) {
+                    Timber.e(e, "Sending the authorization completion for flow $flowId failed")
+                    eventListener?.onFlowError(flowId, e.message ?: "Failed to complete authorization")
+                }
+            }
+        } else {
+            checkNotNull(legacyEngine).sendFlowAction(flowId, "authorization_complete", payload)
+        }
+    }
+
+    /**
+     * The WMP resume of [completeAuthorization]: the engine stashed the PKCE
+     * verifier and the offer context server-side at its
+     * authorization_required progress, so the resume is ONE authorize action
+     * on the ORIGINAL flow id — the state rides the action payload.
+     * Extracted for [completeAuthorization]'s cognitive-complexity budget
+     * (Sonar S3776, the resume-state PR).
+     */
+    private fun resumeAuthorizationOverWmp(
+        peer: org.siros.sdk.transport.wmp.WmpPeer,
+        flowId: String,
+        code: String,
+        state: String,
+    ) {
+        resumingFlowIds?.add(flowId)
+        scope.launch {
+            try {
+                peer.sendFlowAction(
+                    flowId,
+                    org.siros.sdk.transport.wmp.openid4x.OID4Action.AUTHORIZE,
+                    buildJsonObject {
+                        put("code", kotlinx.serialization.json.JsonPrimitive(code))
+                        put("state", kotlinx.serialization.json.JsonPrimitive(state))
+                    },
+                )
+            } catch (e: Exception) {
+                resumingFlowIds?.remove(flowId)
+                Timber.e(e, "Failed to resume authorization for flow $flowId")
                 eventListener?.onFlowError(flowId, e.message ?: "Failed to resume authorization")
             }
         }
