@@ -57,7 +57,22 @@ class WalletEngineSession(
     enum class State { DISCONNECTED, CONNECTING, CONNECTED, RECONNECTING, REAUTH_REQUIRED, FAILED }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    // explicitNulls = false: a nullable field left at its null default is
+    // OMITTED from the wire, never written as a null member. The 0.26.2
+    // regression (the flow_start-rejection report, 2026-12-04): with the
+    // kotlinx default (explicitNulls = true) the new state/iss fields
+    // went out as "state": null, "iss": null on every FIRST flow_start,
+    // and go-wallet-backend's RFC 9207 issuer parse rejects a present
+    // null iss — every issuance failed before the browser opened. The
+    // engine's wire contract is member-absent, never member-null: a
+    // backend parser is entitled to treat a present null as malformed
+    // (validateAuthorizationIssuerJSON does, for exactly one member
+    // today), so the SDK never sends one.
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
 
     private val _state = MutableStateFlow(State.DISCONNECTED)
     val state: StateFlow<State> = _state

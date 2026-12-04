@@ -8697,14 +8697,19 @@ class SirosWallet private constructor(
         wmpPeer?.close()
         blindIssuance.clear()
 
-        val providers = wmpConnectProviders()
+        // The engine base ladder, computed once for every mode: the
+        // engineUrl override > the backend's well-known discovery > the
+        // backend itself. The legacy branch connects to it; the HTTP_SSE
+        // branch DERIVES the send/SSE endpoints from it when the fields
+        // are left empty (an empty field means "derive", never a throw).
+        val engineBaseUrl = (config.engineUrl
+            ?: WalletConfig.discoverEngineUrl(config.backendUrl)
+            ?: config.backendUrl).trimEnd('/')
+        val providers = wmpConnectProviders(engineBaseUrl)
         if (providers.isEmpty()) {
             // The legacy Go engine's WebSocket - the historic path, unchanged,
             // and never part of the provider list (it is not a siros-wallet-core
             // engine; engineUrl > discovery > backendUrl).
-            val engineBaseUrl = (config.engineUrl
-                ?: WalletConfig.discoverEngineUrl(config.backendUrl)
-                ?: config.backendUrl).trimEnd('/')
             val wsUrl = engineBaseUrl.replace("http://", "ws://").replace("https://", "wss://") +
                 "/api/v2/wallet?tenant_id=${config.tenantId}"
             val peer = createWmpPeer(wsUrl)
@@ -8736,21 +8741,26 @@ class SirosWallet private constructor(
      * the Transport under it changes, which is the point of the seam: the
      * flows, the asks and the profile dispatch are transport-independent.
      */
-    private fun wmpConnectProviders(): List<WmpEngineProvider> {
+    private fun wmpConnectProviders(engineBaseUrl: String): List<WmpEngineProvider> {
         if (config.engineProviders.isNotEmpty()) {
             return config.engineProviders
         }
         return when (config.wmpEngineMode) {
             org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS -> emptyList()
-            org.siros.sdk.wallet.WmpEngineMode.HTTP_SSE -> listOf(
-                WmpEngineProvider.RemoteHttpSse(
-                    sendUrl = config.wmpSendUrl
-                        ?: throw WalletException("WMP_ENGINE_MODE=HTTP_SSE needs wmpSendUrl (the engine's POST /wmp endpoint)"),
-                    sseUrl = config.wmpSseUrl
-                        ?: throw WalletException("WMP_ENGINE_MODE=HTTP_SSE needs wmpSseUrl (the engine's GET /wmp/events endpoint)"),
-                    tenantTokens = config.wmpTenantTokens,
+            org.siros.sdk.wallet.WmpEngineMode.HTTP_SSE -> {
+                // The send/SSE URLs derive from the engine base when left
+                // empty (the ladder the caller walked): the endpoint paths
+                // appended. An empty field means "derive", never a throw
+                // at connect time (the tester's 2026-12-04 finding: the
+                // settings cleared a field and the connect refused to run).
+                listOf(
+                    WmpEngineProvider.RemoteHttpSse(
+                        sendUrl = config.wmpSendUrl ?: "$engineBaseUrl/wmp",
+                        sseUrl = config.wmpSseUrl ?: "$engineBaseUrl/wmp/events",
+                        tenantTokens = config.wmpTenantTokens,
+                    )
                 )
-            )
+            }
             org.siros.sdk.wallet.WmpEngineMode.LOCAL -> listOf(
                 WmpEngineProvider.Local { ctx ->
                     // The asks of the in-process engine ride the Host port (the
