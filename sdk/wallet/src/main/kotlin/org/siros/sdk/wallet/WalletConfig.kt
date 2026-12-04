@@ -529,16 +529,22 @@ data class WalletConfig(
      */
     val circuitZkProfiles: List<org.siros.sdk.keystore.CircuitZkProfile> = emptyList(),
     /**
-     * Which engine [useWmpProtocol] connects to.
-     * [WmpEngineMode.LEGACY_WS] keeps the historic WebSocket path (the Go
-     * engine); the others speak the Rust engine. Default:
-     * [WmpEngineMode.LEGACY_WS], so existing deployments are unchanged.
+     * Which engine [useWmpProtocol] connects to. Default (0.26.4, the
+     * owner's call): [WmpEngineMode.HTTP_SSE], the REMOTE RUST ENGINE —
+     * the WMP HTTP+SSE binding over the engine-server, the same engine
+     * the deployment class runs. The empty send/SSE endpoint fields
+     * DERIVE from the engine base ladder (the [engineUrl] override >
+     * the backend's well-known discovery > the backend itself), so the
+     * default connects with zero endpoint configuration.
+     * [WmpEngineMode.LEGACY_WS] keeps the historic Go-WebSocket path,
+     * still selectable; callers that pinned it explicitly are
+     * unchanged.
      *
      * Appended last (after [circuitZkProfiles]), like every later-added
      * member: a data class's property order is its binary API, and the
      * pre-[circuitZkProfiles] constructor pins the first fifty.
      */
-    val wmpEngineMode: WmpEngineMode = WmpEngineMode.LEGACY_WS,
+    val wmpEngineMode: WmpEngineMode = WmpEngineMode.HTTP_SSE,
     /**
      * The WMP send endpoint ([WmpEngineMode.HTTP_SSE]):
      * `http://<engine>:8780/wmp` (POST /wmp - the request/response
@@ -704,8 +710,9 @@ data class WalletConfig(
         // The engine-mode members are deliberately absent: this is the
         // pre-profile constructor, whose 50-parameter JVM descriptor is
         // pinned (WalletConfigCompatibilityTest) - a pre-profile caller
-        // takes the mode defaults (LEGACY_WS); the current constructor is
-        // where the mode is chosen.
+        // takes the mode defaults (HTTP_SSE, the remote Rust engine
+        // since 0.26.4); the current constructor is where the mode is
+        // chosen.
         availableKeystores = availableKeystores,
         defaultWscdMapping = defaultWscdMapping,
         requestWscdChoice = requestWscdChoice,

@@ -430,12 +430,17 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         // Which engine the WMP protocol connects to (the mode), and the
         // remote endpoints - persisted like use_wmp_protocol (the same
         // prefs, the same persist-on-every-update pattern).
+        // The fresh-install default (0.26.4, the owner's call): the
+        // REMOTE RUST ENGINE - the persisted preference still rules an
+        // install that chose one, and the empty endpoint fields derive
+        // from the engine base ladder, so the default connects with
+        // zero endpoint configuration.
         _wmpEngineMode = MutableStateFlow(
             runCatching {
                 org.siros.sdk.wallet.WmpEngineMode.valueOf(
-                    prefs.getString("wmp_engine_mode", null) ?: org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS.name,
+                    prefs.getString("wmp_engine_mode", null) ?: org.siros.sdk.wallet.WmpEngineMode.HTTP_SSE.name,
                 )
-            }.getOrDefault(org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
+            }.getOrDefault(org.siros.sdk.wallet.WmpEngineMode.HTTP_SSE),
         )
         _wmpSendUrl = MutableStateFlow(prefs.getString("wmp_send_url", null) ?: "")
         _wmpSseUrl = MutableStateFlow(prefs.getString("wmp_sse_url", null) ?: "")

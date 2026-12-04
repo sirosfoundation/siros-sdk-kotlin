@@ -1673,7 +1673,7 @@ fun PreLoginSettingsSheet(
             OutlinedTextField(
                 value = editEngineUrl,
                 onValueChange = { editEngineUrl = it; onUpdateEngineUrl(it) },
-                label = { Text("Engine URL (blank = auto)") },
+                label = { Text("Engine URL (blank = derived from the backend)") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -1756,7 +1756,7 @@ fun PreLoginSettingsSheet(
                             editWmpSendUrl = it
                             pushWmpEngineSettings()
                         },
-                        label = { Text("WMP send URL (POST /wmp)") },
+                        label = { Text("WMP send URL (POST /wmp; blank = derived from the backend)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                     )
@@ -1766,12 +1766,12 @@ fun PreLoginSettingsSheet(
                             editWmpSseUrl = it
                             pushWmpEngineSettings()
                         },
-                        label = { Text("WMP SSE URL (GET /wmp/events)") },
+                        label = { Text("WMP SSE URL (GET /wmp/events; blank = derived from the backend)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                     )
                     Text(
-                        "A dev stack with WMP_ENGINE=yes serves these at " +
+                        "Blank fields derive from the engine base (the Engine URL, else the backend's well-known discovery, else the backend itself): <base>/wmp and <base>/wmp/events. A dev stack with WMP_ENGINE=yes serves these at " +
                             "http://<host>:8780/wmp and /wmp/events.",
                         style = MaterialTheme.typography.bodySmall,
                         color = SirosDesign.secondaryText,
