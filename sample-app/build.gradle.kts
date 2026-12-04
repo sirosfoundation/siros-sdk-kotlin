@@ -13,8 +13,8 @@ android {
         applicationId = "org.siros.sdk.sample"
         minSdk = 28
         targetSdk = 36
-        versionCode = 42
-        versionName = "0.26.3"
+        versionCode = 43
+        versionName = "0.26.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

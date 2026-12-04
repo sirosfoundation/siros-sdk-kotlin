@@ -638,9 +638,16 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     /** Set by the SDK's refusal callback just before the matching flow error, so that error can be worded here. */
     private var lastTransactionRefusal: Pair<String, org.siros.sdk.credentials.TransactionDataReason>? = null
 
-    fun updateBackendUrl(url: String) { _backendUrl.value = url }
-    fun updateTenantId(id: String) { _tenantId.value = id }
-    fun updateEngineUrl(url: String) { _engineUrlOverride.value = url }
+    // .trim(): the settings inputs are typed on a phone keyboard, and a
+    // trailing line break survives into the saved URL — the
+    // flow_start-rejection report's companion finding (2026-12-04): the
+    // login answered IllegalArgumentException "Invalid URL host" with
+    // the break inside the quoted host, until the URL was re-entered.
+    // BackendRegistryCard's own save already trims (line 232); these
+    // three are the other inputs that reach the wallet untrimmed.
+    fun updateBackendUrl(url: String) { _backendUrl.value = url.trim() }
+    fun updateTenantId(id: String) { _tenantId.value = id.trim() }
+    fun updateEngineUrl(url: String) { _engineUrlOverride.value = url.trim() }
 
     // ── The backend registry (multi-backend; see BackendProfiles) ────────
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.4] - 2026-12-04
+
+### Fixed
+
+- **The first flow_start no longer writes null fields — every issuance on the WebSocket engine failed before the browser opened (the flow_start-rejection report, 2026-12-04)**: the 0.26.2 state/iss fix added the two fields with null defaults, and the engine encoder (`encodeDefaults = true` with kotlinx's `explicitNulls` default) wrote them out — so every FIRST flow_start carried `"state": null, "iss": null`, and go-wallet-backend's RFC 9207 issuer parse (validateAuthorizationIssuerJSON) rejects a present null iss: `INVALID_MESSAGE "Invalid flow_start format"`, no flow id, the browser never opened. The two fields are `@EncodeDefault(NEVER)`-gated and the encoder sets `explicitNulls = false` — **the engine wire's class invariant: no message the SDK sends ever carries a null-valued member** (a backend parser is entitled to treat one as malformed). Two new test suites guard it: `FlowStartWireTest` (the first flow_start has no state/iss keys; the resume carries both with the redirect's real values — the 0.26.2 test verified the resume through a mocked engine and never serialized a message, which is why the null-writing got through) and `EngineWireNeverNullTest` (every client-to-server message type, the worst case with every optional field at its null default, the whole JSON tree walked for nulls).
+- **The sample app's settings inputs trim their text**: a URL typed with a trailing line break survived into the saved backend URL and login answered `IllegalArgumentException "Invalid URL host"` until the URL was re-entered (the report's companion finding). `updateBackendUrl` / `updateTenantId` / `updateEngineUrl` now trim, as the backend registry's own save already did.
+
 ## [0.26.3] - 2026-12-03
 
 ### Fixed

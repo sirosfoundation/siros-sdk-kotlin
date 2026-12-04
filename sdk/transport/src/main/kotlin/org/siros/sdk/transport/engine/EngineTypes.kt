@@ -1,6 +1,8 @@
 // Copyright 2026 SIROS Foundation. BSD 2-Clause License.
 package org.siros.sdk.transport.engine
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -65,13 +67,22 @@ data class FlowStartMessage(
      *  the SDK's own check passed against the saved context, and the old
      *  resume dropped it server-side — an empty state answered
      *  AUTHORIZATION_FAILED "state parameter mismatch (possible CSRF)"
-     *  within a second (the state-mismatch report, 2026-12-03). */
-    val state: String? = null,
+     *  within a second (the state-mismatch report, 2026-12-03). The
+     *  first flow_start carries NO state key: a null written out is the
+     *  0.26.2/0.26.3 regression (the flow_start-rejection report,
+     *  2026-12-04 — the backend's RFC 9207 parse rejects a null iss, and
+     *  every issuance failed before the browser opened). */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val state: String? = null,
     /** The authorization response's `iss` (RFC 9207), on the stateless
      *  resume — the backend requires it when the AS's policy demands
      *  (validateAuthorizationResponse's missing-iss branch). Read from the
-     *  redirect URL by the app and passed through. */
-    val iss: String? = null,
+     *  redirect URL by the app and passed through. Absent on the first
+     *  flow_start for the same reason as the state: a written null is
+     *  rejected by the backend's issuer parse (the flow_start-rejection
+     *  report, 2026-12-04). */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val iss: String? = null,
     @SerialName("code_verifier") val codeVerifier: String? = null,
     /**
      * The backend's signed `authorization_context` (go-wallet-backend's stateless-resume
