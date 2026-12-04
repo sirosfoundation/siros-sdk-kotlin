@@ -74,3 +74,55 @@ data class DiagnosticsSettings(
     val journalMaxEntries: Int = 10,
     val onJournalMaxEntries: (Int) -> Unit = {},
 )
+/**
+ * The post-login Connection editor: the pre-login sheet's fields, opened
+ * from the Backends section (the tester's 2026-12-04 finding: the
+ * connection settings were reachable ONLY before login, so a logged-in
+ * wallet could not repoint its engine — e.g. to a current remote engine
+ * — without signing out first). The edits apply live as typed (the
+ * sheet's own design); on a dismiss that changed any connection-bearing
+ * field, [onConnectionChanged] fires and the wallet disconnects — the
+ * next sign-in lands on the new connection.
+ */
+data class ConnectionEditorSettings(
+    val backendUrl: String = "",
+    val tenantId: String = "",
+    val engineUrl: String = "",
+    val useWmpProtocol: Boolean = false,
+    val wmpEngineMode: org.siros.sdk.wallet.WmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.HTTP_SSE,
+    val wmpSendUrl: String = "",
+    val wmpSseUrl: String = "",
+    val zkCircuitUrls: List<String> = emptyList(),
+    val engineLocalEnabled: Boolean = true,
+    val engineRemoteEnabled: Boolean = true,
+    val engineTenantTokens: Boolean = true,
+    val onUpdateBackendUrl: (String) -> Unit = {},
+    val onUpdateTenantId: (String) -> Unit = {},
+    val onUpdateEngineUrl: (String) -> Unit = {},
+    val onUpdateUseWmpProtocol: (Boolean) -> Unit = {},
+    val onUpdateWmpEngineMode: (org.siros.sdk.wallet.WmpEngineMode, String, String) -> Unit = { _, _, _ -> },
+    val onUpdateZkCircuitUrls: (List<String>) -> Unit = {},
+    val onUpdateEngineLocalEnabled: (Boolean) -> Unit = {},
+    val onUpdateEngineRemoteEnabled: (Boolean) -> Unit = {},
+    val onUpdateEngineTenantTokens: (Boolean) -> Unit = {},
+    /** The disconnect-on-change: the wallet signs out so the next login
+     *  runs against the edited connection. */
+    val onConnectionChanged: () -> Unit = {},
+)
+
+/** Whether the connection-bearing fields changed between two snapshots —
+ *  the circuit-URL list is excluded (the trust surface reads it per flow;
+ *  no re-login needed). */
+internal fun ConnectionEditorSettings.connectionDiffersFrom(
+    other: ConnectionEditorSettings,
+): Boolean =
+    backendUrl != other.backendUrl ||
+        tenantId != other.tenantId ||
+        engineUrl != other.engineUrl ||
+        useWmpProtocol != other.useWmpProtocol ||
+        wmpEngineMode != other.wmpEngineMode ||
+        wmpSendUrl != other.wmpSendUrl ||
+        wmpSseUrl != other.wmpSseUrl ||
+        engineLocalEnabled != other.engineLocalEnabled ||
+        engineRemoteEnabled != other.engineRemoteEnabled ||
+        engineTenantTokens != other.engineTenantTokens

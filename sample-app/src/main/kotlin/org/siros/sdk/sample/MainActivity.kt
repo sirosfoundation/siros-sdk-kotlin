@@ -1151,6 +1151,29 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                                 issuerRootPem = viewModel.issuerTrustRootCertificatePem.collectAsState().value,
                                 onIssuerRootPem = viewModel::updateIssuerTrustRootCertificatePem,
                             ),
+                            connectionEditor = ConnectionEditorSettings(
+                                backendUrl = viewModel.backendUrl.collectAsState().value,
+                                tenantId = viewModel.tenantId.collectAsState().value,
+                                engineUrl = viewModel.engineUrlOverride.collectAsState().value,
+                                useWmpProtocol = useWmpProtocol,
+                                wmpEngineMode = viewModel.wmpEngineMode.collectAsState().value,
+                                wmpSendUrl = viewModel.wmpSendUrl.collectAsState().value,
+                                wmpSseUrl = viewModel.wmpSseUrl.collectAsState().value,
+                                zkCircuitUrls = viewModel.zkCircuitUrls.collectAsState().value,
+                                engineLocalEnabled = viewModel.engineLocalEnabled.collectAsState().value,
+                                engineRemoteEnabled = viewModel.engineRemoteEnabled.collectAsState().value,
+                                engineTenantTokens = viewModel.engineTenantTokens.collectAsState().value,
+                                onUpdateBackendUrl = viewModel::updateBackendUrl,
+                                onUpdateTenantId = viewModel::updateTenantId,
+                                onUpdateEngineUrl = viewModel::updateEngineUrl,
+                                onUpdateUseWmpProtocol = viewModel::updateUseWmpProtocol,
+                                onUpdateWmpEngineMode = viewModel::updateWmpEngineMode,
+                                onUpdateZkCircuitUrls = viewModel::updateZkCircuitUrls,
+                                onUpdateEngineLocalEnabled = viewModel::updateEngineLocalEnabled,
+                                onUpdateEngineRemoteEnabled = viewModel::updateEngineRemoteEnabled,
+                                onUpdateEngineTenantTokens = viewModel::updateEngineTenantTokens,
+                                onConnectionChanged = viewModel::disconnect,
+                            ),
                             connectionSettings = ConnectionSettings(
                                 registryUrl = viewModel.registryUrl.collectAsState().value,
                                 onRegistryUrl = viewModel::updateRegistryUrl,
@@ -2209,6 +2232,7 @@ fun SettingsTab(
     // reconciles) but the mode dropdowns are the real setting now.
     trustSettings: TrustSettings = TrustSettings(),
     connectionSettings: ConnectionSettings = ConnectionSettings(),
+    connectionEditor: ConnectionEditorSettings = ConnectionEditorSettings(),
     credentialExtrasSettings: CredentialExtrasSettings = CredentialExtrasSettings(),
     walletPolicy: org.siros.sdk.wallet.WalletPolicyOptions = org.siros.sdk.wallet.WalletPolicyOptions(),
     onUpdateWalletPolicy: ((org.siros.sdk.wallet.WalletPolicyOptions) -> Unit)? = null,
@@ -2277,6 +2301,55 @@ fun SettingsTab(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         ConnectionTuningSection(settings = connectionSettings)
+                        // The connection editor, post-login (the tester's
+                        // 2026-12-04 finding): the pre-login sheet's fields,
+                        // opened here so a signed-in wallet can repoint its
+                        // engine without signing out first. A dismiss that
+                        // changed a connection-bearing field disconnects —
+                        // the next sign-in runs against the edit.
+                        var showConnectionEditor by rememberSaveable { mutableStateOf(false) }
+                        var openedConnection by remember(connectionEditor) {
+                            mutableStateOf(connectionEditor)
+                        }
+                        SettingsLinkCard(
+                            title = "Connection settings",
+                            description = "Backend, tenant, engine, protocol — signs you out to apply",
+                            button = "Edit",
+                            onButton = {
+                                openedConnection = connectionEditor
+                                showConnectionEditor = true
+                            },
+                        )
+                        if (showConnectionEditor) {
+                            PreLoginSettingsSheet(
+                                backendUrl = connectionEditor.backendUrl,
+                                tenantId = connectionEditor.tenantId,
+                                engineUrl = connectionEditor.engineUrl,
+                                useWmpProtocol = connectionEditor.useWmpProtocol,
+                                wmpEngineMode = connectionEditor.wmpEngineMode,
+                                wmpSendUrl = connectionEditor.wmpSendUrl,
+                                wmpSseUrl = connectionEditor.wmpSseUrl,
+                                zkCircuitUrls = connectionEditor.zkCircuitUrls,
+                                engineLocalEnabled = connectionEditor.engineLocalEnabled,
+                                engineRemoteEnabled = connectionEditor.engineRemoteEnabled,
+                                engineTenantTokens = connectionEditor.engineTenantTokens,
+                                onUpdateBackendUrl = connectionEditor.onUpdateBackendUrl,
+                                onUpdateTenantId = connectionEditor.onUpdateTenantId,
+                                onUpdateEngineUrl = connectionEditor.onUpdateEngineUrl,
+                                onUpdateUseWmpProtocol = connectionEditor.onUpdateUseWmpProtocol,
+                                onUpdateWmpEngineMode = connectionEditor.onUpdateWmpEngineMode,
+                                onUpdateZkCircuitUrls = connectionEditor.onUpdateZkCircuitUrls,
+                                onUpdateEngineLocalEnabled = connectionEditor.onUpdateEngineLocalEnabled,
+                                onUpdateEngineRemoteEnabled = connectionEditor.onUpdateEngineRemoteEnabled,
+                                onUpdateEngineTenantTokens = connectionEditor.onUpdateEngineTenantTokens,
+                                onDismiss = {
+                                    showConnectionEditor = false
+                                    if (connectionEditor.connectionDiffersFrom(openedConnection)) {
+                                        connectionEditor.onConnectionChanged()
+                                    }
+                                },
+                            )
+                        }
                     }
                     SettingsSection.TRUST -> {
                         TrustSection(settings = trustSettings)
