@@ -18762,7 +18762,7 @@ class SirosWalletTest {
                 "activity" to mockk<android.app.Activity>(relaxed = true).also { every { it.applicationContext } returns mockk(relaxed = true) },
                 "defaultCircuitZkProverHolder" to lazy<org.siros.sdk.keystore.CatalogCircuitZkProver> { error("not initialised") },
                 "legacyAppToken" to "app-token",
-                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true),
+                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true, wmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
                 "credentialStore" to FakeCredentialStore(mutableListOf(cred)),
             )
             val connect = wallet::class.declaredMemberFunctions.first { it.name == "connectEngineForNewSession" }
@@ -18816,7 +18816,7 @@ class SirosWalletTest {
                 "activity" to mockk<android.app.Activity>(relaxed = true).also { every { it.applicationContext } returns mockk(relaxed = true) },
                 "defaultCircuitZkProverHolder" to lazy<org.siros.sdk.keystore.CatalogCircuitZkProver> { error("not initialised") },
                 "legacyAppToken" to "app-token",
-                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true),
+                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true, wmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
                 "credentialStore" to FakeCredentialStore(mutableListOf(cred)),
             )
             val connect = wallet::class.declaredMemberFunctions.first { it.name == "connectEngineForNewSession" }
@@ -18873,7 +18873,7 @@ class SirosWalletTest {
                 "activity" to mockk<android.app.Activity>(relaxed = true).also { every { it.applicationContext } returns mockk(relaxed = true) },
                 "defaultCircuitZkProverHolder" to lazy<org.siros.sdk.keystore.CatalogCircuitZkProver> { error("not initialised") },
                 "legacyAppToken" to "app-token",
-                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true),
+                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true, wmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
                 "credentialStore" to store,
             )
             val connect = wallet::class.declaredMemberFunctions.first { it.name == "connectEngineForNewSession" }
@@ -19497,7 +19497,7 @@ class SirosWalletTest {
                 "sessionStore" to mockk<SessionStore>(relaxed = true),
                 "activity" to mockk<android.app.Activity>(relaxed = true).also { every { it.applicationContext } returns mockk(relaxed = true) },
                 "defaultCircuitZkProverHolder" to lazy<org.siros.sdk.keystore.CatalogCircuitZkProver> { error("not initialised") },
-                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true),
+                "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true, wmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
             )
             setField(
                 wallet, "consentRecordsByFlow",
@@ -19540,7 +19540,7 @@ class SirosWalletTest {
                     "activity" to mockk<android.app.Activity>(relaxed = true).also { every { it.applicationContext } returns mockk(relaxed = true) },
                     "defaultCircuitZkProverHolder" to lazy<org.siros.sdk.keystore.CatalogCircuitZkProver> { error("not initialised") },
                     "legacyAppToken" to "app-token",
-                    "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true),
+                    "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true, wmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
                 )
                 val connect = wallet::class.declaredMemberFunctions.first { it.name == "connectEngineForNewSession" }
                 connect.isAccessible = true
@@ -19586,7 +19586,7 @@ class SirosWalletTest {
                     "activity" to mockk<android.app.Activity>(relaxed = true).also { every { it.applicationContext } returns mockk(relaxed = true) },
                     "defaultCircuitZkProverHolder" to lazy<org.siros.sdk.keystore.CatalogCircuitZkProver> { error("not initialised") },
                     "legacyAppToken" to "app-token",
-                    "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true),
+                    "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true, wmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
                 )
                 val connect = wallet::class.declaredMemberFunctions.first { it.name == "connectEngineForNewSession" }
                 connect.isAccessible = true
@@ -19680,7 +19680,7 @@ class SirosWalletTest {
                     "activity" to mockk<android.app.Activity>(relaxed = true).also { every { it.applicationContext } returns mockk(relaxed = true) },
                     "defaultCircuitZkProverHolder" to lazy<org.siros.sdk.keystore.CatalogCircuitZkProver> { error("not initialised") },
                     "legacyAppToken" to "app-token",
-                    "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true),
+                    "config" to WalletConfig(backendUrl = "https://wallet.example.com", engineUrl = "https://engine.example.com", useWmpProtocol = true, wmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.LEGACY_WS),
                     "blindIssuance" to blind,
                 )
                 // The path registration and login take: connect the engine, THEN end the previous session generation.
