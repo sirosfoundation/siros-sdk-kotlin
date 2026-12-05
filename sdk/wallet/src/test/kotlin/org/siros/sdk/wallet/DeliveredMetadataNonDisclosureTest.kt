@@ -38,10 +38,10 @@ class DeliveredMetadataNonDisclosureTest {
         assertTrue("no sources found", files.isNotEmpty())
         val offending = files.filter { it.name !in allowed && reader.containsMatchIn(it.readText()) }.map { it.path }
         assertTrue("container metadata read outside the allowed files: $offending", offending.isEmpty())
-        // Inside SirosWallet only the seed source's lookup reads it.
+        // Inside SirosWallet only the delivered-metadata lookup reads it: the definition and its two keystore calls.
         val uses = File("src/main/kotlin/org/siros/sdk/wallet/SirosWallet.kt").readLines()
             .filter { reader.containsMatchIn(it) && !it.trimStart().startsWith("*") && !it.trimStart().startsWith("//") }
-        assertEquals(uses.toString(), 4, uses.size) // seed source lambda, its definition, and the two keystore calls
+        assertEquals(uses.toString(), 3, uses.size)
     }
 
     @Test

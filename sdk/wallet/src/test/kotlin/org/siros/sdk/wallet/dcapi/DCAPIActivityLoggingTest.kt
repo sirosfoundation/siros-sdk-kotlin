@@ -39,7 +39,7 @@ class DCAPIActivityLoggingTest {
         assertTrue("missing ${wallet.path}", wallet.exists())
         val lines = wallet.readLines()
         val declaration = Regex("""^    (private |internal )?(suspend )?fun \w""")
-        return listOf("suspend fun handleDCAPIRequest(", "private suspend fun handleCircuitZkDcApi(", "private suspend fun evaluateTrustDirect(")
+        return listOf("suspend fun handleDCAPIRequest(", "private suspend fun evaluateTrustDirect(")
             .map { marker ->
                 val start = lines.indexOfFirst { it.startsWith("    $marker") || it.startsWith("    ${marker.removePrefix("private ")}") }
                 assertTrue("section not found: $marker", start >= 0)

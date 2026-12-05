@@ -31,7 +31,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.siros.sdk.credentials.CredentialMatcher
 import org.siros.sdk.credentials.TransactionDataError
-import org.siros.sdk.wallet.PresentationConsentHandler
 import org.siros.sdk.wallet.TransactionConsentHandler
 import org.siros.sdk.credentials.WalletException
 import org.siros.sdk.wallet.R
@@ -94,18 +93,7 @@ class DCAPIGetCredentialActivity : Activity() {
             return
         }
 
-        // Cheap, synchronous pre-check (no network/trust eval - see
-        // CredentialMatcher.isZkRequest's own doc comment) so the loading UI
-        // can immediately signal "this is a zero-knowledge proof, not a raw
-        // disclosure" instead of a generic spinner, without waiting for
-        // SirosWallet.handleDCAPIRequest's full async request handling below.
-        val isZkProof = try {
-            DCAPIRequestParser.parse(digitalOption.requestJson).dcqlQuery
-                ?.let { CredentialMatcher.isZkRequest(it) } == true
-        } catch (e: Exception) {
-            false
-        }
-        setContentView(buildLoadingView(isZkProof))
+        setContentView(buildLoadingView())
 
         // The verified origin the OS/browser attests, NOT anything read from
         // the request body itself - resolved against Google Password
@@ -150,9 +138,6 @@ class DCAPIGetCredentialActivity : Activity() {
                     // so a payment confirmation is shown in this activity.
                     consentHandler = TransactionConsentHandler { showTransactionConsentDialog(this@DCAPIGetCredentialActivity, it) },
                     selectedCredentialIds = selectedCredentialIds,
-                    // The OS picker has been accepted; what the verifier will receive is confirmed here, a second
-                    // surface owned by the wallet, before anything is proved.
-                    presentationConsentHandler = PresentationConsentHandler { showPresentationConsentDialog(this@DCAPIGetCredentialActivity, it) },
                 )
                 Timber.d("DCAPI response ready (bytes=${result.responseJson.length})")
                 val responseIntent = Intent()
@@ -279,8 +264,8 @@ class DCAPIGetCredentialActivity : Activity() {
     private fun loadPrivilegedAllowlist(): String =
         resources.openRawResource(R.raw.siros_gpm_privileged_apps).bufferedReader().use { it.readText() }
 
-    /** A dimmed full-screen scrim with a spinner; for a ZK proof, a lock glyph and two lines of explanation. */
-    private fun buildLoadingView(isZkProof: Boolean): FrameLayout {
+    /** A dimmed full-screen scrim with a spinner. */
+    private fun buildLoadingView(): FrameLayout {
         val scrim = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundColor(Color.argb(102, 0, 0, 0)) // 40% black, as before
@@ -291,23 +276,7 @@ class DCAPIGetCredentialActivity : Activity() {
             val pad = dp(24)
             setPadding(pad, pad, pad, pad)
         }
-        if (isZkProof) {
-            column.addView(
-                TextView(this).apply {
-                    // Plain-text lock glyph: no drawable dependency, and it is a
-                    // status cue, not a decoration.
-                    text = "🔒"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-                    gravity = Gravity.CENTER
-                    setPadding(0, 0, 0, dp(12))
-                },
-            )
-        }
         column.addView(ProgressBar(this))
-        if (isZkProof) {
-            column.addView(statusText(R.string.siros_dcapi_zk_proof_status, 16f, alpha = 1f, topPadding = dp(16)))
-            column.addView(statusText(R.string.siros_dcapi_zk_proof_detail, 13f, alpha = 0.8f, topPadding = dp(8)))
-        }
         scrim.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         return scrim
     }

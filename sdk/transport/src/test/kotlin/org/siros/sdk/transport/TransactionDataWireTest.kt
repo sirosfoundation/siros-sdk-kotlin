@@ -84,13 +84,11 @@ class TransactionDataWireTest {
         val params = json.decodeFromString(
             SignSubFlowParams.serializer(),
             """{"action":"sign_presentation","nonce":"n","audience":"a","response_mode":"direct_post.jwt",
-                "verifier_session_id":"vs-1",
                 "credentials_to_include":[{"credential_id":"7","credential_query_id":"q1"}],
                 "transaction_data":[${entry.format("""["sha-256"]""")}]}""",
         )
 
         assertEquals("direct_post.jwt", params.responseMode)
-        assertEquals("vs-1", params.verifierSessionId)
         assertEquals("q1", params.credentialsToInclude!!.single().credentialQueryId)
         assertEquals("eyJ0eXBlIjoieCJ9", params.transactionData!!.single().raw)
     }

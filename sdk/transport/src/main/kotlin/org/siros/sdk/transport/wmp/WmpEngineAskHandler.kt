@@ -204,7 +204,6 @@ class UniFfiEngineAskHost(
                 },
                 responseUri = params.responseUri,
                 verifierJwkThumbprint = params.verifierJwkThumbprint,
-                verifierSessionId = params.verifierSessionId,
                 transactionData = params.transactionData,
                 selectionHandle = params.selectionHandle,
             ),

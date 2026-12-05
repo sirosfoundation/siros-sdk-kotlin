@@ -228,16 +228,6 @@ class JweKeystore(
 
     override fun privateSeedCommitment(credentialType: String, issuer: String): ByteArray = witnessSource.privateSeedCommitment(credentialType, issuer)
 
-    override fun circuitZkPresenter(
-        prover: CircuitZkProver,
-        circuits: org.siros.sdk.credentials.CircuitZkCircuitSource,
-        validator: org.siros.sdk.credentials.CircuitZkRequestValidator,
-        handlers: List<CircuitZkFunctionHandler>,
-        residency: ZkProverResidency?,
-        userValue: ByteArray?,
-        serving: org.siros.sdk.credentials.CircuitZkServing?,
-    ): CircuitZkPresenter = witnessSource.circuitZkPresenter(prover, circuits, validator, handlers, residency, userValue, serving)
-
     /** The root as the tests of this module see it. */
     internal fun rootSecretForTest(): RootSecret = rootSecret
 

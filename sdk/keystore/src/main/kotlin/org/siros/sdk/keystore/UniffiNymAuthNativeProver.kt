@@ -19,7 +19,7 @@ import timber.log.Timber
  * [NymAuthNativeException] that carries nothing the native side said (no digest, rule or value).
  */
 interface NymAuthBinding {
-    /** The catalog `system` this binding proves (for example [NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM]). */
+    /** The catalog `system` this binding proves (for example [UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM]). */
     val system: String
 
     /**
@@ -150,6 +150,12 @@ class UniffiNymAuthNativeProver(
     }
 
     companion object {
+        /** The catalog `system` of the Longfellow nymauth circuits, the native bindings' dispatch key. */
+        const val LONGFELLOW_SYSTEM = "longfellow-nymauth"
+
+        /** The catalog `system` of the Vega nymauth circuits, the native bindings' dispatch key. */
+        const val VEGA_SYSTEM = "vega-nymauth"
+
         /**
          * The SDK's own implementations: zk-cred-vega for `vega-nymauth`, nymauth-native (Google's longfellow-zk, as
          * community-demo's verifier runs) for `longfellow-nymauth`. ISRG's zk-cred-longfellow stays available:

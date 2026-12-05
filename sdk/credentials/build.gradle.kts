@@ -29,9 +29,6 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
-    // The matcher's zkp_req planner vectors (spec/zkp-req-vectors/zkp_req)
-    // are read by the instrumented planner test as assets of the test APK.
-    sourceSets.getByName("androidTest").assets.srcDir("../../spec")
 }
 
 // The native libraries that carry the nymauth entry points (docs/NATIVE_DEV.md). Until a release of each is published
@@ -44,8 +41,7 @@ val zkCredLongfellowVersion: String = providers.gradleProperty("zkCredLongfellow
 // which puts this version in ~/.m2.
 val nymauthNativeVersion: String = providers.gradleProperty("nymauthNativeVersion").getOrElse("0.2.0")
 
-// The matcher at rulebook v0.4 (`zkp_req`): siros-dc-matcher v0.11.0 (merge 09ac62fb). Its Kotlin bindings (vendored below
-// uniffi/) and the vectors in spec/zkp-req-vectors are the ones of that tag.
+// The shared DCQL matcher: siros-dc-matcher v0.11.0 (merge 09ac62fb). Its Kotlin bindings are vendored below (uniffi/).
 val sirosDcMatcherVersion: String = providers.gradleProperty("sirosDcMatcherVersion").getOrElse("0.11.0")
 
 /**

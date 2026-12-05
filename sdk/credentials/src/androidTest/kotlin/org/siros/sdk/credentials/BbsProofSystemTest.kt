@@ -89,6 +89,7 @@ class BbsProofSystemTest {
             requestedClaims = listOf("/given_name", "/address/country"),
             verifierIdentity = null,
             signer = refusingSigner,
+            priorState = null,
         )
 
         val presented = result.proofBytes.toString(Charsets.UTF_8)
@@ -127,6 +128,7 @@ class BbsProofSystemTest {
             requestedClaims = listOf("/birth_date"),
             verifierIdentity = null,
             signer = refusingSigner,
+            priorState = null,
         )
         val verified = jwpVerify(
             BbsSuiteId.PLAIN,
@@ -165,6 +167,7 @@ class BbsProofSystemTest {
                 requestedClaims = listOf("/given_name"),
                 verifierIdentity = null,
                 signer = refusingSigner,
+                priorState = null,
             ).proofBytes.toString(Charsets.UTF_8)
 
         val first = present()
@@ -203,6 +206,7 @@ class BbsProofSystemTest {
                 requestedClaims = listOf("/given_name"),
                 verifierIdentity = null,
                 signer = recordingSigner,
+                priorState = null,
             )
             fail("a signer that cannot sign must not yield a presentation")
         } catch (e: UnsupportedOperationException) {
@@ -225,7 +229,7 @@ class BbsProofSystemTest {
         val jwp = CredentialDocument.Jwp(case.getString("issued_jwp"))
 
         suspend fun present(s: ZkSystemSpec, v: VerifierIdentity?) =
-            system.generateProof(s, jwp, transcript, listOf("/given_name"), v, refusingSigner)
+            system.generateProof(s, jwp, transcript, listOf("/given_name"), v, refusingSigner, null)
 
         // From the spec params.
         present(spec("nonce" to "n", "aud" to "https://verifier.test"), null)
@@ -254,14 +258,14 @@ class BbsProofSystemTest {
         val ok = spec("nonce" to "n", "aud" to "https://verifier.test")
 
         try {
-            system.generateProof(ok, jwp, transcript, listOf("/shoe_size"), null, refusingSigner)
+            system.generateProof(ok, jwp, transcript, listOf("/shoe_size"), null, refusingSigner, null)
             fail("a claim the credential does not have")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!, e.message!!.contains("/shoe_size"))
         }
 
         try {
-            system.generateProof(ok, CredentialDocument.SdJwtVc(byteArrayOf(1, 2)), transcript, listOf("/given_name"), null, refusingSigner)
+            system.generateProof(ok, CredentialDocument.SdJwtVc(byteArrayOf(1, 2)), transcript, listOf("/given_name"), null, refusingSigner, null)
             fail("a document that is not a JWP")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!, e.message!!.contains("SdJwtVc"))
@@ -272,7 +276,7 @@ class BbsProofSystemTest {
         // prover.
         val stateless = BbsProofSystem({ null }, setOf(case.getString("vct")), BbsSuiteId.PLAIN)
         try {
-            stateless.generateProof(ok, jwp, transcript, listOf("/given_name"), null, refusingSigner)
+            stateless.generateProof(ok, jwp, transcript, listOf("/given_name"), null, refusingSigner, null)
             fail("no holder state")
         } catch (e: IllegalStateException) {
             assertTrue(e.message!!, e.message!!.contains("holder state"))
@@ -301,6 +305,7 @@ class BbsProofSystemTest {
             requestedClaims = listOf("/given_name"),
             verifierIdentity = null,
             signer = refusingSigner,
+            priorState = null,
         ).proofBytes.toString(Charsets.UTF_8)
 
         val headerOf = { p: String -> p.split(".")[0] }

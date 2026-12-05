@@ -33,8 +33,6 @@ data class BackendProfile(
     val tenantId: String = "default",
     /** Explicit engine URL override, blank = derive from [backendUrl]. */
     val engineUrl: String = "",
-    /** ZK circuit mirror URLs, empty = the SDK default list. */
-    val zkCircuitUrls: List<String> = emptyList(),
 )
 
 /**
@@ -78,7 +76,7 @@ object BackendProfiles {
      * individual settings become the seed "Default" profile instead of an
      * empty picker over a still-working app.
      */
-    fun seed(context: Context, backendUrl: String, tenantId: String, engineUrl: String, zkCircuitUrls: List<String>): List<BackendProfile> {
+    fun seed(context: Context, backendUrl: String, tenantId: String, engineUrl: String): List<BackendProfile> {
         val existing = load(context)
         if (existing.isNotEmpty()) return existing
         val seeded = listOf(
@@ -88,7 +86,6 @@ object BackendProfiles {
                 backendUrl = backendUrl,
                 tenantId = tenantId,
                 engineUrl = engineUrl,
-                zkCircuitUrls = zkCircuitUrls,
             )
         )
         save(context, seeded)

@@ -70,5 +70,5 @@ third-party licenses: run the "Publish nymauth-native to Maven Central" workflow
 a release cannot publish credentials POMs with an unresolvable native dependency. Regenerate the vendored bindings from the
 same tagged native build and keep the version defaults in `sdk/credentials/build.gradle.kts` aligned.
 
-`nymauth-native` implements only the nym_auth profile. Generic circuit-ZK composition and additional profile
+`nymauth-native` implements only the nym_auth prover host. Generic circuit-ZK composition and additional profile
 registration are documented in `docs/CIRCUIT_ZK_PROFILES.md`.

@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +32,6 @@ import org.siros.sdk.wallet.dcapi.WalletSessionHolder
 import org.siros.sdk.wallet.dcapi.SirosCredentialRegistry
 import org.siros.sdk.credentials.PresentationRecord
 import org.siros.sdk.credentials.SirosException
-import org.siros.sdk.credentials.ZkCircuitClient
 import org.siros.sdk.credentials.SignerSecurityProperties
 import org.siros.sdk.credentials.StoredCredential
 import org.siros.sdk.credentials.interop.CredentialStatus
@@ -152,16 +152,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     /** The registry id of the backend the app currently targets. */
     private var _currentBackendId: MutableStateFlow<String?>
     val currentBackendId: StateFlow<String?> get() = _currentBackendId
-
-    /**
-     * Mirror base URLs for the go-zk-circuits catalog service (see
-     * [org.siros.sdk.wallet.WalletConfig.zkCircuitUrls]'s doc comment) -
-     * unlike [backendUrl], this persists on every update (see
-     * [updateZkCircuitUrls]), matching the boolean-toggle settings below
-     * rather than backendUrl's read-once-at-construction behavior.
-     */
-    private val _zkCircuitUrls: MutableStateFlow<List<String>>
-    val zkCircuitUrls: StateFlow<List<String>> get() = _zkCircuitUrls
 
     // Raw text of the "Engine URL (blank = auto)" field - blank means "derive
     // from the current backend URL" (see resolvedEngineUrl()), not "use the
@@ -380,17 +370,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     private val _transactionDataEnabled: MutableStateFlow<Boolean>
     val transactionDataEnabled: StateFlow<Boolean> get() = _transactionDataEnabled
 
-    /**
-     * See [org.siros.sdk.wallet.WalletConfig.vegaProfilingEnabled]'s doc
-     * comment. Unlike [transactionDataEnabled], this is a constructor-time
-     * [WalletConfig] value, not something [SirosWallet] exposes as a
-     * mutable var - [updateVegaProfilingEnabled] only persists the setting
-     * and triggers a rebuild on the next opportunity ([rebuildWalletIfNeeded]),
-     * same as [preferLocalReaderTrustEvaluation].
-     */
-    private val _vegaProfilingEnabled: MutableStateFlow<Boolean>
-    val vegaProfilingEnabled: StateFlow<Boolean> get() = _vegaProfilingEnabled
-
+    
     /**
      * How the wallet treats requests: non-disclosure, `circuit_zk`, DC API origin
      * rules, verifier-id sources (see [org.siros.sdk.wallet.WalletPolicyOptions]).
@@ -419,13 +399,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         // List<String> value) - falls back to the single-mirror default
         // when absent or unparseable (e.g. a value written by a future
         // format this build doesn't understand).
-        _zkCircuitUrls = MutableStateFlow(
-            prefs.getString("zk_circuit_urls", null)?.let { raw ->
-                runCatching {
-                    Json.decodeFromString(ListSerializer(String.serializer()), raw)
-                }.getOrNull()
-            } ?: listOf(ZkCircuitClient.DEFAULT_ZK_CIRCUIT_URL)
-        )
         _useWmpProtocol = MutableStateFlow(prefs.getBoolean("use_wmp_protocol", false))
         // Which engine the WMP protocol connects to (the mode), and the
         // remote endpoints - persisted like use_wmp_protocol (the same
@@ -545,9 +518,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         _transactionDataEnabled = MutableStateFlow(
             activity.getSharedPreferences(SETTINGS_PREFS, android.content.Context.MODE_PRIVATE).getBoolean("transaction_data_enabled", false),
         )
-        _vegaProfilingEnabled = MutableStateFlow(
-            activity.getSharedPreferences(SETTINGS_PREFS, android.content.Context.MODE_PRIVATE).getBoolean("vega_profiling_enabled", false),
-        )
         _walletPolicy = MutableStateFlow(
             activity.getSharedPreferences(SETTINGS_PREFS, android.content.Context.MODE_PRIVATE).let { p ->
                 org.siros.sdk.wallet.WalletPolicyOptions.fromStored { p.getString("$POLICY_PREFIX$it", null) }
@@ -564,7 +534,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             _backendUrl.value,
             _tenantId.value,
             _engineUrlOverride.value,
-            _zkCircuitUrls.value,
         )
         _currentBackendId.value = org.siros.sdk.sample.BackendProfiles.currentId(activity)
     }
@@ -579,16 +548,19 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     /** The user's answer to the pending payment confirmation. */
     fun answerTransactionConsent(confirmed: Boolean) = transactionConsentGate.answer(confirmed)
 
-    // ── circuit_zk presentation consent ──────────────────────────────
+    // ── the WMP consent ask ───────────────────────────────────────────
 
-    private val presentationConsentGate = PresentationConsentGate()
+    /** The engine's consent ask, on screen until the user answers. */
+    private val _pendingWmpConsentAsk = MutableStateFlow<PendingWmpConsentAsk?>(null)
 
-    /** A `circuit_zk` presentation consent the SDK asked to show, until the user answers. */
-    val pendingPresentationConsent: StateFlow<PendingPresentationConsent?> = presentationConsentGate.pending
+    /** The WMP consent ask the SDK wants shown, until the user answers. */
+    val pendingWmpConsentAsk: StateFlow<PendingWmpConsentAsk?> get() = _pendingWmpConsentAsk
 
     /** The user's answer to [shown], which must be the pending one (a stale dialog's answer is ignored). */
-    fun answerPresentationConsent(shown: PendingPresentationConsent, agreed: Boolean) =
-        presentationConsentGate.answer(shown, agreed)
+    fun answerWmpConsentAsk(shown: PendingWmpConsentAsk, agreed: Boolean) {
+        if (_pendingWmpConsentAsk.value === shown) _pendingWmpConsentAsk.value = null
+        shown.answer.complete(agreed)
+    }
 
     /** The user's ruling on a credential-match ambiguity: the wallet picks its first match. */
     fun ambiguityWalletChooses(pending: PendingAmbiguity) {
@@ -612,7 +584,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     private fun configureTransactionData(target: SirosWallet) {
         target.transactionDataEnabled = _transactionDataEnabled.value
         target.transactionConsentHandler = transactionConsentGate.handler
-        target.presentationConsentHandler = presentationConsentGate.handler
     }
 
     /** Persists the setting and applies it to the wallet now; it governs flows started afterwards. */
@@ -691,20 +662,11 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         _backendUrl.value = profile.backendUrl
         _tenantId.value = profile.tenantId
         _engineUrlOverride.value = profile.engineUrl
-        if (profile.zkCircuitUrls.isNotEmpty()) {
-            _zkCircuitUrls.value = profile.zkCircuitUrls
-        }
         prefs.edit()
             .putString("backend_url", profile.backendUrl)
             .putString("tenant_id", profile.tenantId)
             .putString("engine_url", profile.engineUrl)
             .apply()
-        if (profile.zkCircuitUrls.isNotEmpty()) {
-            prefs.edit().putString(
-                "zk_circuit_urls",
-                Json.encodeToString(ListSerializer(String.serializer()), profile.zkCircuitUrls),
-            ).apply()
-        }
     }
 
     fun deleteBackendProfile(id: String) {
@@ -730,20 +692,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         org.siros.sdk.sample.BackendProfiles.saveCurrentId(activity, profile.id)
         _currentBackendId.value = profile.id
         disconnect()
-    }
-
-    /**
-     * Updates and persists the configured zk-circuits mirror list
-     * immediately (unlike [updateBackendUrl], which is read once at
-     * [buildWalletConfig] time and not separately persisted here) -
-     * matches [updateUseWmpProtocol]'s persist-on-every-update pattern.
-     */
-    fun updateZkCircuitUrls(urls: List<String>) {
-        _zkCircuitUrls.value = urls
-        activity.getSharedPreferences("siros_test_overrides", android.content.Context.MODE_PRIVATE)
-            .edit()
-            .putString("zk_circuit_urls", Json.encodeToString(ListSerializer(String.serializer()), urls))
-            .apply()
     }
 
     /**
@@ -860,15 +808,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         activity.getSharedPreferences("siros_test_overrides", android.content.Context.MODE_PRIVATE)
             .edit()
             .putBoolean("prefer_local_reader_trust_evaluation", enabled)
-            .apply()
-    }
-
-    /** Persists the setting; takes effect on the wallet instance [rebuildWalletIfNeeded] next creates - see [vegaProfilingEnabled]'s doc comment. */
-    fun updateVegaProfilingEnabled(enabled: Boolean) {
-        _vegaProfilingEnabled.value = enabled
-        activity.getSharedPreferences(SETTINGS_PREFS, android.content.Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("vega_profiling_enabled", enabled)
             .apply()
     }
 
@@ -1649,23 +1588,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                         SirosCredentialRegistry.refresh(
                             context = activity,
                             credentials = newState.credentialsOrEmpty(),
-                            // What this wallet can actually prove. Without it a
-                            // mso_mdoc_zk request matches nothing, which is the
-                            // right answer for a wallet that cannot produce the
-                            // proof and the wrong one for this app.
-                            // Identifiers only. Whether a specific circuit is
-                            // fetchable is known at proof time, not here, so
-                            // declaring particular attribute counts would claim
-                            // knowledge this wallet does not have and refuse
-                            // requests it can satisfy.
-                            zkSystems = wallet.zkSystemIds
-                                .map { SirosCredentialRegistry.ZkSystem(it, emptyMap()) },
                             useStockMatcher = BuildConfig.STOCK_DC_MATCHER,
-                            // circuit_zk: the types answered with a proof, and the
-                            // circuits that prove them. Empty while the policy
-                            // setting is off.
-                            claimlessDoctypes = wallet.circuitZkDocTypes,
-                            circuitZkCircuits = wallet.circuitZkCircuits,
                         )
                         refreshCredentialStatuses(newState.credentialsOrEmpty())
                         refreshWscdTofuMapping()
@@ -1748,13 +1671,8 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     private var consentAskBridge: ConsentAskBridge? = null
 
     /** Which WMP ask the full in-wallet consent screen answers. */
-    internal sealed class ConsentAskBridge {
-        /** Land on the full screen's summary step (the selections are fixed)? */
-        val startAtSummary: Boolean get() = this is FromConsentAsk
-    }
+    internal sealed class ConsentAskBridge
 
-    /** Bridged from the minimal consent dialog: Share/Cancel answer the consent ask. */
-    internal class FromConsentAsk(val shown: PendingPresentationConsent) : ConsentAskBridge()
 
     /** Bridged from the ambiguity dialog: Share answers UserChoice(the picked), Cancel refuses. */
     internal class FromAmbiguity(val pending: PendingAmbiguity) : ConsentAskBridge() {
@@ -1768,34 +1686,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         val verifierId: String?,
         val selections: List<org.siros.sdk.wallet.WalletEventListener.ConsentSelection>,
     )
-
-    /**
-     * "Show me details" on the minimal consent dialog: swap it for the
-     * pre-rework full in-wallet consent screen (PresentationConsentScreen),
-     * built from this ask's verifier identity + per-credential selections.
-     * Its Share/Decline answer the SAME gate request the dialog would have
-     * ([answerPresentationConsent]).
-     */
-    fun showConsentDetails(shown: PendingPresentationConsent) {
-        val detail = _consentAskDetail.value ?: return
-        val creds = (wallet.state.value as? WalletState.Ready)?.credentials.orEmpty()
-        val matchResults = detail.selections.mapNotNull { sel ->
-            val cred = creds.find { it.id == sel.credentialId } ?: return@mapNotNull null
-            org.siros.sdk.credentials.CredentialMatcher.MatchResult(
-                queryId = "",
-                format = cred.format,
-                candidates = listOf(cred),
-                requestedClaims = (sel.claims ?: emptyList()).map { listOf(it) },
-            )
-        }
-        consentAskBridge = FromConsentAsk(shown)
-        android.util.Log.i("ConsentBridge", "consent details: landing at SUMMARY")
-        _pendingPresentationRequest.value = PresentationRequest(
-            verifierName = detail.verifierName ?: detail.verifierId,
-            matchResults = matchResults,
-            candidates = matchResults.flatMap { it.candidates },
-        )
-    }
 
     /**
      * "Show me details" on the AMBIGUITY dialog: the same full in-wallet
@@ -1839,9 +1729,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         if (bridge is FromAmbiguity) _pendingAmbiguity.value = bridge.pending
     }
 
-    /** Whether the full consent screen is bridged from a WMP ask (and lands on its summary step). */
-    val bridgedConsentAsk: Boolean get() = consentAskBridge?.startAtSummary == true
-
     /**
      * Where the full consent screen lands when bridged: the CLAIM-SELECTION
      * step either way - that is where the actual information lives (the
@@ -1850,10 +1737,15 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
      * it (found on-device: the details bridge landed there and read as the
      * same popup with less information).
      */
-    internal val consentEntryPoint
-        get() = if (consentAskBridge == null) ConsentEntryPoint.PREVIEW else ConsentEntryPoint.SELECT
+    /** The WMP consent ask on screen: who is asking and the claims the verifier will receive. */
+    class PendingWmpConsentAsk(
+        val verifierName: String,
+        val verifierId: String?,
+        val requestedClaims: List<String>,
+        internal val answer: CompletableDeferred<Boolean> = CompletableDeferred(),
+    )
 
-    /** An ambiguity ask on screen: the matches and the answer channel. */
+/** An ambiguity ask on screen: the matches and the answer channel. */
     class PendingAmbiguity(
         val matches: List<org.siros.sdk.wallet.WalletEventListener.ConsentSelection>,
         internal val answer: kotlinx.coroutines.CompletableDeferred<org.siros.sdk.wallet.WalletEventListener.CredentialAmbiguity>,
@@ -1918,70 +1810,16 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 verifierId: String?,
                 selections: List<org.siros.sdk.wallet.WalletEventListener.ConsentSelection>,
             ): Boolean {
-                // The WMP OID4VP consent: the same on-screen YES/NO the
-                // circuit_zk presentation consent rides, over the engine's
-                // ask (the purpose and the claims the verifier will receive).
-                // The listener's default DECLINES (fail closed) - found
-                // on-device: without this override every WMP presentation's
-                // consent was declined in 0.3s and no dialog was ever shown.
-                // One entry PER SELECTION (the match step's per-credential
-                // record), the claims grouped under their credential - not
-                // the engine's flat list under a name-less entry (found
-                // on-device: "the value 'nl'" twice). Falls back to the flat
-                // list, de-duplicated, when no match record exists.
-                val entries = if (selections.isNotEmpty()) {
-                    selections.map { sel ->
-                        org.siros.sdk.credentials.ConsentEntry(
-                            credential = org.siros.sdk.credentials.CredentialRef(
-                                name = sel.credentialName,
-                                issuer = null,
-                            ),
-                            items = (sel.claims ?: emptyList()).map {
-                                org.siros.sdk.credentials.ConsentItem.Claim(it)
-                            },
-                        )
-                    }
-                } else {
-                    listOf(
-                        org.siros.sdk.credentials.ConsentEntry(
-                            credential = org.siros.sdk.credentials.CredentialRef(
-                                name = null,
-                                issuer = null,
-                            ),
-                            items = requestedClaims.distinct().map {
-                                org.siros.sdk.credentials.ConsentItem.Claim(it)
-                            },
-                        ),
-                    )
-                }
-                val request = org.siros.sdk.credentials.PresentationConsentRequest(
-                    verifier = org.siros.sdk.credentials.ConsentVerifier(
-                        // The label: the metadata's client_name, else the DOMAIN
-                        // the engine extracted (the SDK's chain) - never the raw
-                        // scheme-prefixed identifier in the title sentence. The
-                        // raw client_id rides verifierId into the details view.
-                        label = verifierName ?: purpose ?: "the verifier",
-                        verifierId = verifierId,
-                    ),
-                    entries = entries,
-                    // The engine verified the request object's x5c signature
-                    // before this ask (S1's own parser check) - stated, not
-                    // assumed.
-                    requestSigned = true,
-                    locale = java.util.Locale.getDefault().toLanguageTag(),
-                )
-                // The detail context for the full consent screen ("Show me
-                // details" from the minimal dialog): the verifier identity +
-                // per-credential selections the bridge builds its
-                // PresentationRequest from.
-                android.util.Log.i(
-                    "ConsentBridge",
-                    "consent ask: purpose=$purpose claims=$requestedClaims selections=${
-                        selections.map { it.credentialId.toString() + ":" + (it.claims?.joinToString(",") ?: "null") }
-                    }",
-                )
+                // The WMP OID4VP consent: an on-screen YES/NO over the engine's
+                // ask (the purpose, the claims the verifier will receive, the
+                // credentials that will carry them). The listener's default
+                // DECLINES (fail closed) - without this override every WMP
+                // presentation's consent is declined and no dialog is shown.
+                val ask = PendingWmpConsentAsk(verifierName ?: purpose ?: "the verifier", verifierId, requestedClaims.distinct())
+                _pendingWmpConsentAsk.value = ask
+                // The detail context the AMBIGUITY dialog's "show details" bridge renders from.
                 _consentAskDetail.value = ConsentAskDetail(verifierName, verifierId, selections)
-                return presentationConsentGate.handler.confirm(request)
+                return ask.answer.await()
             }
 
             override suspend fun onCredentialAmbiguity(
@@ -2196,7 +2034,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             consentAskBridge = null
             _pendingPresentationRequest.value = null
             when (bridge) {
-                is FromConsentAsk -> answerPresentationConsent(bridge.shown, true)
                 is FromAmbiguity -> bridge.pending.answer.complete(
                     org.siros.sdk.wallet.WalletEventListener.CredentialAmbiguity.UserChoice(
                         bridge.pending.matches.filter { m -> bridge.pickedBridgeIds.contains(m.credentialId) },
@@ -2220,7 +2057,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             consentAskBridge = null
             _pendingPresentationRequest.value = null
             when (bridge) {
-                is FromConsentAsk -> answerPresentationConsent(bridge.shown, false)
                 is FromAmbiguity -> bridge.pending.answer.complete(
                     org.siros.sdk.wallet.WalletEventListener.CredentialAmbiguity.Declined,
                 )
@@ -4177,7 +4013,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             // real app would use its database). The SDK owns the seam, this
             // is the sample's implementation.
             wmpMessageStore = JsonFileWmpMessageStore(activity.filesDir),
-            zkCircuitUrls = _zkCircuitUrls.value,
             // The DEMO-ONLY editor's materialized scheme (see _iso18045State):
             // a production deployment fixes this at integration time and
             // the editor does not exist; the sample applies the edited
@@ -4307,7 +4142,6 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             issuerTrustEvaluationMode = _issuerTrustEvaluationMode.value
                 .takeIf { it != org.siros.sdk.wallet.MdocTrustEvaluationMode.REMOTE_WITH_LOCAL_FALLBACK },
             bbsCredentialTypes = _bbsCredentialTypes.value.toSet(),
-            vegaProfilingEnabled = _vegaProfilingEnabled.value,
             // Mirrors enrollWscd/rotateLifecycle's own prefetch-PIN-before-
             // transport pattern (see awaitFido2PinEntry's doc comment) for
             // real credential issuance too - found necessary via live
@@ -4329,10 +4163,9 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 typedAheadPin.clear()
             },
         )
-        // The user's request-policy settings (non-disclosure, circuit_zk, DC API origin rules, verifier ids).
+        // The user's request-policy settings (non-disclosure, DC API origin rules).
         val policy = _walletPolicy.value
-        // The fake prover is an opt-in that goes with the demo circuit table; otherwise the SDK's real prover serves the catalog's circuits.
-        return policy.applyTo(base, circuits = if (policy.fakeProver) SampleCircuitZk.circuits else SampleCircuitZk.catalogCircuits)
+        return policy.applyTo(base)
     }
 
     companion object {

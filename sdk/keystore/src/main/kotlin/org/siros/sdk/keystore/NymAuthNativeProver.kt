@@ -9,19 +9,20 @@ import kotlinx.serialization.json.JsonObject
  * `nym-auth-circuits` archive: §3 and §L3-L6 for Longfellow, §V3-V5 for Vega): one narrow call that takes
  * the verified circuit bytes and the already-assembled inputs and returns the proof and the pseudonym.
  *
- * This is the seam where native code is needed and none is shipped yet: the vendored `zk_cred_longfellow`
- * and `zk_cred_vega` bindings expose the generic mdoc/age circuits only, with no entry point that builds the
- * nymauth witnesses (Longfellow's hash-circuit semantic bits and signature-circuit ECDSA trace, Vega's table
- * and core witness) or runs the two-circuit / multi-circuit proof. The circuit authors' reference
- * implementations (`longfellow/reference`, `vega/reference`) are Rust. Until a binding implements this
- * interface the [NymAuthCircuitZkAdapter] refuses every request; it never substitutes another proof.
+ * This is the seam where native code is needed: the vendored `zk_cred_longfellow` and
+ * `zk_cred_vega` bindings expose the generic mdoc/age circuits only, with no entry point that
+ * builds the nymauth witnesses (Longfellow's hash-circuit semantic bits and signature-circuit
+ * ECDSA trace, Vega's table and core witness) or runs the two-circuit / multi-circuit proof.
+ * The circuit authors' reference implementations (`longfellow/reference`, `vega/reference`)
+ * are Rust. Until a binding implements this interface, the caller refuses every request; it
+ * never substitutes another proof.
  *
  * An implementation must not log or retain any argument: [NymAuthProveRequest.secretSeed] is the issuer-delivered
  * seed and the circuit input is private.
  */
 fun interface NymAuthNativeProver {
     /**
-     * Proves [request]; any failure is an exception, which [CatalogCircuitZkProver] turns into a refusal. A failure of
+     * Proves [request]; any failure is an exception, which the caller turns into a refusal. A failure of
      * the binding itself is a [NymAuthNativeException].
      */
     suspend fun prove(request: NymAuthProveRequest): NymAuthProveResponse
@@ -120,8 +121,8 @@ class NymAuthNativeException(val kind: NymAuthNativeErrorKind, val refusal: NymA
  * What [NymAuthNativeProver.prove] receives. Everything here is derived by the SDK from the stored
  * credential, the verifier's request and the device signer; the native side does not parse the request.
  *
- * @property system The catalog `system` of the circuit: [NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM] or
- *   [NymAuthCircuitZkAdapter.VEGA_SYSTEM].
+ * @property system The catalog `system` of the circuit: [UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM] or
+ *   [UniffiNymAuthNativeProver.VEGA_SYSTEM].
  * @property circuitParams The catalog descriptor's `params` (Longfellow: `block_enc_hash`, `block_enc_sig`,
  *   `hash_circuit_id`, `sig_circuit_id`), verbatim.
  * @property circuit The decompressed circuit artifact, its hash verified against the catalog (Longfellow:

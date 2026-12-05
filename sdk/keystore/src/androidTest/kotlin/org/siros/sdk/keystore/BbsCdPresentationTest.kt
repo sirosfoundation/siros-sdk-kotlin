@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -23,9 +24,10 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.siros.sdk.credentials.CircuitZkPlanResult
+import org.siros.sdk.credentials.CircuitZkFunction
+import org.siros.sdk.credentials.CircuitZkPlan
+import org.siros.sdk.credentials.CircuitZkCircuitFilter
 import org.siros.sdk.credentials.ResultValue
-import org.siros.sdk.credentials.SharedCircuitZkPlanner
 import org.siros.sdk.credentials.ZkWitnessSigner
 
 /**
@@ -92,8 +94,23 @@ class BbsCdPresentationTest {
     private fun request(age: String): BbsCdPresenter.Request {
         val ro = requestObject(age)
         val query = ro["dcql_query"]!!.jsonObject["credentials"]!!.jsonArray[0].jsonObject
-        val planned = SharedCircuitZkPlanner().plan(query, ro["client_metadata"]!!.jsonObject)
-        val plan = (planned as? CircuitZkPlanResult.Plan)?.plan ?: error("the matcher did not plan the request: $planned")
+        // The plan the wallet's planner would hand the presenter: the query verbatim with its
+        // two functions, the verifier's offered lists, and the bbs_cd source format. Built here
+        // because the planner itself went with the pre-core proof stack.
+        val fn = fun(id: String, ret: String) = CircuitZkFunction(
+            id, ret,
+            (query["_req"]!!.jsonArray.first { it.jsonObject["fn_id"]!!.jsonPrimitive.content == id }.jsonObject["params"] as JsonObject),
+        )
+        val meta = query["meta"]!!.jsonObject
+        val offeredSystems = (ro["client_metadata"]!!.jsonObject["vp_formats_supported"]!!.jsonObject["zkp_req"]!!.jsonObject["system_id_values"]!!.jsonArray)
+            .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        val offeredProofs = (ro["client_metadata"]!!.jsonObject["vp_formats_supported"]!!.jsonObject["zkp_req"]!!.jsonObject["proof_system_values"]?.jsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        val plan = CircuitZkPlan(
+            functions = listOf(fn("pseudonym", "nym"), fn("age_check", "age")),
+            circuitFilter = CircuitZkCircuitFilter(offeredProofs, offeredSystems),
+            raw = query,
+        )
         return BbsCdPresenter.Request(plan, ro, handover, holder["credential"].toString(), devicePublicKey)
     }
 

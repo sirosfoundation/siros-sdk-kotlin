@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -118,6 +119,7 @@ class BbsIssuanceParticipantTest {
             requestedClaims = listOf("/given_name"),
             verifierIdentity = null,
             signer = refusingSigner,
+            priorState = null,
         )
         val verified = jwpVerify(BbsSuiteId.PLAIN, result.proofBytes.toString(Charsets.UTF_8), issuerPk)
         assertEquals(1, verified.disclosed.size)
@@ -287,27 +289,20 @@ class BbsIssuanceParticipantTest {
      * system takes part in issuance, which is most of them.
      */
     @Test
-    fun theRegistryRoutesIssuanceWithoutNamingASystem() {
+    fun theIssuanceParticipantIsNamedWithoutASystem() {
         val vct = fixture().getString("vct")
         val bbs = BbsProofSystem(
             holderState = { null },
             supportedVcts = setOf(vct),
             suiteId = BbsSuiteId.PLAIN,
         )
-        val registry = ZkProofSystemRegistry(listOf(bbs))
 
-        val found = registry.issuanceParticipant(CredentialTypeRef(CredentialFormat.JWP, vct))
-        assertEquals(BbsProofSystem.SYSTEM_ID, found?.systemId)
+        val found = bbs.issuanceParticipant
+        assertEquals(BbsProofSystem.SYSTEM_ID, found.systemId)
 
-        assertEquals(
-            "an mdoc needs no wallet contribution at issuance",
-            null,
-            registry.issuanceParticipant(CredentialTypeRef(CredentialFormat.MSO_MDOC, "org.iso.18013.5.1.mDL")),
-        )
-        assertEquals(
-            "nor does a vct this wallet holds no BBS credentials for",
-            null,
-            registry.issuanceParticipant(CredentialTypeRef(CredentialFormat.JWP, "https://other.test/x")),
-        )
+        // Only the types the wallet declared BBS for have a participant; everything else issues
+        // without a holder commitment (the wallet resolves the participant by the declared set).
+        assertFalse(bbs.supportedCredentialTypes.contains(CredentialTypeRef(CredentialFormat.MSO_MDOC, "org.iso.18013.5.1.mDL")))
+        assertFalse(bbs.supportedCredentialTypes.contains(CredentialTypeRef(CredentialFormat.JWP, "https://other.test/x")))
     }
 }

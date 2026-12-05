@@ -877,42 +877,13 @@ object CredentialUtils {
     }
 
     /**
-     * True for `"mso_mdoc_zk"` - a real ZKP predicate-proof format now exists
-     * (`LongfellowZkProofSystem`, wired into `SirosWallet.handleDCAPIRequest`),
-     * unlike every other format this SDK supports, which discloses via
-     * salted-hash element digests (mdoc's MSO, SD-JWT's `_sd` array).
-     *
-     * Note this checks a *requested/presented* format, not necessarily
-     * [StoredCredential.format] - a ZK presentation is a presentation-time
-     * transform of an ordinarily-stored `"mso_mdoc"` credential (see
-     * `CredentialMatcher.matchesFormat`'s doc comment), so the stored
-     * instance's own format is never `"mso_mdoc_zk"`. Callers that know which
-     * *query* format matched a given instance for the presentation in
-     * progress should pass that via [eligibleInstances]'s `isZkPresentation`
-     * parameter rather than relying on this function's default fallback of
-     * checking [StoredCredential.format] directly (which - for exactly the
-     * reason above - never returns true).
-     */
-    private fun isZkpFormat(format: String): Boolean = format.equals("mso_mdoc_zk", ignoreCase = true)
-
-    /**
-     * True for the `circuit_zk` DCQL format. Deliberately separate from
-     * [isZkpFormat]: a `circuit_zk` request must never take the legacy
-     * `mso_mdoc_zk` presentation path, which would produce the wrong
-     * presentation.
+     * True for the `zkp_req` proof-request DCQL format. This SDK answers no
+     * `zkp_req` presentation (the pre-core Kotlin proof stack is retired;
+     * the Rust wallet core owns the ZKP capability), so a query of this
+     * format matches nothing and the request it belongs to is refused
+     * whole.
      */
     fun isCircuitZkFormat(format: String?): Boolean = format.equals("zkp_req", ignoreCase = true)
-
-    /**
-     * Whether [cred] is an mdoc of one of [docTypes] - the types served
-     * through `circuit_zk`, which are answered with a proof and so register
-     * no claims in the OS picker blob.
-     */
-    fun isOfDocTypes(cred: StoredCredential, docTypes: Set<String>): Boolean {
-        if (docTypes.isEmpty() || !cred.format.equals("mso_mdoc", ignoreCase = true)) return false
-        val docType = parseMdocDocument(cred)?.docType ?: cred.metadata?.doctype
-        return docType != null && docType in docTypes
-    }
 
     /**
      * Instances from [instances] (all copies of one batch - see
@@ -943,21 +914,18 @@ object CredentialUtils {
      * would throw that guarantee away.
      *
      * @param isZkPresentation Whether presenting [instances]'s given member
-     * THIS time will be a ZK proof rather than a raw disclosure - defaults to
-     * checking [StoredCredential.format] via [isZkpFormat] (which, per that
-     * function's own doc comment, is never true, since ZK-ness lives in the
-     * matched DCQL query's format, not the stored credential's). Callers that
-     * know the matched query format for each candidate (e.g.
-     * `SirosWallet.handleDCAPIRequest`) should pass a real resolver so
-     * [CredentialConsumptionPolicy.CONSUME_NON_ZKP] actually distinguishes
-     * ZK presentations (never consumed) from raw ones (consumed).
+     * THIS time will be a ZK proof rather than a raw disclosure. This SDK
+     * presents no ZK proofs since the pre-core proof stack's retirement
+     * (the Rust wallet core owns the capability), so the default is always
+     * false; the parameter stays so [CredentialConsumptionPolicy.CONSUME_NON_ZKP]
+     * keeps its meaning for a future core-driven prover path.
      */
     fun eligibleInstances(
         instances: List<StoredCredential>,
         policy: CredentialConsumptionPolicy,
         presentationHistory: List<PresentationRecord>,
         availableKeyIds: Set<String>,
-        isZkPresentation: (StoredCredential) -> Boolean = { isZkpFormat(it.format) },
+        isZkPresentation: (StoredCredential) -> Boolean = { false },
     ): List<StoredCredential> {
         // A single pass building this set, rather than rescanning all of
         // presentationHistory per instance (O(instances x history) before),
@@ -975,8 +943,8 @@ object CredentialUtils {
 
     /**
      * [eligibleInstances] for every matched query of one request, with the ZK status taken from the QUERY that answers each credential:
-     * a `zkp_req` or legacy `mso_mdoc_zk` query is answered with a proof whatever the stored format of its candidates is (a plain mdoc),
-     * so under [CredentialConsumptionPolicy.CONSUME_NON_ZKP] it does not consume them. As in the engine's sign handlers, a credential
+     * a `zkp_req` query is a proof request whatever the stored format of its candidates is (a plain mdoc), so under
+     * [CredentialConsumptionPolicy.CONSUME_NON_ZKP] it does not consume them. As in the engine's sign handlers, a credential
      * that several queries match is answered under the FIRST of them (`results` order), so its status is that query's for all of them.
      *
      * @return one entry per query, in order: the query and its eligible candidates (empty: the query cannot be answered).
@@ -990,8 +958,7 @@ object CredentialUtils {
         val firstQueryOf = HashMap<Long, CredentialMatcher.MatchResult>()
         for (r in results) for (c in r.candidates) firstQueryOf.putIfAbsent(c.id, r)
         val isZk: (StoredCredential) -> Boolean = { c ->
-            val format = firstQueryOf[c.id]?.format
-            isZkpFormat(c.format) || isZkpFormat(format.orEmpty()) || isCircuitZkFormat(format)
+            isCircuitZkFormat(firstQueryOf[c.id]?.format)
         }
         return results.map { r -> r to eligibleInstances(r.candidates, policy, presentationHistory, availableKeyIds, isZk) }
     }

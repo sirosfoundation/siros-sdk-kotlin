@@ -97,9 +97,7 @@ import org.siros.sdk.credentials.IssuerMetadata
 import org.siros.sdk.credentials.CredentialConfiguration
 import org.siros.sdk.credentials.CredentialConsumptionPolicy
 import org.siros.sdk.credentials.CredentialUtils
-import org.siros.sdk.credentials.docTypes
 import org.siros.sdk.credentials.Vctm
-import org.siros.sdk.credentials.ZkCircuitClient
 import org.siros.sdk.credentials.interop.AuthorizationDetail
 import org.siros.sdk.credentials.interop.AuthorizationDetails
 import org.siros.sdk.credentials.interop.CredentialStatus
@@ -114,8 +112,6 @@ import org.siros.sdk.credentials.interop.TokenStatusListClient
 import org.siros.sdk.credentials.COSE_ALG_ES256
 import org.siros.sdk.credentials.CredentialFormat
 import org.siros.sdk.credentials.CredentialTypeRef
-import org.siros.sdk.credentials.ZkProofSystemRegistry
-import org.siros.sdk.credentials.VerifierIdentity
 import com.upokecenter.cbor.CBORObject
 import org.siros.sdk.credentials.mdoc.MdocCbor
 import org.siros.sdk.keystore.mdoc.MdocCose
@@ -129,9 +125,7 @@ import org.siros.sdk.keystore.EncryptedContainer
 import org.siros.sdk.keystore.JweKeystore
 import org.siros.sdk.keystore.KeypairInfo
 import org.siros.sdk.keystore.KeystoreManager
-import org.siros.sdk.keystore.LongfellowZkProofSystem
 import org.siros.sdk.keystore.MdocDeviceResponseBuilder
-import org.siros.sdk.keystore.ZkMdocPresentation
 import org.siros.sdk.keystore.WscdKeystoreAdapter
 import org.siros.sdk.keystore.WscdManager
 import org.siros.sdk.wallet.dcapi.DCAPIRequest
@@ -272,85 +266,20 @@ class SirosWallet private constructor(
     private val dcApiRequiresSignedRequest: ((kotlinx.serialization.json.JsonObject?) -> Boolean)? =
         config.dcApiRequiresSignedRequest
 
-    // circuit_zk matching support; null (also for a wallet built without initializers)
-    // means the feature is off and a circuit_zk query matches nothing.
-    private val verifierIdRegistry: VerifierIdRegistry? = VerifierIdRegistry(config.circuitZkVerifierIdTypes, config.circuitZkVerifierIdSources)
-
     init {
         // The guard is shared by every enforcement point, which are stateless utilities. This wallet
         // registers its own policy; another wallet's looser one cannot weaken it (the guard applies the union).
         org.siros.sdk.credentials.CredentialDisclosureGuard.register(this, config.nonDisclosurePolicy)
     }
-    // The real catalog prover unless the host set one; built on first use because it needs the circuit
-    // client, which is declared further down. Never the fake: that is an explicit opt-in through the config.
-    private val defaultCircuitZkProverHolder = lazy {
-        org.siros.sdk.keystore.CatalogCircuitZkProver.standard(
-            zkCircuitClient,
-            zkPresentation,
-            config.circuitZkNativeProver ?: org.siros.sdk.keystore.UniffiNymAuthNativeProver(),
-            profiles = config.circuitZkProfiles,
-            predicates = config.circuitZkPredicateFunctions,
-        )
-    }
-    private val circuitZkProver: org.siros.sdk.keystore.CircuitZkProver? = config.circuitZkProver
 
-    /** The handlers for the active prover, without forcing the default prover to initialize for a custom one. */
-    private fun circuitZkHandlerList(): List<org.siros.sdk.keystore.CircuitZkFunctionHandler> {
-        if (circuitZkProver == null) return defaultCircuitZkProverHolder.value.handlers
-        val result = org.siros.sdk.keystore.PredicateFunctionHandler.handlersFor(config.circuitZkPredicateFunctions) +
-            config.circuitZkProfiles.flatMap { it.handlers }
-        require(result.map { it.functionId }.toSet().size == result.size) {
-            "circuit_zk function id is claimed by two profiles"
-        }
-        return result
-    }
-
-    /** Drops every resident ZK prover: the mdoc proof systems' and the default circuit_zk prover's circuit. */
-    private fun releaseAllZkProvers() {
-        zkPresentation.releaseProvers()
-        if (defaultCircuitZkProverHolder.isInitialized()) defaultCircuitZkProverHolder.value.releaseProvers()
-    }
-    private val circuitZkSupport: org.siros.sdk.credentials.CircuitZkSupport? =
-        if (config.circuitZk && config.circuitZkCircuits != null) {
-            org.siros.sdk.credentials.CircuitZkSupport(
-                // The shared matcher's planner unless the app brings its own.
-                config.circuitZkPlanner ?: org.siros.sdk.credentials.SharedCircuitZkPlanner(),
-                config.circuitZkValidator ?: defaultCircuitZkValidator(config.circuitZkCircuits, config.circuitZkPredicateFunctions),
-                config.circuitZkCircuits,
-            )
-        } else {
-            null
-        }
-
-    /**
-     * The document types served through `circuit_zk` (empty while it is off).
-     * Pass to `SirosCredentialRegistry.refresh` as `claimlessDoctypes`: those
-     * credentials are registered with no claims.
-     */
-    val circuitZkDocTypes: Set<String>
-        get() = circuitZkSupport?.circuits?.docTypes().orEmpty()
-
-    /**
-     * The circuits of a catalog [manifest] as the default `circuit_zk` prover can serve them: pass the result as
-     * [WalletConfig.circuitZkCircuits]. Legacy Longfellow and Vega-mc entries are offered for the proposed
-     * claim-disclosure function only; any entry no adapter claims, and that declares no functions or
-     * capabilities, is offered for nothing.
-     */
-    fun circuitZkCircuitsOf(manifest: org.siros.sdk.credentials.ZkManifest): List<org.siros.sdk.credentials.CircuitZkCircuit> =
-        defaultCircuitZkProverHolder.value.circuitsOf(manifest)
-
-    /**
-     * The circuits served through `circuit_zk` (empty while it is off). Pass to
-     * `SirosCredentialRegistry.refresh` as `circuitZkCircuits`, so the OS
-     * picker offers `circuit_zk` rows and honours the verifier's circuit lists.
-     */
-    val circuitZkCircuits: List<org.siros.sdk.credentials.CircuitZkCircuit>
-        get() = try {
-            circuitZkSupport?.circuits?.circuits().orEmpty()
-        } catch (e: Exception) {
-            // A failing catalog registers no circuits: nothing is offered.
-            emptyList()
-        }
+    // The ZKP retirement: the pre-core Kotlin proof stack (the circuit_zk
+    // matching support, the planner/validator/prover wiring, the verifier-id
+    // registry and the whole native ZK presentation path) is deleted; the
+    // Rust wallet core is the only implementation of the capability. This
+    // wallet answers no `zkp_req` presentation itself: such a request is
+    // refused whole, and the native prover host (`NymAuthBinding` and its
+    // bindings) stays for the core's presenter when its Android surface
+    // lands.
 
     // ── Public API ──────────────────────────────────────────────────
 
@@ -378,20 +307,6 @@ class SirosWallet private constructor(
      */
     @Volatile
     var transactionConsentHandler: TransactionConsentHandler? = null
-
-    /**
-     * Asks the user to consent to a `circuit_zk` presentation (what the verifier will receive), once per
-     * request and before anything is signed or proved. A sibling of [transactionConsentHandler], not
-     * coupled to [transactionDataEnabled]. `null` (the default) means the wallet cannot ask, so it refuses
-     * every `circuit_zk` request ([org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.CONSENT_UNAVAILABLE]). A DC
-     * API request can bring its own handler, which takes precedence (see [handleDCAPIRequest]). Thread-safe.
-     */
-    @Volatile
-    var presentationConsentHandler: PresentationConsentHandler? = null
-
-    /** How long the user has to answer a presentation consent; `null` is the default of two minutes. For tests. */
-    @Volatile
-    internal var presentationConsentTimeoutMillis: Long? = null
 
     /**
      * Whether `transaction_data` handling is in force: [transactionDataEnabled]
@@ -460,15 +375,6 @@ class SirosWallet private constructor(
     @Volatile
     internal var transactionMetadataSourceOverride: org.siros.sdk.wallet.transaction.TransactionMetadataSource? = null
 
-    /**
-     * Where a credential's `secret_seed` comes from for the ssc-based pseudonym configs: by default the
-     * seed the issuer delivered with that credential, read from the keystore ([KeystoreSecretSeedSource]);
-     * a keystore that cannot hold one yields none, and every such request is refused. Internal seam,
-     * replaceable in tests.
-     */
-    @Volatile
-    internal var credentialSecretSeedSource: CredentialSecretSeedSource =
-        KeystoreSecretSeedSource { id -> storedCredentialMetadata(id) }
 
     /** The delivered `metadata` of a stored credential. Never display it, log it or put it in a presentation. */
     internal suspend fun storedCredentialMetadata(id: Long): kotlinx.serialization.json.JsonArray? =
@@ -1255,7 +1161,6 @@ class SirosWallet private constructor(
         sessionGeneration += 1
         reloginDoneForGeneration = false
         // A zkp_req signing waiting on the user belongs to the session that just ended or was replaced.
-        stopAllZkSigning()
     }
 
     @Synchronized
@@ -2346,8 +2251,6 @@ class SirosWallet private constructor(
     private fun endSessionLocallyCommon(): org.siros.sdk.transport.wmp.WmpPeer? {
         // Presentations still waiting for an answer belong to the session that ends here.
         presentationLinks?.releaseInFlight()
-        // A zkp_req signing still waiting on the user belongs to the session that ends here: nothing of it may act on a later one.
-        stopAllZkSigning()
         // Cancels every coroutine of this ended session's own connection - see connectionScope's doc comment.
         connectionScope?.cancel()
         // A flow id of this ended session reused by a later one must not inherit its consent - see the doc comment.
@@ -2652,19 +2555,8 @@ class SirosWallet private constructor(
         isDestroyed = true
         org.siros.sdk.credentials.CredentialDisclosureGuard.unregister(this)
         bumpSessionGeneration()
-        activity.applicationContext.unregisterComponentCallbacks(memoryPressureCallbacks)
-        circuitCatalogRefreshJob?.cancel()
         issuerCatalog.clearMemory()
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { issuerCatalog.clearStore() }
-        circuitCatalogNetworkCallback?.let {
-            try {
-                (activity.applicationContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager)
-                    ?.unregisterNetworkCallback(it)
-            } catch (e: Exception) {
-                Timber.w(e, "circuit catalog refresh: unregistering the connectivity callback failed")
-            }
-        }
-        releaseAllZkProvers()
         engineSession?.disconnect()
         engineSession = null
         closeWmpPeer(wmpPeer)
@@ -4946,16 +4838,13 @@ class SirosWallet private constructor(
      *   by being another copy (same `batchId`) of the picked credential, so a one-time-use copy
      *   that is used up does not strand the user. Entries are not matched to queries by the
      *   picker's per-slot metadata (this SDK's matcher registers none), only by candidacy, so a
-     *   credential that satisfies two queries is picked for both. For `circuit_zk`, `null` or empty
+     *   credential that satisfies two queries is picked for both. For `zkp_req`, `null` or empty
      *   is refused ([org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE]):
-     *   nothing is chosen for the user, so pass the picker's ids. The plain, mdoc and
-     *   legacy ZK paths ignore it and keep presenting via their own selection.
+     *   nothing is chosen for the user, so pass the picker's ids. The plain and mdoc paths ignore
+     *   it and keep presenting via their own selection.
      * @throws WalletException if the user declines, or if not connected.
      * @throws TransactionDataError if a `transaction_data` request is refused or
      *   declined; nothing is signed.
-     * @throws org.siros.sdk.wallet.dcapi.DCAPIRequestRefused for a `circuit_zk` request carrying
-     *   `transaction_data`: the circuit path does not implement the transaction pipeline yet, so it
-     *   is refused (limitation) rather than answered unvalidated.
      */
     suspend fun handleDCAPIRequest(
         rawRequestJson: String,
@@ -4965,6 +4854,21 @@ class SirosWallet private constructor(
         // One presentation at a time across EVERY path that consumes a credential instance (this one, in all its formats, and the
         // engine's zkp_req redirect route): eligibility and the use record happen under the same lock.
         zkSigningMutex.withLock { handleDCAPIRequestSerialized(rawRequestJson, origin, selectedCredentialIds) }
+
+    /**
+     * As [handleDCAPIRequest], with [consentHandler] showing a payment
+     * confirmation (`transaction_data`) for this request in place of
+     * [transactionConsentHandler]. The DC API activity passes a handler that
+     * shows a dialog in the activity itself, because the app's own screens
+     * are not in front of the user during a DC API request.
+     */
+    suspend fun handleDCAPIRequest(
+        rawRequestJson: String,
+        origin: String,
+        consentHandler: TransactionConsentHandler,
+        selectedCredentialIds: List<Long>? = null,
+    ): DCAPIPresentationResult =
+        withContext(DcApiConsentHandler(consentHandler)) { handleDCAPIRequest(rawRequestJson, origin, selectedCredentialIds) }
 
     private suspend fun handleDCAPIRequestSerialized(
         rawRequestJson: String,
@@ -4984,13 +4888,6 @@ class SirosWallet private constructor(
             // Refused before trust evaluation or matching; names the protocol only.
             Timber.w("DC API request refused (protocol=${e.protocol})")
             throw e
-        }
-
-        // A circuit_zk request has its own branch; request hardening has passed above.
-        if (circuitZkSupport != null && request.dcqlQuery != null &&
-            DCAPIRequestRules.DEFAULT_REQUIRES_SIGNED_REQUEST(request.dcqlQuery)
-        ) {
-            return handleCircuitZkDcApi(request, origin, selectedCredentialIds.orEmpty())
         }
 
         // The DC API has no negotiation, so a request can carry
@@ -5057,8 +4954,7 @@ class SirosWallet private constructor(
         val allCreds = getCredentials()
         val dcqlOutput = if (request.dcqlQuery != null) {
             CredentialMatcher.matchDcql(
-                request.dcqlQuery, allCreds, zkSystemIds, circuitZkSupport,
-                request.clientMetadata,
+                request.dcqlQuery, allCreds,
             )
         } else {
             CredentialMatcher.DcqlMatchOutput(
@@ -5072,7 +4968,7 @@ class SirosWallet private constructor(
         val matchResults = dcqlOutput.queryResults
         // Until the circuit_zk presentation branch exists, a matched circuit_zk
         // request is answered with access-denied and nothing else: it must not
-        // fall through to the plain or legacy mso_mdoc_zk paths below.
+        // fall through to the plain paths below.
         // Likewise when nothing matched a request that has a circuit_zk query: the rulebook
         // allows access_denied with no description there, so the "no credential matches"
         // text below (which reaches the verifier) is never used for it.
@@ -5093,29 +4989,12 @@ class SirosWallet private constructor(
         // Which query result actually governs each candidate - same
         // first-match selection used below when building tokens (a
         // credential id can appear as a candidate under more than one query,
-        // e.g. one plain and one "mso_mdoc_zk", so this must be resolved
+        // (a credential id can be a candidate under more than one query, so this must be resolved
         // once and reused everywhere rather than re-derived with different
         // semantics in different places).
         val matchResultByCredentialId = candidates.associate { c ->
             c.id to matchResults.firstOrNull { r -> r.candidates.any { it.id == c.id } }
         }
-
-        // Which candidates will actually be presented as a ZK proof (vs a
-        // raw disclosure) for THIS request - a credential's stored format is
-        // always plain "mso_mdoc" even under a ZK query (see
-        // CredentialMatcher.matchesFormat), so this must come from the
-        // MATCHED query's format, not the candidate's own. Derived from
-        // [matchResultByCredentialId]'s first-match query per id, not from
-        // "is this id a candidate under ANY zk query" - a credential that
-        // also matches some other, non-zk query first would otherwise be
-        // wrongly marked zk here even though the token-building loop below
-        // (which also uses first-match) will actually raw-disclose it.
-        // Feeds eligibleInstances below so
-        // CredentialConsumptionPolicy.CONSUME_NON_ZKP actually distinguishes
-        // the two, per that policy's own doc comment.
-        val zkRequestedIds = matchResultByCredentialId
-            .filterValues { it?.format?.equals("mso_mdoc_zk", ignoreCase = true) == true }
-            .keys
 
         // Unlike the QR/redirect flow, credential selection and consent
         // already happened natively - the OS's own credential picker (see
@@ -5128,7 +5007,7 @@ class SirosWallet private constructor(
         // the shared wallet instance (by MainActivity's WalletViewModel, for
         // the unrelated in-app flow) and stays registered even once
         // MainActivity is backgrounded, that wait would hang forever.
-        val selectedIds = eligibleInstances(candidates) { it.id in zkRequestedIds }.map { it.id }
+        val selectedIds = eligibleInstances(candidates) { false }.map { it.id }
 
         if (selectedIds.isEmpty()) {
             throw org.siros.sdk.wallet.dcapi.DCAPIPresentationDeclined(
@@ -5185,70 +5064,7 @@ class SirosWallet private constructor(
             val queryId = matchResult?.queryId ?: "_default"
             val disclosedClaims = matchResult?.requestedClaims?.mapNotNull { it.lastOrNull() }
 
-            val token = if (matchResult?.format?.equals("mso_mdoc_zk", ignoreCase = true) == true) {
-                val credBytes = android.util.Base64.decode(
-                    cred.raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-                )
-                // cred.kid is commonly null for a softkey-issued credential
-                // with no explicit per-credential key binding (the plain,
-                // non-ZK signMdocPresentation/-ForDCAPI paths tolerate this
-                // via selectSigningKey's null-kid fallback to the only
-                // available key) - keystore.sign() below needs an explicit
-                // key id, so resolve the same default here rather than
-                // treating a null kid as "no key exists". Resolved lazily
-                // (checked only inside the signer lambda, not eagerly here):
-                // a ZK system without a device-binding concept (Vega, unlike
-                // Longfellow's real-witness-DeviceResponse construction)
-                // never calls signer at all, so requiring a key up front
-                // would spuriously fail a Vega presentation whenever no
-                // signing key happens to be resolvable, even though nothing
-                // in that flow ever needs one.
-                val kid = cred.kid ?: keystore.listKeys().firstOrNull()?.keyId
-                // Only bind a pseudonym when the verifier actually asked for
-                // one - passing a non-null VerifierIdentity unconditionally
-                // would make generateProof auto-add and disclose
-                // "pairwise_pseudonym" even for requests that never asked
-                // for it (see ZkProofSystem.generateProof's own doc comment).
-                val wantsPseudonym = disclosedClaims?.contains(LongfellowZkProofSystem.PSEUDONYM_CLAIM) == true
-                val verifierIdentity = if (wantsPseudonym) {
-                    VerifierIdentity(clientId = subjectId, ppidContext = matchResult.ppidContext)
-                } else {
-                    null
-                }
-                val sessionTranscript = MdocDeviceResponseBuilder.buildDCAPISessionTranscript(
-                    origin = origin,
-                    nonce = request.nonce,
-                    encryptionPublicJwkThumbprint = encryptionThumbprint,
-                )
-                val presented = try {
-                    zkPresentation.present(
-                        ZkMdocPresentation.Request(
-                            credentialBytes = credBytes,
-                            requestedSystems = matchResult.zkSystemTypes.orEmpty(),
-                            sessionTranscript = sessionTranscript,
-                            requestedClaims = disclosedClaims ?: emptyList(),
-                            verifierIdentity = verifierIdentity,
-                        ),
-                        signer = { algorithm, data ->
-                            require(algorithm == COSE_ALG_ES256) {
-                                "This keystore signs ES256 only, proof system asked for COSE alg $algorithm"
-                            }
-                            keystore.sign(
-                                requireNotNull(kid) { "No signing key available for credential $id - cannot generate a ZK proof for it" },
-                                data,
-                            )
-                        },
-                    )
-                } catch (e: ZkMdocPresentation.NoMatchingProofSystem) {
-                    throw org.siros.sdk.wallet.dcapi.DCAPIPresentationDeclined(
-                        e.message ?: "No registered ZK proof system satisfies the request",
-                        org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST,
-                    )
-                }
-                android.util.Base64.encodeToString(
-                    presented.deviceResponse, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-                )
-            } else if (cred.format == "mso_mdoc") {
+            val token = if (cred.format == "mso_mdoc") {
                 val credBytes = android.util.Base64.decode(
                     cred.raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
                 )
@@ -5291,7 +5107,6 @@ class SirosWallet private constructor(
             requestedClaims = matchResults.flatMap { result ->
                 result.requestedClaims.mapNotNull { path -> path.lastOrNull() }
             }.distinct(),
-            zkProof = selectedIds.any { it in zkRequestedIds },
             timestamp = System.currentTimeMillis(),
         ))
 
@@ -5365,458 +5180,11 @@ class SirosWallet private constructor(
         }.toString()
     }
 
-    /**
-     * The `circuit_zk` branch of [handleDCAPIRequest]: request hardening has
-     * already passed (signed protocol, origin in `expected_origins`). Every
-     * failure is a refusal - [org.siros.sdk.wallet.dcapi.DCAPIRequestRefused], which the DC API
-     * activity answers to the verifier with `access_denied` and no description. Its
-     * [org.siros.sdk.wallet.dcapi.DCAPIRequestRefused.reason] is a coarse category shown to the
-     * USER only. Nothing here logs request contents or the verifier id.
-     *
-     * Trust is the policy decision point's answer alone: no local certificate
-     * check and no trust cache, so an outage is a refusal.
-     *
-     * The flow has two phases around ONE consent. Phase 1 touches no secret: validation, trust, the user's
-     * pick (required: nothing is chosen for them), the local age check, the verifier id, and the
-     * [org.siros.sdk.credentials.ConsentItem]s the verifier would receive. Then the [PresentationConsentHandler]
-     * is asked once for ALL queries. Only on `true` does phase 2 fetch the secret seed, sign and prove. A decline,
-     * an exception, a timeout or a cancelled activity is a decline with no seed, signer or prover call; with no
-     * handler at all the request is refused ([org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.CONSENT_UNAVAILABLE]).
-     *
-     * A request carrying `transaction_data` is refused (reason
-     * [org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST]) before anything else: this
-     * branch does not yet implement the transaction pipeline, and a proof must never be produced
-     * for a transaction that was not validated and consented to. A request mixing `circuit_zk` and
-     * other query formats is refused for its shape.
-     */
-    private suspend fun handleCircuitZkDcApi(
-        request: org.siros.sdk.wallet.dcapi.DCAPIRequest,
-        origin: String,
-        selectedCredentialIds: List<Long>,
-    ): DCAPIPresentationResult {
-        fun refuse(step: String, reason: org.siros.sdk.wallet.dcapi.DCAPIRefusalReason): Nothing {
-            Timber.w("DC API circuit_zk request refused (protocol=${request.protocol}, step=$step, reason=$reason)")
-            throw org.siros.sdk.wallet.dcapi.DCAPIRequestRefused(request.protocol, reason)
-        }
-        // Fail closed: this branch has no transaction_data pipeline (validation, consent, hash binding), so a
-        // request that carries transaction_data is never answered here - not even for a circuit_zk query alone.
-        // Refused before trust evaluation or any credential access; the verifier gets the bare access_denied.
-        if (request.hasTransactionData) refuse("transaction-data", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        val support = circuitZkSupport ?: refuse("disabled", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        val prover = circuitZkProver ?: defaultCircuitZkProverHolder.value
-        val registry = verifierIdRegistry ?: refuse("no-sources", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        val query = request.dcqlQuery ?: refuse("no-query", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        // Consent is the wallet's own step, after the OS picker: with nobody to ask, the request is never answered.
-        val consentHandler = currentCoroutineContext()[DcApiPresentationConsentHandler]?.handler ?: presentationConsentHandler
-            ?: refuse("no-consent-handler", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.CONSENT_UNAVAILABLE)
-
-        // Plan, validate, match. The candidates exclude the expired.
-        val allCreds = getCredentials()
-        val output = CredentialMatcher.matchDcql(query, allCreds, zkSystemIds, support, request.clientMetadata)
-        val results = output.queryResults
-
-        // Trust: the PDP only. The request is signed (the rules guarantee it), so its client id is bound to the key.
-        val subjectId = request.clientId ?: origin
-        val trust = try {
-            evaluateTrustDirect(
-                subjectId = subjectId,
-                subjectType = "credential_verifier",
-                keyMaterialType = when {
-                    request.keyMaterial?.x5c != null -> "x5c"
-                    request.keyMaterial?.jwk != null -> "jwk"
-                    else -> null
-                },
-                x5c = request.keyMaterial?.x5c?.let { chain ->
-                    kotlinx.serialization.json.buildJsonArray {
-                        chain.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
-                    }
-                },
-                jwk = request.keyMaterial?.jwk,
-                // No verifier_id_type narrowing: the PDP returns every identifier it has and the wallet
-                // picks by its own ordered list of supported types.
-                context = null,
-                allowLocalFallback = false,
-            )
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            refuse("trust-unavailable", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.TRUST_UNAVAILABLE)
-        }
-        if (!trust.trusted) refuse("trust", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-
-        // A query of the request that produced no result (no string id) is still part of it: never answered without it.
-        if (output.unparsedQueryCount > 0) refuse("query-shape", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        if (results.isEmpty() || results.any { !CredentialUtils.isCircuitZkFormat(it.format) }) refuse("query-shape", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        if (results.any { it.circuitZkPlan == null || it.candidates.isEmpty() }) refuse("no-match", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NO_MATCHING_CREDENTIAL)
-
-        var encryptionJwk: com.nimbusds.jose.jwk.JWK? = null
-        val answer = answerCircuitZkQueries(
-            results = results,
-            allCreds = allCreds,
-            selectedCredentialIds = selectedCredentialIds,
-            buildTranscript = {
-                encryptionJwk = if (request.responseMode == "dc_api.jwt") {
-                    findEncryptionJwk(request.clientMetadata) ?: refuse("no-encryption-key", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-                } else {
-                    null
-                }
-                MdocDeviceResponseBuilder.buildDCAPISessionTranscript(
-                    origin = origin,
-                    nonce = request.nonce,
-                    encryptionPublicJwkThumbprint = encryptionJwk?.computeThumbprint()?.toString(),
-                )
-            },
-            trust = trust,
-            verifierContext = VerifierIdContext(request, trust, origin),
-            verifiedClientIdDisplayName = request.clientId?.takeIf { request.keyMaterial != null }?.let { ClientIdScheme.parse(it).displayName },
-            attestedOrigin = origin,
-            requestSigned = request.keyMaterial != null,
-            support = support,
-            prover = prover,
-            registry = registry,
-            consentHandler = consentHandler,
-            refuse = ::refuse,
-        )
-        val tokensByQueryId = answer.tokensByQueryId
-        val usedIds = answer.usedIds
-
-        val finalResponseJson = buildDcApiResponseJson(request, tokensByQueryId, encryptionJwk)
-        recordPresentation(PresentationRecord(
-            id = randomUint32Id(),
-            flowId = "dc-api-${java.util.UUID.randomUUID()}",
-            verifierName = trust.entityName,
-            credentialIds = usedIds,
-            credentialNames = usedIds.mapNotNull { id -> allCreds.find { it.id == id }?.metadata?.name },
-            // No claim names and no pseudonym: nothing is disclosed but a proof.
-            requestedClaims = emptyList(),
-            zkProof = true,
-            timestamp = System.currentTimeMillis(),
-        ))
-        return DCAPIPresentationResult(responseJson = finalResponseJson, credentialIds = usedIds)
-    }
-
-    /** What [answerCircuitZkQueries] produced: the `vp_token` entries per query id (one presentation each) and the credentials used. */
-    private class CircuitZkAnswer(val tokensByQueryId: Map<String, List<kotlinx.serialization.json.JsonElement>>, val usedIds: List<Long>)
-
-    /**
-     * The transport-neutral core of answering `circuit_zk` / `zkp_req` queries, shared by the DC API path
-     * ([handleCircuitZkDcApi]) and the redirect / QR path through the engine ([handleCircuitZkEngineSignPresentation]): the
-     * user's pick, the local pre-check, the verifier identity (resolved ONCE), the merge rule, ONE consent for all queries and only
-     * then the secret seed, the signature and the proof, and the check of every response against its request. Every refusal goes through
-     * [refuse], which each transport turns into its own decline. [buildTranscript] is called after the pick has been checked, so the
-     * order of refusals does not depend on the transport.
-     */
-    private suspend fun answerCircuitZkQueries(
-        results: List<CredentialMatcher.MatchResult>,
-        allCreds: List<StoredCredential>,
-        selectedCredentialIds: List<Long>,
-        buildTranscript: () -> ByteArray,
-        trust: TrustResult,
-        verifierContext: VerifierIdContext,
-        verifiedClientIdDisplayName: String?,
-        attestedOrigin: String,
-        requestSigned: Boolean,
-        support: org.siros.sdk.credentials.CircuitZkSupport,
-        prover: org.siros.sdk.keystore.CircuitZkProver,
-        registry: VerifierIdRegistry,
-        consentHandler: PresentationConsentHandler,
-        refuse: (String, org.siros.sdk.wallet.dcapi.DCAPIRefusalReason) -> Nothing,
-        /**
-         * The credential chosen for each query (query id to credential id), when the transport states it (the engine's
-         * `credentials_to_include`): every query then needs its own entry, answered with that credential (or a copy of its batch) and no
-         * other, so a credential may answer several queries. Null for the DC API, whose picker reports plain ids (positional preference).
-         */
-        selectionByQuery: Map<String, Long>? = null,
-        /** Asked right after the user answered: false (the flow, connection or session ended meanwhile) refuses before anything is proved. */
-        stillValid: () -> Boolean = { true },
-    ): CircuitZkAnswer {
-        // No silent first-eligible: the credential that is proved is the one the user picked, and the consent
-        // screen names it. A call that names none is refused, never read as "any".
-        if (selectedCredentialIds.isEmpty()) refuse("no-pick", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-        // The user's pick: the credential ids, plus every other copy of the same credential (batch).
-        val pickedBatches = selectedCredentialIds.mapNotNull { id -> allCreds.firstOrNull { it.id == id }?.batchId }.toSet()
-        fun picked(c: StoredCredential) = c.id in selectedCredentialIds || (c.batchId != null && c.batchId in pickedBatches)
-        // Fail closed: EVERY picked id must be a candidate of some query (an id that is unknown, unreadable
-        // (the sentinel) or a candidate of none of them refuses the whole selection, so the matching subset
-        // never authorises a response), and a pick listed twice is ambiguous.
-        if (selectedCredentialIds.toSet().size != selectedCredentialIds.size) {
-            refuse("selection-duplicate", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-        }
-        if (selectedCredentialIds.any { id -> results.none { r -> r.candidates.any { it.id == id } } }) {
-            refuse("selection-not-candidate", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-        }
-
-        val transcript = buildTranscript()
-        // Every function the wallet declared (and so described to the user) can also be presented.
-        val presenterHandlers = circuitZkHandlerList()
-        val presenterHandlersById = presenterHandlers.associateBy { it.functionId }
-        val presenter = (keystore as? org.siros.sdk.keystore.HolderWitnessSource)
-            ?.circuitZkPresenter(prover, support.circuits, support.validator, handlers = presenterHandlers, serving = support.serving)
-            ?: org.siros.sdk.keystore.CircuitZkPresenter(prover, support.circuits, support.validator, NoWitnessProvider, handlers = presenterHandlers, serving = support.serving)
-        presenter.withProofSystemPreference(config.zkProofSystemPreference)
-        val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
-
-        // ── Phase 1: decide what would be presented. No secret is touched here: no seed, no signature, no proof. ──
-        class Prepared(
-            val queryId: String,
-            val plan: org.siros.sdk.credentials.CircuitZkPlan,
-            val cred: StoredCredential,
-            val verifierId: String?,
-            val context: String?,
-            val needsSecretSeed: Boolean,
-        )
-        val prepared = mutableListOf<Prepared>()
-        var resolvedVerifier: ResolvedVerifierId? = null
-        for ((queryIndex, result) in results.withIndex()) {
-            val plan = result.circuitZkPlan ?: refuse("no-plan", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            // Best effort for a multi-credential selection: when the picker reported one credential per
-            // query, the one at this query's position goes first; otherwise picks keep their reported order.
-            val pickedHere = if (selectionByQuery != null) {
-                // An explicit choice per query: none stated is refused, and the choice must be a candidate of THAT query.
-                val want = selectionByQuery[result.queryId] ?: refuse("query-without-pick", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-                val wantBatch = allCreds.firstOrNull { it.id == want }?.batchId
-                result.candidates.filter { c -> c.id == want || (wantBatch != null && c.batchId == wantBatch) }
-            } else result.candidates.filter(::picked).sortedBy { c ->
-                val position = selectedCredentialIds.indexOf(c.id).let { if (it < 0) selectedCredentialIds.size else it }
-                if (selectedCredentialIds.size == results.size && position == queryIndex) -1 else position
-            }
-            // A query the user's pick does not belong to is refused: the user consented to the credential they
-            // picked, never to another one.
-            if (pickedHere.isEmpty()) refuse("query-without-pick", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            // The age predicate is checked here, against the credential's own birth_date: nothing leaves the
-            // device, and the user is not asked to consent to something that will be refused.
-            val satisfying = pickedHere.filter { circuitZkPredicatesHold(plan, it) }
-            if (satisfying.isEmpty()) refuse("predicate-unsatisfiable", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            // Every copy answers as a circuit proof, so CONSUME_NON_ZKP never counts a copy used for one as consumed.
-            val cred = eligibleInstances(satisfying) { true }.firstOrNull() ?: refuse("no-eligible-copy", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            // What answering the plan needs follows from its functions, asked of their handlers (nothing here names a
-            // function): whether a verifier id is needed (the trust framework fixes the type, and the wallet takes the
-            // first of its own ordered types that resolves; nothing resolving is a refusal, the resolved value is used
-            // verbatim: only the PDP canonicalises it), the verifier context a function names, and whether the
-            // issuer-delivered secret seed is needed (it is fetched in phase 2, after consent).
-            val planHandlers = plan.functions.mapNotNull { f -> presenterHandlersById[f.id]?.let { f to it } }
-            val needsVerifierId = planHandlers.any { (f, h) -> h.needsVerifierId(f) }
-            // The verifier's identity is resolved ONCE per request and reused by every query, the consent and every proof: a source
-            // that succeeds for one query and fails (or answers differently) for another must not make the scope of a pseudonym
-            // differ from the identity the user was shown.
-            val resolved = if (needsVerifierId) {
-                resolvedVerifier ?: (registry.resolve(verifierContext) ?: refuse("verifier-id", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.VERIFIER_ID_UNAVAILABLE))
-                    .also { resolvedVerifier = it }
-            } else {
-                null
-            }
-            val context = planHandlers.firstNotNullOfOrNull { (f, h) -> h.verifierContext(f) }
-            val needsSecretSeed = planHandlers.any { (f, h) -> h.needsSecretSeed(f) }
-            prepared += Prepared(result.queryId, plan, cred, resolved?.id, context, needsSecretSeed)
-        }
-
-        // The proofs of one request together reveal the intersection of their predicates on a claim. Queries answered
-        // with the same credential (any copy of it) must still leave the minimum selectivity a function declares
-        // (age_check: 365 days), else the request is refused. Functions that declare none have no merge rule.
-        for ((_, group) in prepared.groupBy { it.cred.batchId ?: it.cred.id }) {
-            if (!config.circuitZkPredicateFunctions.mergeRuleOk(group.map { it.plan })) {
-                refuse("age-bounds-combined", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            }
-        }
-
-        // ── Consent: ONE call for the whole request, before anything is signed or proved. ──
-        // What the verifier would receive; a function or config the consent cannot describe is refused, not hidden.
-        val consentRequest = org.siros.sdk.credentials.ConsentRequests.build(
-            queries = prepared.map { p ->
-                org.siros.sdk.credentials.ConsentRequests.Query(
-                    p.plan,
-                    org.siros.sdk.credentials.CredentialRef(p.cred.metadata?.name, p.cred.metadata?.issuer?.name),
-                    p.verifierId,
-                    p.cred.metadata?.claims.orEmpty(),
-                    ((p.plan.raw["meta"] as? JsonObject)?.get("doctype_value") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull,
-                )
-            },
-            trust = org.siros.sdk.credentials.ConsentRequests.Trust(
-                entityName = trust.entityName,
-                framework = trust.framework,
-                identifier = trust.identifier,
-                intermediaryRisk = (trust.context?.get("intermediary_risk") as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull == true,
-            ),
-            verifiedClientIdDisplayName = verifiedClientIdDisplayName,
-            attestedOrigin = attestedOrigin,
-            verifierIdType = resolvedVerifier?.type,
-            requestSigned = requestSigned,
-            today = today,
-            locale = java.util.Locale.getDefault().toLanguageTag(),
-            predicates = config.circuitZkPredicateFunctions,
-            profileItems = { function, verifierId, day, claims, namespace ->
-                (presenterHandlersById[function.id] as? org.siros.sdk.keystore.CircuitZkProfileFunctionHandler)
-                    ?.consentItems(function, verifierId, day, claims, namespace)
-            },
-        ) ?: refuse("consent-items", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        if (!askPresentationConsent(consentHandler, consentRequest)) refuse("consent-declined", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.USER_DECLINED)
-        if (!stillValid()) refuse("ended", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.USER_DECLINED)
-
-        // ── Phase 2: the user agreed. Only now is the secret seed fetched and anything signed or proved. ──
-        val tokensByQueryId = linkedMapOf<String, List<kotlinx.serialization.json.JsonElement>>()
-        val usedIds = mutableListOf<Long>()
-        for (p in prepared) {
-            val cred = p.cred
-            val kid = cred.kid ?: keystore.listKeys().firstOrNull()?.keyId
-            // The presenter verifies the seed against ssc, and this copy is zeroed whatever happens.
-            val secretSeed = if (p.needsSecretSeed) credentialSecretSeedSource.secretSeed(cred.id) else null
-            val presented = try {
-                presenter.present(
-                    org.siros.sdk.keystore.CircuitZkPresenter.Request(
-                        credentialBytes = Base64.getUrlDecoder().decode(cred.raw),
-                        plan = p.plan,
-                        verifierId = p.verifierId,
-                        verifierContext = p.context,
-                        sessionTranscript = transcript,
-                        secretSeed = secretSeed,
-                        // The issuer exactly as stored at issuance: the device seed (and so psc) depends on it.
-                        issuer = cred.credentialIssuerIdentifier,
-                    ),
-                    signer = { algorithm, data ->
-                        require(algorithm == COSE_ALG_ES256) { "This keystore signs ES256 only" }
-                        keystore.sign(requireNotNull(kid) { "No signing key available" }, data)
-                    },
-                )
-            } catch (e: org.siros.sdk.keystore.CircuitZkError) {
-                refuse("presenter", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.PROOF_FAILED)
-            } finally {
-                secretSeed?.fill(0)
-            }
-            // The `circuit_zk` response shape: the query's entry is an ARRAY of presentation OBJECTS. The wallet checks what it
-            // built against the request (shape, offered circuit, handles, results, x5chain limits) and never sends a response
-            // a verifier must refuse; an invalid one is a refusal, nothing is sent.
-            val entry = listOf<kotlinx.serialization.json.JsonElement>(presented.json)
-            val checked = p.plan.copy(raw = JsonObject(p.plan.raw + ("id" to kotlinx.serialization.json.JsonPrimitive(p.queryId))))
-            // Check EVERY occurrence before collapsing ids for the shared response validator: two functions
-            // may share an id but have different handles and handler-declared result metadata.
-            val predicateResultIds = mutableSetOf<String>()
-            for (function in p.plan.functions) {
-                val kind = try {
-                    (presenterHandlersById[function.id] as? org.siros.sdk.keystore.CircuitZkProfileFunctionHandler)
-                        ?.resultKind(function)
-                } catch (_: Exception) {
-                    refuse("response-metadata", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.PROOF_FAILED)
-                }
-                when (kind) {
-                    org.siros.sdk.keystore.CircuitZkResultKind.PREDICATE_TRUE -> predicateResultIds += function.id
-                    org.siros.sdk.keystore.CircuitZkResultKind.PSEUDONYM -> Unit
-                    null -> refuse("response-invalid", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.PROOF_FAILED)
-                }
-            }
-            val verdict = org.siros.sdk.credentials.CircuitZkResponseValidator.validate(
-                checked,
-                JsonObject(mapOf(p.queryId to kotlinx.serialization.json.JsonArray(entry))).toString(),
-                predicateResultIds,
-            )
-            if (verdict != null) {
-                Timber.w("circuit_zk response failed its own check (${verdict.code})")
-                refuse("response-invalid", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.PROOF_FAILED)
-            }
-            tokensByQueryId[p.queryId] = entry
-            usedIds += cred.id
-        }
-        return CircuitZkAnswer(tokensByQueryId, usedIds)
-    }
-
-    /**
-     * The local satisfiability pre-check of [plan] for [credential]: whether every declared predicate function
-     * holds for the credential's own claims ([org.siros.sdk.credentials.PredicateFunctions.precheck]). Local only:
-     * nothing is sent anywhere. A credential that cannot be read does not satisfy; a function or claim path the
-     * reader cannot judge is skipped (the prover decides), never guessed.
-     */
-    private fun circuitZkPredicatesHold(plan: org.siros.sdk.credentials.CircuitZkPlan, credential: StoredCredential): Boolean {
-        val document = try {
-            org.siros.sdk.credentials.mdoc.MdocCbor.parseStoredCredential(Base64.getUrlDecoder().decode(credential.raw))
-        } catch (e: Exception) {
-            return false
-        }
-        return config.circuitZkPredicateFunctions.precheck(plan, org.siros.sdk.credentials.PredicateFunctions.mdocReader(document))
-    }
-
-    /**
-     * Asks the user. A handler that throws, is cancelled from its own scope, or does not answer in time is a
-     * decline, never consent; only the wallet's own coroutine being cancelled propagates. Nothing of the
-     * request is logged.
-     */
-    private suspend fun askPresentationConsent(
-        handler: PresentationConsentHandler,
-        request: org.siros.sdk.credentials.PresentationConsentRequest,
-    ): Boolean = try {
-        kotlinx.coroutines.withTimeoutOrNull(presentationConsentTimeoutMillis ?: PRESENTATION_CONSENT_TIMEOUT_MILLIS) {
-            handler.confirm(request)
-        } == true
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        currentCoroutineContext().ensureActive()
-        Timber.w("The presentation consent handler was cancelled; treating it as declined")
-        false
-    } catch (e: Throwable) {
-        if (e is VirtualMachineError) throw e
-        Timber.w("The presentation consent handler failed (${e.javaClass.simpleName}); treating it as declined")
-        false
-    }
-
-    /**
-     * No wallet-held private input: used when the keystore cannot derive seeds. It supplies nothing for
-     * any need; the presenter takes a `secret_seed` from the request, never from a provider.
-     */
-    private object NoWitnessProvider : org.siros.sdk.keystore.CircuitZkWitnessProvider {
-        override fun witness(
-            function: org.siros.sdk.credentials.CircuitZkFunction,
-            needs: Set<org.siros.sdk.keystore.CircuitZkWitnessKind>,
-            credentialType: String,
-            issuer: String?,
-        ): org.siros.sdk.keystore.CircuitZkFunctionWitness? =
-            if (needs.isEmpty()) org.siros.sdk.keystore.CircuitZkFunctionWitness() else null
-
-        override fun privateSeedMatches(credentialType: String, issuer: String?, psc: ByteArray) = false
-    }
-
+    
     /** Carries the per-request consent handler of [handleDCAPIRequest]'s overload. */
     private class DcApiConsentHandler(val handler: TransactionConsentHandler) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
         companion object Key : kotlin.coroutines.CoroutineContext.Key<DcApiConsentHandler>
     }
-
-    /** Carries the per-request `circuit_zk` presentation consent handler of [handleDCAPIRequest]'s overload. */
-    private class DcApiPresentationConsentHandler(val handler: PresentationConsentHandler) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
-        companion object Key : kotlin.coroutines.CoroutineContext.Key<DcApiPresentationConsentHandler>
-    }
-
-    /**
-     * As [handleDCAPIRequest], with [consentHandler] showing a payment
-     * confirmation (`transaction_data`) for this request in place of
-     * [transactionConsentHandler], and, optionally, [presentationConsentHandler] asking for
-     * consent to a `circuit_zk` presentation in place of the wallet-level
-     * [SirosWallet.presentationConsentHandler]. The DC API activity passes handlers that
-     * show a dialog in the activity itself, because the app's own screens
-     * are not in front of the user during a DC API request.
-     */
-    suspend fun handleDCAPIRequest(
-        rawRequestJson: String,
-        origin: String,
-        consentHandler: TransactionConsentHandler,
-        selectedCredentialIds: List<Long>? = null,
-        presentationConsentHandler: PresentationConsentHandler? = null,
-    ): DCAPIPresentationResult {
-        var context: kotlin.coroutines.CoroutineContext = DcApiConsentHandler(consentHandler)
-        if (presentationConsentHandler != null) context += DcApiPresentationConsentHandler(presentationConsentHandler)
-        return withContext(context) { handleDCAPIRequest(rawRequestJson, origin, selectedCredentialIds) }
-    }
-
-    /**
-     * As [handleDCAPIRequest], with [presentationConsentHandler] asking for consent to a `circuit_zk`
-     * presentation for this request in place of the wallet-level [SirosWallet.presentationConsentHandler].
-     * A distinct name, not an overload: two functional-interface parameters of one shape would make a
-     * positional lambda ambiguous with the transaction-consent overload.
-     */
-    suspend fun handleDCAPIRequestWithPresentationConsent(
-        rawRequestJson: String,
-        origin: String,
-        presentationConsentHandler: PresentationConsentHandler,
-        selectedCredentialIds: List<Long>? = null,
-    ): DCAPIPresentationResult =
-        withContext(DcApiPresentationConsentHandler(presentationConsentHandler)) {
-            handleDCAPIRequest(rawRequestJson, origin, selectedCredentialIds)
-        }
 
     /** Refuses (and logs) a DC API request carrying `transaction_data` this wallet is not set up to process. */
     private suspend fun refuseDcApiTransactionData(request: org.siros.sdk.wallet.dcapi.DCAPIRequest, origin: String) {
@@ -5997,7 +5365,6 @@ class SirosWallet private constructor(
                 // must not act on a retry that starts before the socket is replaced.
                 abandonedFlowIds.add(current.flowId)
                 dropHolderCommitments(current.flowId)
-                stopZkSigning(current.flowId, refuse = true)
                 try {
                     // Either transport cancels server-side; whichever is live.
                     engineSession?.cancelFlow(current.flowId)
@@ -6294,24 +5661,7 @@ class SirosWallet private constructor(
     private val json = Json { ignoreUnknownKeys = true }
     private val httpClient = config.httpClient ?: OkHttpClient()
 
-    /**
-     * Client for the go-zk-circuits catalog service (see
-     * [WalletConfig.zkCircuitUrls]'s doc comment) - discovers/downloads the
-     * ZK-proof circuit artifacts [zkProofSystemRegistry]'s systems consume.
-     * Exposed publicly (unlike most of this class's internal clients) so a
-     * consumer can inspect/prefetch circuits directly if it wants to.
-     */
-    val zkCircuitClient: ZkCircuitClient = ZkCircuitClient(
-        sources = config.zkCircuitUrls,
-        httpClient = httpClient,
-        // Circuits are immutable and tens of megabytes: fetched and verified
-        // once per device, then served from disk - including with no
-        // network, which a proximity presentation has to survive. Under
-        // cacheDir rather than files: nothing here is user data, the OS may
-        // evict it under pressure, and re-downloading is the only cost.
-        cacheDir = java.io.File(activity.applicationContext.cacheDir, "siros-zk-circuits"),
-    )
-
+    
     /**
      * The container-backed store [BbsHolderStateVault] writes, or `null`
      * when this wallet's keystore does not own a container.
@@ -6341,129 +5691,21 @@ class SirosWallet private constructor(
     }
 
     /**
-     * ZK presentation of mdoc credentials - every proof system this wallet
-     * can satisfy a verifier's `"mso_mdoc_zk"` DCQL request with, assembled
-     * once here and usable without this wallet: see [ZkMdocPresentation] for
-     * why the assembly is a public type of its own. The registry tries each
-     * system in order via [ZkProofSystem.matchingSpec] until one claims the
-     * request, so ordering only matters when two systems could both match
-     * the same spec (not the case today - Vega and Longfellow declare
-     * disjoint `system` ids). BBS is registered alongside because its
-     * holder state lives in this wallet's keystore - only when the
-     * deployment declares BBS credential types (see
-     * [WalletConfig.bbsCredentialTypes]); the set is a constructor argument
-     * rather than something derived from what is stored because the
-     * issuance half needs it before any credential of that type exists.
+     * The wallet's holder-commitment half of a blind-BBS issuance, built when the deployment
+     * declares BBS credential types ([WalletConfig.bbsCredentialTypes]) - the one ZK issuance
+     * participant left after the pre-core proof stack's retirement (the registry that used to
+     * discover it is gone with the mdoc ZK path; see [zkIssuanceExtras]).
      */
-    val zkPresentation: ZkMdocPresentation = ZkMdocPresentation.standard(
-        circuitClient = zkCircuitClient,
-        extra = buildList {
-            if (config.bbsCredentialTypes.isNotEmpty()) {
-                add(
-                    org.siros.sdk.credentials.BbsProofSystem(
-                        holderState = bbsHolderStateStore,
-                        supportedVcts = config.bbsCredentialTypes,
-                    ),
-                )
-            }
-        },
-        // See WalletConfig.vegaProfilingEnabled's doc comment for the file
-        // location and why external-files (not internal) storage is used.
-        vegaProfilingSink = if (config.vegaProfilingEnabled) {
-            org.siros.sdk.keystore.VegaProfilingFileSink(
-                java.io.File(activity.applicationContext.getExternalFilesDir(null), "vega_profiling.jsonl"),
-            )
-        } else {
-            null
-        },
-    )
-
-    private val zkProofSystemRegistry: ZkProofSystemRegistry get() = zkPresentation.registry
-
-    /**
-     * Drops the resident ZK prover (100+ MB of native memory) the moment the
-     * app's UI is no longer visible, and under any memory pressure at all.
-     * TRIM_MEMORY_UI_HIDDEN is the closest Android signal to "left the
-     * foreground" that needs no lifecycle dependency; the prover is
-     * reloaded from the on-device circuit cache on the next proof. A proof
-     * in flight finishes first (see [ZkProverResidency.release]).
-     */
-    private val memoryPressureCallbacks = object : android.content.ComponentCallbacks2 {
-        override fun onTrimMemory(level: Int) {
-            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-                releaseAllZkProvers()
-            }
+    private val bbsIssuanceParticipant: org.siros.sdk.credentials.ZkIssuanceParticipant? =
+        config.bbsCredentialTypes.takeIf { it.isNotEmpty() }?.let {
+            org.siros.sdk.credentials.BbsProofSystem(bbsHolderStateStore, it).issuanceParticipant
         }
 
-        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+    
 
-        @Deprecated("Deprecated in Java")
-        override fun onLowMemory() {
-            releaseAllZkProvers()
-        }
-    }.also { activity.applicationContext.registerComponentCallbacks(it) }
 
-    /**
-     * Keeps the circuit cache in step with the catalog (see [org.siros.sdk.credentials.ZkCircuitCatalogRefresher]):
-     * a refresh at start, one every six hours and one when a network becomes available, only while `circuit_zk` is on.
-     * A circuit the catalog retires is expunged from the cache and from resident prover memory. Background, fail-soft,
-     * no UI; offline it changes nothing.
-     */
-    private val circuitCatalogRefresher = org.siros.sdk.credentials.ZkCircuitCatalogRefresher(
-        zkCircuitClient,
-        onRetired = { d ->
-            zkPresentation.onCircuitRetired(d)
-            if (defaultCircuitZkProverHolder.isInitialized()) defaultCircuitZkProverHolder.value.onCircuitRetired(d)
-        },
-        // A catalog-backed circuit table follows the catalog.
-        onManifest = { manifest ->
-            (config.circuitZkCircuits as? org.siros.sdk.credentials.CatalogCircuitZkCircuitSource)
-                ?.update(manifest, defaultCircuitZkProverHolder.value::declaredFunctions)
-        },
-    )
-    init {
-        // Offline start: the circuits of the descriptors cached from earlier runs, until a manifest is fetched.
-        if (config.circuitZk) {
-            (config.circuitZkCircuits as? org.siros.sdk.credentials.CatalogCircuitZkCircuitSource)?.let { source ->
-                try {
-                    source.update(zkCircuitClient.knownDescriptors().values.filter { it.isActive() }, defaultCircuitZkProverHolder.value::declaredFunctions)
-                } catch (e: Exception) {
-                    Timber.w("Seeding the circuit table from the cache failed (${e.javaClass.simpleName})")
-                }
-            }
-        }
-    }
-    private val circuitCatalogRefreshJob: kotlinx.coroutines.Job? =
-        if (config.circuitZk) circuitCatalogRefresher.launchIn(scope) else null
-    private val circuitCatalogNetworkCallback: android.net.ConnectivityManager.NetworkCallback? =
-        if (config.circuitZk) {
-            try {
-                val callback = object : android.net.ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: android.net.Network) {
-                        scope.launch { circuitCatalogRefresher.requestRefresh() }
-                    }
-                }
-                (activity.applicationContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager)
-                    ?.registerDefaultNetworkCallback(callback)?.let { callback }
-            } catch (e: Exception) {
-                // No ACCESS_NETWORK_STATE permission, say: the periodic refresh still runs.
-                Timber.w(e, "circuit catalog refresh: no connectivity callback")
-                null
-            }
-        } else {
-            null
-        }
-
-    /**
-     * The zero-knowledge systems this wallet can prove with.
-     *
-     * Exposed because registration with the OS credential picker happens
-     * before any request exists: a wallet declaring what it can do has nothing
-     * to be asked about yet, so the registry's request-shaped `resolve` cannot
-     * answer it. Identifiers only - see [ZkProofSystemRegistry.systemIds] for
-     * why specific circuits are deliberately not claimed here.
-     */
-    val zkSystemIds: List<String> get() = zkProofSystemRegistry.systemIds
+        
+    
 
     /**
      * What the holder contributes to the issuance currently in flight, set
@@ -6532,7 +5774,12 @@ class SirosWallet private constructor(
             format = org.siros.sdk.credentials.CredentialFormat.JWP,
             typeId = activeVctm?.vct ?: offer.credentialConfigurationId,
         )
-        val participant = zkProofSystemRegistry.issuanceParticipant(credentialType) ?: run {
+        // The wallet's one issuance participant: the (frozen) blind-BBS system, which
+        // claims exactly the JWP credential types the deployment declared. The pre-core
+        // proof-system registry that discovered this is retired with the mdoc ZK path.
+        val participant = bbsIssuanceParticipant?.takeIf {
+            credentialType.format == org.siros.sdk.credentials.CredentialFormat.JWP && credentialType.typeId in config.bbsCredentialTypes
+        } ?: run {
             Timber.i("No ZK issuance participant for $credentialType - issuing without a holder commitment")
             return null
         }
@@ -6681,9 +5928,7 @@ class SirosWallet private constructor(
      * DCQL [CredentialMatcher.MatchResult]s from this flow's match_request,
      * keyed by flow ID - populated in the `matchRequests()` collector below,
      * consumed by the `sign_presentation` handler so it can tell whether a
-     * matched credential's originating query requested `"mso_mdoc_zk"` (and
-     * if so, which [CredentialMatcher.MatchResult.zkSystemTypes]/
-     * [CredentialMatcher.MatchResult.ppidContext] to use) - the stored
+     * matched credential's originating query was - the stored
      * credential's own format is always plain `"mso_mdoc"`, so that alone
      * can never signal this. Mirrors [handleDCAPIRequest]'s in-scope
      * `matchResults` local, just persisted across the match/sign round trip
@@ -6692,8 +5937,7 @@ class SirosWallet private constructor(
      */
     private val pendingMatchResultsByFlow = mutableMapOf<String, List<CredentialMatcher.MatchResult>>()
 
-    /** The verifier's `client_metadata` of a `zkp_req` request, per flow, from its match request (the plans were made with it). */
-    private val circuitZkClientMetadataByFlow = mutableMapOf<String, JsonObject>()
+    
 
     /**
      * What this wallet itself reported consenting to for a flow, exactly as sent in the `consent` flow action - see
@@ -6703,50 +5947,7 @@ class SirosWallet private constructor(
      */
     private val consentRecordsByFlow = mutableMapOf<String, ConsentRecord>()
 
-    /**
-     * Fires [ZkMdocPresentation.prewarmVega] for every ZK-eligible match as
-     * soon as a verifier's request names its claims - well before the user
-     * has approved anything, let alone before `sign_presentation` arrives -
-     * so the ~1.2s `prep_prove` cost (see [VegaProofSystem.prewarm]'s doc
-     * comment) lands during the consent screen's dead time instead of the
-     * live proving path. Pure speculative optimization: fire-and-forget,
-     * every failure mode swallowed, and a miss here just means the next
-     * real [ZkMdocPresentation.present] call pays the cost itself, exactly
-     * as if this was never called at all.
-     *
-     * Only the first candidate per query is warmed - with more than one
-     * eligible copy of a credential, which one the user (or this wallet's
-     * own consumption policy) ends up picking isn't known yet, and warming
-     * every copy would multiply this by the candidate count for a benefit
-     * that only ever pays off for whichever one is actually selected.
-     */
-    private fun prewarmZkMatches(matchResults: List<CredentialMatcher.MatchResult>) {
-        for (result in matchResults) {
-            val zkSystems = result.zkSystemTypes ?: continue
-            val candidate = result.candidates.firstOrNull() ?: continue
-            val disclosedClaims = result.requestedClaims.mapNotNull { it.lastOrNull() }
-            scope.launch {
-                try {
-                    val credBytes = android.util.Base64.decode(
-                        candidate.raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-                    )
-                    zkPresentation.prewarmVega(
-                        ZkMdocPresentation.Request(
-                            credentialBytes = credBytes,
-                            requestedSystems = zkSystems,
-                            sessionTranscript = ByteArray(0),
-                            requestedClaims = disclosedClaims,
-                        )
-                    )
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Timber.d(e, "ZK prep-prove prewarm failed for credential ${candidate.id} - the real presentation will just run it fresh")
-                }
-            }
-        }
-    }
-
+    
     /**
      * The flow ids whose authorization was just resumed. The resume is a brand-new, stateless `flow_start`, so the engine
      * answers under a NEW flow id; [noteFlowId] pairs the first unknown id it sees with the oldest of these, for the log
@@ -7095,9 +6296,6 @@ class SirosWallet private constructor(
     private fun keystoreCanHoldCredentialMetadata(): Boolean =
         keystore is JweKeystore || keystore is WscdKeystoreAdapter
 
-    /** The function handlers answering a `circuit_zk` plan, including every registered profile. */
-    private val circuitZkHandlers: Map<String, org.siros.sdk.keystore.CircuitZkFunctionHandler>
-        get() = circuitZkHandlerList().associateBy { it.functionId }
 
     /** (issuer, configuration) pairs whose issuer metadata advertised a seed: their response must be encrypted. */
     private val secretSeedAdvertised: MutableMap<Pair<String, String>, org.siros.sdk.credentials.AuxiliarySelection.Selected>? =
@@ -7714,34 +6912,8 @@ class SirosWallet private constructor(
         val session: WalletEngineSession,
         val generation: Int,
     )
-    /** The zkp_req signing of a flow that waits on the user (consent), so a cancelled or ended flow can stop it. */
-    private class ZkSignJob(val job: kotlinx.coroutines.Job, val messageId: String?, val connection: Int)
-    private val zkSignJobsByFlow = java.util.concurrent.ConcurrentHashMap<String, ZkSignJob>()
+    /** Serializes every path that consumes a credential instance: the eligibility check, the signing and the use record are one step. */
     private val zkSigningMutex = kotlinx.coroutines.sync.Mutex()
-
-    /** Ends every pending zkp_req signing without refusing (the engine session is gone): used when the session ends. */
-    private fun stopAllZkSigning() {
-        val all = zkSignJobsByFlow.values.toList()
-        zkSignJobsByFlow.clear()
-        all.forEach { it.job.cancel() }
-    }
-
-    /**
-     * Ends a flow's pending zkp_req signing: nothing is proved or sent for it afterwards, and (when [refuse]) the sign request it
-     * was answering is refused, which ends the engine's signing wait instead of leaving it to its timeout.
-     */
-    private fun stopZkSigning(flowId: String, refuse: Boolean) {
-        val pending = zkSignJobsByFlow.remove(flowId) ?: return
-        if (!pending.job.isActive) return
-        pending.job.cancel()
-        if (refuse) {
-            try {
-                engineSession?.sendSignRefusal(flowId, pending.messageId, "cancelled")
-            } catch (e: Exception) {
-                Timber.w("Failed to send the sign refusal for a cancelled flow (${e.javaClass.simpleName})")
-            }
-        }
-    }
 
     private val abandonedFlowIds: MutableSet<String> =
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
@@ -10249,7 +9421,6 @@ class SirosWallet private constructor(
         val ownsIssuance = blindIssuance.wasOffered(flowId) ||
             (activeFlow?.flowId == flowId && activeFlow.flowType == WalletState.FlowActive.FLOW_TYPE_ISSUANCE)
         selectionJobsByFlow.remove(flowId)?.cancel()
-        stopZkSigning(flowId, refuse = false)
         clearFlowMatchState(flowId)
         pscIssuerByFlow.remove(flowId)
         // The key goes now; what was already opened stays for the grace period so a buffered completion is not lost.
@@ -10899,7 +10070,6 @@ class SirosWallet private constructor(
             },
             responseUri = params.responseUri,
             verifierJwkThumbprint = params.verifierJwkThumbprint,
-            verifierSessionId = params.verifierSessionId,
             transactionData = params.transactionData.takeIf { it.isNotEmpty() }?.map {
                 // The raw base64url entry is the only trustworthy member - the
                 // TS12 pipeline decodes it itself.
@@ -11974,21 +11144,17 @@ class SirosWallet private constructor(
                 }
             }
             "sign_presentation" -> {
-                // A zkp_req query's presentation goes through the shared ZK
-                // pipeline - the same one the legacy engine transport's
-                // handleCircuitZkEngineSignPresentation and the DC API path
-                // both run (answerCircuitZkQueries) - NOT the plain
-                // DeviceResponse this arm otherwise builds. The plain path
-                // both words the consent wrong (a zkp_req match result
-                // carries no requestedClaims, so the ask renders nothing) and
-                // signs wrong (consentedClaims=null reads as "disclose
-                // everything", which the ZK wrapper refuses -
-                // DisclosureRefusedException; found on-device in the GDC
-                // round: the match offered the nym_auth credential, the
-                // consent asked, and the sign died on the null disclosure).
-                val zkResults = pendingMatchResultsByFlow[flowId]
-                if (zkResults.orEmpty().any { CredentialUtils.isCircuitZkFormat(it.format) }) {
-                    return answerWmpCircuitZkPresentation(flowId, params)
+                // A `zkp_req` query's presentation is NOT one this wallet can
+                // answer: the pre-core Kotlin proof stack is retired (the Rust
+                // wallet core owns the ZKP capability). Refused here rather than
+                // falling through to the plain DeviceResponse arm, which would
+                // word the consent wrong (a zkp_req match result carries no
+                // requestedClaims, so the ask renders nothing) and sign wrong
+                // (consentedClaims=null reads as "disclose everything").
+                if (pendingMatchResultsByFlow[flowId].orEmpty().any { CredentialUtils.isCircuitZkFormat(it.format) }) {
+                    Timber.w("zkp_req presentation refused on the WMP transport for flow $flowId")
+                    reportSignFailure(flowId, "Request not completed")
+                    throw WalletException("A zkp_req request cannot be answered by this wallet")
                 }
                 // Same defense-in-depth audience check as the legacy engine
                 // transport's handleSignRequest - this transport previously
@@ -12226,340 +11392,6 @@ class SirosWallet private constructor(
         engine.sendSignResponse(msg.flowId, responseJwe = jwe, messageId = msg.messageId)
     }
 
-    /** A `zkp_req` request the wallet declines on the engine transport: the coarse category is shown to the USER only. */
-    private class CircuitZkEngineRefusal(val step: String, val reason: org.siros.sdk.wallet.dcapi.DCAPIRefusalReason) : Exception(step)
-
-    /**
-     * The `zkp_req` presentation of a redirect (QR / same-device link, `direct_post.jwt`) request relayed by the engine: the engine has
-     * fetched and verified the request object and evaluated trust; this answers its `sign_presentation` request with the
-     * `vp_token` object `{queryId: [base64url(CBOR ZkpPresentation)]}`. When the request carries `response_encryption` (`direct_post.jwt`) the wallet encrypts it for the verifier itself (JARM, [BlindPresentation.responseJwe]) and answers `{response_jwe}` with NO `vp_token`; otherwise (a plain response mode) it answers the `vp_token`.
-     * Everything else is [answerCircuitZkQueries], shared with the DC API path. The session transcript is the OpenID4VPHandover over
-     * `[client id, nonce, JWK thumbprint, response_uri]`: the thumbprint of the verifier's response-encryption key is REQUIRED (the
-     * response is always encrypted over redirects), so a request without one is refused, never answered with a null.
-     * A refusal or a decline answers the sign_request with SIGN_REFUSED, which the engine answers to the verifier with
-     * `access_denied` and no description.
-     */
-    private suspend fun handleCircuitZkEngineSignPresentation(engine: WalletEngineSession, msg: SignRequestMessage) {
-        val flowId = msg.flowId
-        // The session this request belongs to: a result that comes back after it ended (a logout, a new login) acts on nothing.
-        val generation = sessionGeneration
-        val connection = msg.connectionGeneration
-        fun ended() = flowId in terminatedFlowIds || flowId in abandonedFlowIds || sessionGeneration != generation || engine.connectionGeneration != connection ||
-            engine.state.value != WalletEngineSession.State.CONNECTED
-        try {
-            // One zkp_req presentation at a time: eligibility (a consumed copy) is checked and its use recorded under this lock, so two
-            // overlapping requests can never present the same credential instance. A request waiting here that ended is dropped.
-            zkSigningMutex.withLock {
-            if (ended()) return
-            fun refuse(step: String, reason: org.siros.sdk.wallet.dcapi.DCAPIRefusalReason): Nothing = throw CircuitZkEngineRefusal(step, reason)
-            val params = msg.params
-            // The wallet's own zkp_req policy (the engine does not apply it), the same as the web wallet's: a signed request object whose
-            // signature the engine verified AND an encrypted response. Read from the engine's verified_request, never assumed.
-            ZkpReqPolicy.refusalStep(params.verifiedRequest, params.responseEncryption != null)?.let { step ->
-                refuse(step, org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-            }
-            val audience = params.audience.orEmpty()
-            val nonce = params.nonce.orEmpty()
-            val responseUri = params.responseUri.orEmpty()
-            val thumbprint = try {
-                transcriptThumbprint(params).orEmpty()
-            } catch (e: Exception) {
-                refuse("handover-thumbprint", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            }
-            if (audience.isEmpty() || nonce.isEmpty() || responseUri.isEmpty() || thumbprint.isEmpty()) {
-                refuse("handover-inputs", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            }
-            // Fail closed: no transaction_data pipeline here either.
-            if (!params.transactionData.isNullOrEmpty()) refuse("transaction-data", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            val support = circuitZkSupport ?: refuse("disabled", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            val prover = circuitZkProver ?: defaultCircuitZkProverHolder.value
-            val registry = verifierIdRegistry ?: refuse("no-sources", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            val consentHandler = presentationConsentHandler ?: refuse("no-consent-handler", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.CONSENT_UNAVAILABLE)
-            // The trust the engine had evaluated (read before validateAudience consumes it); the audience must be the trusted verifier.
-            val trust = lastTrustResults[flowId] ?: refuse("no-trust", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.TRUST_UNAVAILABLE)
-            if (!trust.trusted) refuse("trust", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-            // A trusted identity is not proof that the request was SIGNED: only the schemes whose request object is signed with the
-            // identified certificate (and which the engine verifies) are answered; redirect_uri, pre-registered and the like are not.
-            when (ClientIdScheme.parse(audience)) {
-                is ClientIdScheme.X509SanDns, is ClientIdScheme.X509SanUri, is ClientIdScheme.X509Hash -> Unit
-                else -> refuse("unsigned-scheme", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-            }
-            try {
-                validateAudience(flowId, audience)
-            } catch (e: WalletException) {
-                refuse("audience", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-            }
-            val results = pendingMatchResultsByFlow.remove(flowId).orEmpty()
-            if (results.isEmpty() || results.any { !CredentialUtils.isCircuitZkFormat(it.format) || it.circuitZkPlan == null }) {
-                refuse("query-shape", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            }
-            val clientMetadata = circuitZkClientMetadataByFlow.remove(flowId)
-            // The wallet's pick for this flow, in the engine's order; an id that is not a number is refused, never skipped.
-            // Each reference names its query, and the choice is kept per query (a credential may answer several): a reference to an
-            // unknown query, one without a number, or two different choices for one query is refused; a query without a reference is
-            // refused by the shared core.
-            val refs = params.credentialsToInclude.orEmpty()
-            if (refs.any { ref -> results.none { it.queryId == ref.credentialQueryId } }) refuse("selection-query", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            val selectionByQuery = HashMap<String, Long>()
-            for (ref in refs) {
-                val id = ref.credentialId.toLongOrNull() ?: refuse("selection", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-                val queryId = ref.credentialQueryId ?: refuse("selection-query", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-                if (selectionByQuery.put(queryId, id).let { it != null && it != id }) refuse("selection-ambiguous", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            }
-            // NOT guarded by ConsentGuard here, deliberately: a zkp_req query's credential assignment can legitimately differ
-            // from what consent-time recorded (confirmed by circuitZkRedirect_aCredentialReusedAcrossQueries_keepsEveryQueriesOwnChoice
-            // et al. - the engine may validly reassign which eligible credential answers which query between consent and sign).
-            // This path's own checks (every ref names a query that was actually matched, above) plus its FRESH
-            // presentationConsentHandler ask inside answerCircuitZkQueries - built from the credential about to be used, not a
-            // stale record - are its defence in depth instead. See ConsentGuard's doc comment for the three sites it does guard.
-            val picked = selectionByQuery.values.distinct()
-            val origin = try {
-                java.net.URI(responseUri).let { u -> "${u.scheme}://${u.authority}" }
-            } catch (e: Exception) {
-                refuse("response-uri", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            }
-            // What the engine authenticated, in the shape the verifier-id sources and the consent read (never the engine's raw message).
-            val request = org.siros.sdk.wallet.dcapi.DCAPIRequest(
-                clientId = audience,
-                responseMode = "direct_post.jwt",
-                nonce = nonce,
-                dcqlQuery = null,
-                clientMetadata = clientMetadata,
-                protocol = "openid4vp-redirect",
-                state = null,
-            )
-            val allCreds = credentialStore.getAll()
-            // The match step cached its candidates; what is proved is what the store holds NOW: a credential deleted (or replaced) since
-            // is dropped / re-read, and a query left without a candidate is refused by the shared core.
-            val currentResults = results.map { r -> r.copy(candidates = r.candidates.mapNotNull { c -> allCreds.firstOrNull { it.id == c.id } }) }
-            val answer = answerCircuitZkQueries(
-                results = currentResults,
-                allCreds = allCreds,
-                selectedCredentialIds = picked,
-                buildTranscript = {
-                    try {
-                        MdocDeviceResponseBuilder.buildCircuitZkRedirectSessionTranscript(audience, nonce, responseUri, thumbprint)
-                    } catch (e: IllegalArgumentException) {
-                        refuse("handover-thumbprint", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-                    }
-                },
-                trust = trust,
-                verifierContext = VerifierIdContext(request, trust, origin),
-                verifiedClientIdDisplayName = ClientIdScheme.parse(audience).displayName,
-                attestedOrigin = origin,
-                // Established by the policy gate above (verified_request.signed with a verified signature), not assumed.
-                requestSigned = true,
-                support = support,
-                prover = prover,
-                registry = registry,
-                consentHandler = consentHandler,
-                refuse = ::refuse,
-                selectionByQuery = selectionByQuery,
-                stillValid = { !ended() },
-            )
-            // The flow may have ended while the user was asked: nothing is recorded or sent for it then.
-            if (ended()) return
-            val vpTokenObject = JsonObject(answer.tokensByQueryId.mapValues { (_, tokens) -> kotlinx.serialization.json.JsonArray(tokens) })
-            // direct_post.jwt: the JARM response is built and encrypted HERE and the engine only relays the ciphertext. The `aud` is the
-            // client_id the engine validated, never the sign request's `audience`; a request that asks for encryption without it is refused.
-            val responseJwe = params.responseEncryption?.let { enc ->
-                val jarmAudience = params.verifiedRequest?.clientId?.takeIf { it.isNotEmpty() } ?: refuse("jarm-audience", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-                try {
-                    BlindPresentation.responseJwe(enc, jarmAudience, params.state, vpTokenObject)
-                } catch (e: IllegalArgumentException) {
-                    refuse("response-encryption", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-                }
-            }
-            recordPresentation(PresentationRecord(
-                id = randomUint32Id(),
-                flowId = flowId,
-                verifierName = trust.entityName,
-                credentialIds = answer.usedIds,
-                credentialNames = answer.usedIds.mapNotNull { id -> allCreds.find { it.id == id }?.metadata?.name },
-                requestedClaims = emptyList(),
-                zkProof = true,
-                timestamp = System.currentTimeMillis(),
-            ))
-            // Recording the history can suspend (keystore sync): check again, as late as possible, that this connection and flow are
-            // still the ones being answered.
-            if (!currentCoroutineContext().isActive || ended()) return
-            // Exactly one of the two: response_jwe (the engine then never holds the vp_token) or, on a plain mode, the vp_token.
-            if (responseJwe != null) {
-                engine.sendSignResponse(flowId, responseJwe = responseJwe, messageId = msg.messageId)
-            } else {
-                engine.sendSignResponse(flowId, vpToken = vpTokenObject.toString(), messageId = msg.messageId)
-            }
-            }
-        } catch (e: CircuitZkEngineRefusal) {
-            if (ended()) return
-            // Only the step and the coarse reason are logged: never a request content, an id or a value.
-            Timber.w("zkp_req request refused on the engine transport (step=${e.step}, reason=${e.reason}) for flow $flowId")
-            // The sign-stage refusal ends the engine's signing wait and answers the verifier access_denied (no description); the text is
-            // only the coarse step, never a request content. Sent FIRST, before the local cleanup, so the engine's request does not wait
-            // out its timeout behind it, and best effort: a socket that rejects the frame (IllegalStateException) must not escape this
-            // launch, which has no exception handler.
-            sendEngineBestEffort("sign refusal", flowId) { engine.sendSignRefusal(flowId, msg.messageId, e.step) }
-            circuitZkClientMetadataByFlow.remove(flowId)
-            reportSignFailure(flowId, "Request not completed", notifyError = e.reason != org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.USER_DECLINED)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (ended()) return
-            Timber.e("zkp_req presentation failed on the engine transport (${e.javaClass.simpleName}) for flow $flowId")
-            sendEngineBestEffort("sign refusal", flowId) { engine.sendSignRefusal(flowId, msg.messageId, "error") }
-            circuitZkClientMetadataByFlow.remove(flowId)
-            reportSignFailure(flowId, "Request not completed")
-        }
-    }
-
-    /** The origin (scheme://authority) of a URI, for the verifier-id context and the transcript. */
-    private fun originOf(uri: String): String = try {
-        java.net.URI(uri).let { u -> "${u.scheme}://${u.authority}" }
-    } catch (e: Exception) { "" }
-
-    /**
-     * A `zkp_req` query's `sign_presentation` on the WMP transport: the shared ZK pipeline
-     * ([answerCircuitZkQueries]) with the WMP result shapes - the port of the legacy engine
-     * transport's [handleCircuitZkEngineSignPresentation], whose policy gates, verifier-id
-     * resolution, ONE consent ask (built from the PLAN, so the circuit's proof description
-     * words what the verifier learns - the plain arm's consent showed nothing, a zkp_req
-     * match result carries no requestedClaims) and ZK-wrapped presentation this replaces.
-     */
-    private suspend fun answerWmpCircuitZkPresentation(
-        flowId: String,
-        params: org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams,
-    ): org.siros.sdk.transport.wmp.openid4x.SignSubFlowResult {
-        fun refuse(step: String, reason: org.siros.sdk.wallet.dcapi.DCAPIRefusalReason): Nothing {
-            Timber.w("zkp_req request refused on the WMP transport (step=$step, reason=$reason) for flow $flowId")
-            throw WmpCircuitZkRefusal(step, reason)
-        }
-        val audience = params.audience
-        val nonce = params.nonce
-        val responseUri = params.responseUri.orEmpty()
-        val verifierSessionId = params.verifierSessionId
-        // The wallet's own zkp_req policy, the same as the legacy transport's and the web
-        // wallet's: a signed request object the engine verified AND an encrypted response.
-        ZkpReqPolicy.refusalStep(params.verifiedRequest, params.responseEncryption != null)?.let { step ->
-            refuse(step, org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-        }
-        val thumbprint = try {
-            wmpTranscriptThumbprint(params)
-        } catch (e: WalletException) {
-            refuse("handover-thumbprint", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        }
-        if (audience.isEmpty() || nonce.isEmpty() || responseUri.isEmpty() || thumbprint.isNullOrEmpty()) {
-            refuse("handover-inputs", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        }
-        if (!params.transactionData.isNullOrEmpty()) {
-            refuse("transaction-data", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        }
-        val support = circuitZkSupport ?: refuse("disabled", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        val prover = circuitZkProver ?: defaultCircuitZkProverHolder.value
-        val registry = verifierIdRegistry ?: refuse("no-sources", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.VERIFIER_ID_UNAVAILABLE)
-        val consentHandler = presentationConsentHandler ?: refuse("no-consent-handler", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.CONSENT_UNAVAILABLE)
-        val trust = lastTrustResults[flowId] ?: refuse("no-trust", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.TRUST_UNAVAILABLE)
-        if (!trust.trusted) refuse("trust", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-        when (ClientIdScheme.parse(audience)) {
-            is ClientIdScheme.X509SanDns, is ClientIdScheme.X509SanUri, is ClientIdScheme.X509Hash -> Unit
-            else -> refuse("unsigned-scheme", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NOT_TRUSTED)
-        }
-        validateAudience(flowId, audience)
-        val results = pendingMatchResultsByFlow.remove(flowId).orEmpty()
-        if (results.isEmpty() || results.any { !CredentialUtils.isCircuitZkFormat(it.format) || it.circuitZkPlan == null }) {
-            refuse("query-shape", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-        }
-        val clientMetadata = circuitZkClientMetadataByFlow.remove(flowId)
-        val allCreds = credentialStore.getAll()
-        // The wallet's pick for each query, in the engine's order (the same validation the
-        // legacy transport performs: every ref names a matched query, one pick per query).
-        val selectionByQuery = HashMap<String, Long>()
-        for (ref in params.credentialsToInclude.orEmpty()) {
-            val queryId = ref.credentialQueryId ?: refuse("selection-query", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            val id = ref.credentialId.toLongOrNull() ?: refuse("selection", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            if (results.none { it.queryId == queryId }) refuse("selection-query", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-            selectionByQuery.put(queryId, id).let { if (it != null && it != id) refuse("selection-ambiguous", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE) }
-        }
-        if (selectionByQuery.isEmpty()) refuse("no-pick", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE)
-        val picked = selectionByQuery.values.distinct()
-        val currentResults = results.map { r -> r.copy(candidates = r.candidates.mapNotNull { c -> allCreds.firstOrNull { it.id == c.id } }) }
-        val request = org.siros.sdk.wallet.dcapi.DCAPIRequest(
-            clientId = audience,
-            responseMode = "direct_post.jwt",
-            nonce = nonce,
-            dcqlQuery = null,
-            clientMetadata = clientMetadata,
-            protocol = "openid4vp-redirect",
-            state = null,
-        )
-        val answer = answerCircuitZkQueries(
-            results = currentResults,
-            allCreds = allCreds,
-            selectedCredentialIds = picked,
-            buildTranscript = {
-                try {
-                    MdocDeviceResponseBuilder.buildCircuitZkRedirectSessionTranscript(audience, nonce, responseUri, thumbprint ?: "")
-                } catch (e: IllegalArgumentException) {
-                    refuse("handover-thumbprint", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-                }
-            },
-            trust = trust,
-            verifierContext = VerifierIdContext(request, trust, originOf(responseUri)),
-            verifiedClientIdDisplayName = ClientIdScheme.parse(audience).displayName,
-            attestedOrigin = originOf(responseUri),
-            requestSigned = true,
-            support = support,
-            prover = prover,
-            registry = registry,
-            consentHandler = consentHandler,
-            refuse = ::refuse,
-            selectionByQuery = selectionByQuery,
-            stillValid = { true },
-        )
-        // The circuit_zk response shape on this transport: vp_token is the stringified
-        // per-query presentation map (the same shape the legacy transport sends).
-        val vpTokenObject = JsonObject(answer.tokensByQueryId.mapValues { (_, tokens) -> kotlinx.serialization.json.JsonArray(tokens) })
-        val responseEncryption = params.responseEncryption
-            // The engine dialect (encryptForVerifier == false): the ENGINE
-            // wraps the ZK vp_token in the JARM itself (the same verifier
-            // key, the same certificate-authenticated client_id as the
-            // audience) - the wallet answers the vp_token and the engine
-            // encrypts. The go-wmp sub-flow dialect has no JWE carriage
-            // through the engine: the wallet builds the JWE (#471's
-            // contract) and the engine relays it verbatim.
-            ?.takeIf { params.encryptForVerifier != false }
-        if (responseEncryption != null) {
-            val jarmAudience = params.verifiedRequest?.clientId?.takeIf { it.isNotEmpty() }
-                ?: refuse("jarm-audience", org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST)
-            return org.siros.sdk.transport.wmp.openid4x.SignSubFlowResult(
-                responseJwe = BlindPresentation.responseJwe(responseEncryption, jarmAudience, params.state, vpTokenObject),
-            )
-        }
-        recordPresentation(PresentationRecord(
-            id = randomUint32Id(),
-            flowId = flowId,
-            verifierName = trust.entityName,
-            credentialIds = answer.usedIds,
-            credentialNames = answer.usedIds.mapNotNull { id -> allCreds.find { it.id == id }?.metadata?.name },
-            requestedClaims = emptyList(),
-            zkProof = true,
-            timestamp = System.currentTimeMillis(),
-        ))
-        return org.siros.sdk.transport.wmp.openid4x.SignSubFlowResult(vpToken = vpTokenObject.toString())
-    }
-
-    /** The thumbprint for a WMP sign params's session transcript (the [transcriptThumbprint] WMP twin). */
-    private fun wmpTranscriptThumbprint(params: org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams): String? {
-        val encryption = params.responseEncryption ?: return params.verifierJwkThumbprint
-        val own = AuthorizationResponseEncryption.jwkThumbprint(encryption.jwk)
-        val engines = params.verifierJwkThumbprint
-        if (!engines.isNullOrEmpty() && engines != own) {
-            throw WalletException("The verifier key thumbprint the engine sent is not the one of the key the response is encrypted to")
-        }
-        return own
-    }
-
-    /** A zkp_req refusal on the WMP transport: the step is the sub-flow's error text, never a request content. */
-    private class WmpCircuitZkRefusal(val step: String, val reason: org.siros.sdk.wallet.dcapi.DCAPIRefusalReason) : Exception()
 
     /** The legacy-transport `sign_presentation` for a request carrying `transaction_data` (see [signScaPresentation]). */
     private suspend fun handleScaEngineSignPresentation(engine: WalletEngineSession, msg: SignRequestMessage) {
@@ -12720,13 +11552,7 @@ class SirosWallet private constructor(
         // pass, and without which a `zkp_req` query falls through to
         // matchSingleQuery, whose format filter ("mso_mdoc") rejects the
         // credential before the doctype check runs (found on-device in the
-        // GDC round: a nym_auth presentation matched nothing despite the
-        // wallet holding the credential, format=zkp_req doctype=nym_auth.1
-        // -> 0 matches, because this call passed only the zkSystemIds).
-        val wmpClientMetadata = payload?.get("client_metadata") as? JsonObject
-        val dcqlOutput = CredentialMatcher.matchDcql(
-            dcqlQuery, allCreds, zkSystemIds, circuitZkSupport, wmpClientMetadata,
-        )
+        val dcqlOutput = CredentialMatcher.matchDcql(dcqlQuery, allCreds)
         val matchResults = dcqlOutput.queryResults
         // Stash for the consent ask that follows on this transport: its
         // selections (the per-credential record) read this map - without the
@@ -12735,10 +11561,6 @@ class SirosWallet private constructor(
         // legacy collector and the DC API handler) each do their own.
         synchronized(consentLock) { pendingMatchResultsByFlow[flowId] = matchResults }
         // The client metadata the planner used, for the sign step's verifier-id
-        // resolution (the same stash planCircuitZkMatches makes for the DC
-        // API path): without it a zkp_req sign step that needs a verifier id
-        // reads none and refuses with no-verifier-id.
-        wmpClientMetadata?.let { circuitZkClientMetadataByFlow[flowId] = it }
         // The query each candidate is answered under - first match wins, the
         // same rule the other two transports apply.
         var matchResultByCredentialId = buildMap {
@@ -13036,8 +11858,7 @@ class SirosWallet private constructor(
                 if (s == WalletEngineSession.State.CONNECTING || s == WalletEngineSession.State.RECONNECTING || s == WalletEngineSession.State.FAILED ||
                     s == WalletEngineSession.State.DISCONNECTED || s == WalletEngineSession.State.REAUTH_REQUIRED
                 ) {
-                    stopAllZkSigning()
-                }
+                    }
                 // A connection lost mid-flow: the flow's engine session is gone (the engine drops its flows with the session), so
                 // it can never complete. Ended here, not left to a spinner until the user cancels.
                 if (s == WalletEngineSession.State.RECONNECTING || s == WalletEngineSession.State.FAILED ||
@@ -13092,17 +11913,14 @@ class SirosWallet private constructor(
                 // An SCA request waits on the user (up to the consent limit); doing that inside this
                 // sequential collector would stall every other sign request (issuance proofs, client
                 // auth, attestation), so it is handled in its own coroutine.
-                // A zkp_req presentation (QR / same-device redirect) is answered by its own handler: the stored match results say so.
+                // A `zkp_req` presentation is not one this wallet can answer (the pre-core
+                // proof stack is retired; the Rust wallet core owns the ZKP capability):
+                // refuse the sign, which the engine answers to the verifier with
+                // `access_denied` - never a plain disclosure in its place.
                 if (msg.action == "sign_presentation" && pendingMatchResultsByFlow[msg.flowId]?.any { CredentialUtils.isCircuitZkFormat(it.format) } == true) {
-                    // A signing still waiting on the user from an EARLIER connection (the socket was replaced) is stale: its flow is
-                    // gone with that connection, and it must neither act on this one nor hold up the new request.
-                    zkSignJobsByFlow.entries.filter { it.value.connection != msg.connectionGeneration }.forEach { (flow, old) ->
-                        if (zkSignJobsByFlow.remove(flow, old)) old.job.cancel()
-                    }
-                    val job = thisConnectionScope.launch { handleCircuitZkEngineSignPresentation(engine, msg) }
-                    val entry = ZkSignJob(job, msg.messageId, msg.connectionGeneration)
-                    zkSignJobsByFlow[msg.flowId] = entry
-                    job.invokeOnCompletion { zkSignJobsByFlow.remove(msg.flowId, entry) }
+                    Timber.w("zkp_req presentation refused on the engine transport for flow ${msg.flowId}")
+                    sendEngineBestEffort("sign refusal", msg.flowId) { engine.sendSignRefusal(msg.flowId, msg.messageId, "error") }
+                    reportSignFailure(msg.flowId, "Request not completed")
                     return@collect
                 }
                 if (msg.action == "sign_presentation" && !msg.params?.transactionData.isNullOrEmpty()) {
@@ -13226,87 +12044,16 @@ class SirosWallet private constructor(
                                     Timber.d(
                                         "sign_presentation: credentialQueryId=${ref.credentialQueryId} " +
                                             "credId=${cred.id} matchResult.format=${matchResult?.format} " +
-                                            "zkSystemTypes=${matchResult?.zkSystemTypes} disclosedClaims.size=${consentedClaims?.size}"
+                                            "disclosedClaims.size=${consentedClaims?.size}"
                                     )
 
+
                                     if (matchResult?.format?.equals("mso_mdoc_zk", ignoreCase = true) == true) {
-                                        // ZK-wrapped mDoc presentation (see handleDCAPIRequest's
-                                        // identical branch, which this mirrors for the WS-engine/
-                                        // redirect-flow transport instead of DC API).
-                                        val credBytes = android.util.Base64.decode(cred.raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-                                        // cred.kid is commonly null for a softkey-issued credential
-                                        // with no explicit per-credential key binding - see the
-                                        // identical fallback + comment in handleDCAPIRequest.
-                                        // Resolved lazily (checked only inside the signer lambda) -
-                                        // see handleDCAPIRequest's identical comment for why.
-                                        val kid = cred.kid ?: keystore.listKeys().firstOrNull()?.keyId
-                                        // Only bind a pseudonym when actually disclosed for this
-                                        // query - see handleDCAPIRequest's identical comment.
-                                        val wantsPseudonym = consentedClaims?.contains(LongfellowZkProofSystem.PSEUDONYM_CLAIM) == true
-                                        val verifierIdentity = if (wantsPseudonym) {
-                                            // audience has already been checked against the
-                                            // trust-evaluated verifier identifier by
-                                            // validateAudience above, so it's the confirmed
-                                            // client id for this flow. sessionId (when
-                                            // present) is the real verifier_context binding
-                                            // input - see VerifierIdentity.sessionId's doc
-                                            // comment.
-                                            VerifierIdentity(
-                                                clientId = audience,
-                                                ppidContext = matchResult.ppidContext,
-                                                sessionId = params?.verifierSessionId,
-                                            )
-                                        } else {
-                                            null
-                                        }
-                                        val sessionTranscript = MdocDeviceResponseBuilder.buildOpenID4VPSessionTranscript(
-                                            clientId = audience,
-                                            nonce = nonce,
-                                            responseUri = params?.responseUri ?: "",
-                                            verifierJwkThumbprint = transcriptThumbprintOfRequest,
-                                        )
-                                        Timber.d("sign_presentation: generating ZK proof, wantsPseudonym=$wantsPseudonym verifierIdentity=$verifierIdentity")
-                                        // ZK proof generation is a multi-second native compute
-                                        // with no intermediate progress signal from the engine (the
-                                        // last real server step was "credential_selection", and the
-                                        // next one - "submitting_response" - only arrives after this
-                                        // call returns) - without this, the UI shows a stale
-                                        // "Selecting credential" label the whole time. "computing_proof"
-                                        // is a CLIENT-ONLY status token, never sent by the server and
-                                        // deliberately absent from FlowStepCatalog (which mirrors
-                                        // go-wallet-backend's real FlowStep vocabulary 1:1) - it's
-                                        // overwritten by the next genuine engine.flowProgress() update
-                                        // as soon as one arrives.
-                                        (_state.value as? WalletState.FlowActive)
-                                            ?.takeIf { it.flowId == msg.flowId }
-                                            ?.let { _state.value = it.copy(status = "computing_proof") }
-                                        val presented = try {
-                                            zkPresentation.present(
-                                                ZkMdocPresentation.Request(
-                                                    credentialBytes = credBytes,
-                                                    requestedSystems = matchResult.zkSystemTypes.orEmpty(),
-                                                    sessionTranscript = sessionTranscript,
-                                                    requestedClaims = consentedClaims.orEmpty(),
-                                                    verifierIdentity = verifierIdentity,
-                                                ),
-                                                signer = { algorithm, data ->
-                                                    require(algorithm == COSE_ALG_ES256) {
-                                                        "This keystore signs ES256 only, proof system asked for COSE alg $algorithm"
-                                                    }
-                                                    keystore.sign(
-                                                        requireNotNull(kid) { "No signing key available for credential ${cred.id} - cannot generate a ZK proof for it" },
-                                                        data,
-                                                    )
-                                                },
-                                            )
-                                        } catch (e: ZkMdocPresentation.NoMatchingProofSystem) {
-                                            throw WalletException(e.message ?: "No registered ZK proof system satisfies the request")
-                                        }
-                                        Timber.d("sign_presentation: ZK proof generated, system=${presented.system.systemId} pseudonymOutcome=${presented.proof.pseudonymOutcome} proofBytes.size=${presented.proof.proofBytes.size}")
-                                        android.util.Base64.encodeToString(
-                                            presented.deviceResponse, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-                                        )
-                                    } else if (cred.format == "mso_mdoc") {
+                                        // A retired proof format (the mdoc ZK path is gone): never
+                                        // answer it with a plain disclosure of the same credential.
+                                        throw WalletException("A mso_mdoc_zk request cannot be answered by this wallet")
+                                    }
+                                    if (cred.format == "mso_mdoc") {
                                         // mDoc DeviceResponse (ISO 18013-5)
                                         val credBytes = android.util.Base64.decode(cred.raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
                                         val deviceResponse = keystore.signMdocPresentation(
@@ -13443,11 +12190,8 @@ class SirosWallet private constructor(
 
                     // Filter credentials using DCQL query from the verifier
                     val dcqlQuery = msg.dcqlQuery?.jsonObject
-                    val clientMetadata = msg.clientMetadata as? JsonObject
                     val dcqlOutput = if (dcqlQuery != null) {
-                        // zkp_req queries are planned with the verifier's client_metadata (system_id_values / proof_system_values):
-                        // the same matcher, support and rules as the DC API path.
-                        CredentialMatcher.matchDcql(dcqlQuery, allCreds, zkSystemIds, circuitZkSupport, clientMetadata)
+                        CredentialMatcher.matchDcql(dcqlQuery, allCreds)
                     } else {
                         // No DCQL query — fall back to all credentials
                         CredentialMatcher.DcqlMatchOutput(
@@ -13462,23 +12206,16 @@ class SirosWallet private constructor(
                         )
                     }
 
-                    // "mso_mdoc_zk" queries match here on purpose: the
-                    // sign_presentation handler above has a full ZK branch
-                    // for this transport, keyed off the originating query's
-                    // format and zkSystemTypes, which is why the results are
-                    // cached in pendingMatchResultsByFlow below. Dropping
-                    // those candidates at match time - as an earlier version
-                    // did, when this transport could not prove - would
-                    // silently turn every engine-relayed ZK request into "no
-                    // matching credential".
-                    val zkPlan = planCircuitZkMatches(msg.flowId, dcqlOutput, clientMetadata, lastTrustResults[msg.flowId]?.identifier)
-                    if (zkPlan?.refusal != null) {
-                        Timber.i("Match request for flow ${msg.flowId}: a zkp_req request that cannot be answered; not answered (code=${zkPlan.code})")
+                    // A `zkp_req` request cannot be answered by this wallet (the pre-core
+                    // proof stack is retired; the Rust wallet core owns the ZKP capability):
+                    // say so at match time - never a partial offer of the ordinary queries.
+                    if (dcqlOutput.hasCircuitZkQuery) {
+                        Timber.i("Match request for flow ${msg.flowId}: a zkp_req request that cannot be answered; not answered")
                         engine.sendMatchResponse(msg.flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.REQUEST_NOT_ANSWERABLE)
                         engine.sendCredentialsMatched(msg.flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.REQUEST_NOT_ANSWERABLE)
                         return@collect
                     }
-                    val matchResults = zkPlan?.matchResults ?: dcqlOutput.queryResults
+                    val matchResults = dcqlOutput.queryResults
                     val candidates = matchResults.flatMap { it.candidates }.distinctBy { it.id }
                     // The query each candidate is answered under - first match
                     // wins, the same rule the sign handler applies. Built once
@@ -13487,14 +12224,6 @@ class SirosWallet private constructor(
                     val matchResultByCredentialId = buildMap {
                         for (r in matchResults) for (c in r.candidates) putIfAbsent(c.id, r)
                     }
-                    // Which candidates will be presented as a ZK proof rather
-                    // than disclosed, so consumption accounting
-                    // (CONSUME_NON_ZKP) and the history flag agree with what
-                    // is actually sent.
-                    val zkRequestedIds = matchResultByCredentialId
-                        .filterValues { it.format?.equals("mso_mdoc_zk", ignoreCase = true) == true || CredentialUtils.isCircuitZkFormat(it.format) }
-                        .keys
-                    val isZk: (StoredCredential) -> Boolean = { it.id in zkRequestedIds }
 
                     if (candidates.isEmpty()) {
                         // Nothing to ask the user about. Answering with an
@@ -13549,7 +12278,7 @@ class SirosWallet private constructor(
                             selectionJobsByFlow.remove(msg.flowId, selection)
                         }
                     } else {
-                        eligibleInstances(candidates, isZk).map { it.id }
+                        eligibleInstances(candidates).map { it.id }
                     }
 
                     // Order matters: a stale ticket means THIS WHOLE SESSION has moved on, so nothing below - including
@@ -13567,7 +12296,7 @@ class SirosWallet private constructor(
                     // The app is trusted to only return IDs it was offered,
                     // but shouldn't be the only thing enforcing consumption -
                     // re-validate here too (defense in depth).
-                    val eligibleIds = eligibleInstances(candidates, isZk).map { it.id }.toSet()
+                    val eligibleIds = eligibleInstances(candidates).map { it.id }.toSet()
                     if (selectedIds.any { it !in eligibleIds }) {
                         throw WalletException("Selected credential has no eligible copies remaining - renew it to get more")
                     }
@@ -13578,20 +12307,10 @@ class SirosWallet private constructor(
                     // combination, a credential shared by two alternatives) must never first be written to presentation
                     // history (CONSUME_ALL/CONSUME_NON_ZKP would then wrongly count an unused copy as spent, with no
                     // presentation actually sent), and what gets cached into pendingMatchResultsByFlow for the LATER
-                    // circuit_zk sign step must be the resolved, ACTIVE query subset - not every entry of the full,
-                    // unfiltered matchResults - or that sign step's own "every query needs a pick" check refuses a
-                    // perfectly valid choice over an alternative's deliberately-unanswered sibling query.
+                    // sign step must be the resolved, ACTIVE query subset - not every entry of the full,
+                    // unfiltered matchResults.
                     //
-                    // zkp_req: one entry per query (a credential may answer several), never the first-match-only view.
-                    val zkSelection = if (zkPlan != null) {
-                        circuitZkSelectionByQuery(matchResults, selectedIds, dcqlOutput.credentialSets, dcqlOutput.satisfiableOptions) ?: run {
-                            engine.sendMatchResponse(msg.flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.NO_SELECTION)
-                            engine.sendCredentialsMatched(msg.flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.NO_SELECTION)
-                            return@collect
-                        }
-                    } else null
-                    // Which query each SELECTED credential actually answers (non-ZK path only - zkSelection above already
-                    // carries this for the ZK one) - never matchResultByCredentialId's first-match-in-list-order view,
+                    // Which query each SELECTED credential actually answers - never matchResultByCredentialId's first-match-in-list-order view,
                     // which can attribute a different alternative's claims than the one the consent screen
                     // (PresentationConsentScreen.kt) actually showed for it; see resolveActiveQueryPerCredential's doc
                     // comment. Validated as a whole first: the answered queries must be exactly one option per
@@ -13600,7 +12319,7 @@ class SirosWallet private constructor(
                     // at once, which resolveActiveQueryPerCredential alone cannot tell apart).
                     val activeQueries = matchResults.filter { r -> r.candidates.any { it.id in selectedIds.toSet() } }
                     val allQueryIds = matchResults.filter { it.candidates.isNotEmpty() }.map { it.queryId }.toSet()
-                    val resolvedMatchResultById = if (zkSelection == null) {
+                    val resolvedMatchResultById = run {
                         if (!credentialSetChoiceIsValid(dcqlOutput.credentialSets, dcqlOutput.satisfiableOptions, allQueryIds, activeQueries.map { it.queryId }.toSet())) {
                             engine.sendMatchResponse(msg.flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.NO_SELECTION)
                             engine.sendCredentialsMatched(msg.flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.NO_SELECTION)
@@ -13611,16 +12330,13 @@ class SirosWallet private constructor(
                             engine.sendCredentialsMatched(msg.flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.NO_SELECTION)
                             return@collect
                         }
-                    } else {
-                        emptyMap()
                     }
-                    // The resolved, ACTIVE query set, whichever branch answered: exactly what will be cached below and -
-                    // for the non-ZK branch - what recordPresentation's own requestedClaims is built from.
-                    val answeredQueries = zkSelection?.map { it.first }?.distinct() ?: activeQueries
+                    // The resolved, ACTIVE query set: exactly what will be cached below and what
+                    // recordPresentation's own requestedClaims is built from.
+                    val answeredQueries = activeQueries
 
-                    // Track this presentation. A zkp_req presentation is recorded once, when it is answered, from what was really
-                    // used: recording the pick here would also count it as consumed before anything was proved.
-                    if (zkPlan == null) recordPresentation(PresentationRecord(
+                    // Track this presentation.
+                    recordPresentation(PresentationRecord(
                         id = randomUint32Id(),
                         flowId = msg.flowId,
                         credentialIds = selectedIds,
@@ -13630,7 +12346,6 @@ class SirosWallet private constructor(
                         requestedClaims = answeredQueries.flatMap { result ->
                             result.requestedClaims.mapNotNull { path -> path.lastOrNull() }
                         }.distinct(),
-                        zkProof = selectedIds.any { it in zkRequestedIds },
                         timestamp = System.currentTimeMillis(),
                     ))
                     // Re-checked AGAIN after recordPresentation's own suspension - issue #345's finding #1 was exactly a
@@ -13646,26 +12361,11 @@ class SirosWallet private constructor(
                         return@collect
                     }
 
-                    // The resolved, ACTIVE subset only - not the full matchResults - so the circuit_zk sign step's own
-                    // "every query needs a pick" check (answerCircuitZkQueries) never requires a pick for a
-                    // deliberately-unchosen alternative sibling of the one actually answered.
+                    // The resolved, ACTIVE subset only - not the full matchResults - so the sign step
+                    // never requires a pick for a deliberately-unchosen alternative sibling of
+                    // the one actually answered.
                     pendingMatchResultsByFlow[msg.flowId] = answeredQueries
-                    prewarmZkMatches(answeredQueries)
 
-                    if (zkSelection != null) {
-                        // Recorded in parallel, same as handleCredentialSelection: this IS the real interactive consent for
-                        // this (legacy match_request/match_response) transport - the engine's LATER sign_presentation must be
-                        // checked against this, not trusted as-is. See ConsentGuard's doc comment.
-                        consentTicket.recordIfCurrent(ConsentRecord(zkSelection.mapNotNull { (r, id) ->
-                            allCreds.find { it.id == id }?.let { ConsentedSelection(r.queryId, id.toString(), emptySet()) }
-                        }))
-                        engine.sendMatchResponse(msg.flowId, zkSelection.mapNotNull { (r, id) ->
-                            allCreds.find { it.id == id }?.let { cred ->
-                                CredentialMatch(credentialQueryId = r.queryId, credentialId = cred.id.toString(), format = cred.format, vct = CredentialUtils.vctOf(cred), availableClaims = null)
-                            }
-                        })
-                        return@collect
-                    }
                     // Recorded in parallel, same as handleCredentialSelection: this IS the real interactive consent for this
                     // (legacy match_request/match_response) transport - see ConsentGuard's doc comment. Empty/absent
                     // requestedClaims means the whole credential was consented (no DCQL claims array) - recorded as null, not
@@ -13871,7 +12571,6 @@ class SirosWallet private constructor(
                 presentationLinks?.completeFlow(msg.flowId)
                 Timber.i("Flow ${msg.flowId} complete" + (flowContinuations?.get(msg.flowId)?.let { " (the resumption of flow $it)" } ?: ""))
                 terminatedFlowIds.add(msg.flowId)
-                stopZkSigning(msg.flowId, refuse = false)
                 // Conditional on THIS engine still being current (engineEpoch), not unconditional: this collector is
                 // bound to connectionScope and so is normally cancelled outright on replacement, but a message already
                 // dequeued (and not yet at a suspension point) when that cancellation lands could still reach here -
@@ -14363,7 +13062,6 @@ class SirosWallet private constructor(
                 }
                 selectionJobsByFlow.remove(fid)?.cancel()
                 flowConnectionGeneration.remove(fid)
-                stopZkSigning(fid, refuse = false)
                 // Conditional on THIS engine still being current - see the flowComplete collector's identical comment
                 // (issue #345, round 4 finding #2).
                 legacyCollectorClearHook?.invoke()
@@ -15411,67 +14109,7 @@ class SirosWallet private constructor(
     private fun sha256Hex(bytes: ByteArray): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    /**
-     * The outcome of planning a request's `zkp_req` queries: the pre-checked results, or why the whole request is refused: a stable,
-     * content-free [code] (logged; never a request content) and the [refusal] text the user may be shown.
-     */
-    private class CircuitZkMatchPlan(val matchResults: List<CredentialMatcher.MatchResult>?, val code: String?, val refusal: String?)
-
-    private fun zkRefused(code: String): CircuitZkMatchPlan = CircuitZkMatchPlan(null, code, when (code) {
-        "disabled" -> "Zero-knowledge presentations are not enabled in this wallet"
-        "no-circuit" -> "This wallet has no proof circuit this verifier accepts"
-        "no-credential" -> "This wallet holds no credential for this request"
-        "predicate-unsatisfied" -> "No credential satisfies this request"
-        "no-verifier-id" -> "The verifier did not identify itself in a form this wallet can use"
-        else -> "This request cannot be answered by this wallet"
-    })
-
-    /**
-     * Shared by both engine collectors that match a request (`credential_selection` progress and `match_request`): null for a request
-     * with no `zkp_req` query. A `zkp_req` request is answered whole or refused whole, never partly by its ordinary queries: it must
-     * be only `zkp_req` queries, every one readable and planned, with the circuit_zk support turned on, every one answerable by a
-     * credential whose predicates definitely hold (the local pre-check), and, when the plan needs a verifier id, with one the wallet
-     * can resolve from the flow's trust result. Each refusal has its own stable code (`disabled`, `unreadable-query`,
-     * `mixed-request`, `invalid-request`, `request-rejected`, `source-format`, `no-circuit`, `no-credential`,
-     * `predicate-unsatisfied`, `no-verifier-id`). The verifier's `client_metadata` is cached for the sign step only when the request
-     * is accepted, and dropped with the flow's other match state ([clearFlowMatchState]).
-     */
-    private suspend fun planCircuitZkMatches(
-        flowId: String,
-        output: CredentialMatcher.DcqlMatchOutput,
-        clientMetadata: JsonObject?,
-        verifierClientId: String? = null,
-    ): CircuitZkMatchPlan? {
-        if (!output.hasCircuitZkQuery) return null
-        if (circuitZkSupport == null) return zkRefused("disabled")
-        if (output.unparsedQueryCount != 0 || output.queryResults.isEmpty()) return zkRefused("unreadable-query")
-        if (output.queryResults.any { !CredentialUtils.isCircuitZkFormat(it.format) }) return zkRefused("mixed-request")
-        output.queryResults.firstOrNull { it.circuitZkPlan == null }?.let { return zkRefused(it.circuitZkRefusal ?: "invalid-request") }
-        output.queryResults.firstOrNull { it.candidates.isEmpty() }?.let { return zkRefused(it.circuitZkRefusal ?: "no-credential") }
-        val results = output.queryResults.map { r ->
-            val plan = r.circuitZkPlan
-            if (plan == null) r else r.copy(candidates = r.candidates.filter { circuitZkPredicatesHold(plan, it) })
-        }
-        if (results.any { it.candidates.isEmpty() }) return zkRefused("predicate-unsatisfied")
-        // A plan that needs a verifier id (asked of its function handlers, as at the sign step) must have one the wallet can resolve
-        // from what the engine's trust step reported; unknown trust (none yet) is left to the sign step.
-        val trust = lastTrustResults[flowId]
-        val registry = verifierIdRegistry
-        if (trust != null && registry != null && verifierClientId != null) {
-            val needsId = results.any { r -> r.circuitZkPlan?.functions.orEmpty().any { f -> circuitZkHandlers[f.id]?.needsVerifierId(f) == true } }
-            if (needsId) {
-                val request = org.siros.sdk.wallet.dcapi.DCAPIRequest(
-                    clientId = verifierClientId, responseMode = "direct_post.jwt", nonce = "", dcqlQuery = null,
-                    clientMetadata = clientMetadata, protocol = "openid4vp-redirect", state = null,
-                )
-                val early = try { registry.earlyCheck(VerifierIdContext(request, trust, "")) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { VerifierIdRegistry.EarlyCheck.Unresolvable }
-                if (early == VerifierIdRegistry.EarlyCheck.Unresolvable) return zkRefused("no-verifier-id")
-            }
-        }
-        clientMetadata?.let { circuitZkClientMetadataByFlow[flowId] = it }
-        return CircuitZkMatchPlan(results, null, null)
-    }
-
+    
     /**
      * Records the engine's own verifier-trust decision (`verifier_trust_evaluated` progress) as the flow's trust result: the verdict,
      * the identity it is about (the client id the sign step's audience must equal) and the PDP's `context` when the engine relays it
@@ -15495,7 +14133,6 @@ class SirosWallet private constructor(
     /** Drops what a flow's match step left for its sign step; called wherever a flow ends. */
     private fun clearFlowMatchState(flowId: String) {
         pendingMatchResultsByFlow.remove(flowId)
-        circuitZkClientMetadataByFlow.remove(flowId)
         synchronized(consentLock) { consentRecordsByFlow.remove(flowId) }
     }
 
@@ -15516,7 +14153,6 @@ class SirosWallet private constructor(
         synchronized(consentLock) {
             if (isDestroyed || consentEpoch != lifetime) return
             pendingMatchResultsByFlow.remove(flowId)
-            circuitZkClientMetadataByFlow.remove(flowId)
             consentRecordsByFlow.remove(flowId)
         }
     }
@@ -15696,13 +14332,8 @@ class SirosWallet private constructor(
                 // filter): an expired credential can never satisfy the sign
                 // step that follows the consent.
                 val allCreds = getCredentials()
-                // "mso_mdoc_zk" queries match here on purpose - see the same
-                // note in the matchRequests() collector: sign_presentation's
-                // ZK branch serves this transport, and reads these results
-                // back from pendingMatchResultsByFlow below.
-                // The verifier's client_metadata (verbatim, when the engine relays it) plans zkp_req queries.
+                // The verifier's client_metadata (verbatim, when the engine relays it).
                 val clientMetadata = payload?.get("client_metadata") as? JsonObject
-                val zkPlan: CircuitZkMatchPlan?
                 // Carried out of the `dcqlQuery != null` branch below rather
                 // than read off a locally-scoped `output`: this is the
                 // redirect-flow/haip-vp:// path the comment above already
@@ -15717,13 +14348,11 @@ class SirosWallet private constructor(
                 var credentialSets: List<CredentialMatcher.CredentialSetQuery>? = null
                 var satisfiableOptions: List<CredentialMatcher.SatisfiableOption> = emptyList()
                 val matchResults = if (dcqlQuery != null) {
-                    val output = CredentialMatcher.matchDcql(dcqlQuery, allCreds, zkSystemIds, circuitZkSupport, clientMetadata)
+                    val output = CredentialMatcher.matchDcql(dcqlQuery, allCreds)
                     credentialSets = output.credentialSets
                     satisfiableOptions = output.satisfiableOptions
-                    zkPlan = planCircuitZkMatches(flowId, output, clientMetadata, verifierInfo?.get("client_id")?.jsonPrimitive?.contentOrNull)
-                    zkPlan?.matchResults ?: output.queryResults
+                    output.queryResults
                 } else {
-                    zkPlan = null
                     listOf(CredentialMatcher.MatchResult(
                         queryId = "_default",
                         format = null,
@@ -15732,37 +14361,27 @@ class SirosWallet private constructor(
                     ))
                 }
                 val candidates = matchResults.flatMap { it.candidates }.distinctBy { it.id }
-                // First match wins, as in the sign handler; built once so the
-                // ZK flag below and the handler agree on which query answers
-                // which credential. Mirrors handleDCAPIRequest.
-                val matchResultByCredentialId = buildMap {
-                    for (r in matchResults) for (c in r.candidates) putIfAbsent(c.id, r)
-                }
-                val zkRequestedIds = matchResultByCredentialId
-                    .filterValues { it.format?.equals("mso_mdoc_zk", ignoreCase = true) == true || CredentialUtils.isCircuitZkFormat(it.format) }
-                    .keys
-                val isZk: (StoredCredential) -> Boolean = { it.id in zkRequestedIds }
                 // This (not the matchRequests() collector) is the code path
                 // actually exercised by the redirect-flow/haip-vp:// protocol
                 // this backend uses for the "credential_selection" progress
                 // step - confirmed live: matchRequests() never fires for this
-                // flow type. sign_presentation's ZK branch needs this cached
-                // so it knows the originating query's format/zkSystemTypes.
+                // flow type. The sign handler reads the originating query's
+                // format back from this cache.
                 pendingMatchResultsByFlow[flowId] = matchResults
-                prewarmZkMatches(matchResults)
 
                 val listener = eventListener
                 // Hoisted: the decline branch below needs to tell "holds
                 // nothing of this type" apart from "holds it, but every copy
                 // is spent", and the defense-in-depth check further down
                 // needs the same list.
-                val eligible = eligibleInstances(candidates, isZk)
+                val eligible = eligibleInstances(candidates)
                 // Only where nobody is asked anything: with a listener and
                 // something to show, an empty answer really is the user
                 // declining, and is reported as one below.
-                if (zkPlan?.refusal != null) {
-                    // A zkp_req request is answered whole or not at all; the verifier gets the engine's no-match answer.
-                    Timber.i("Credential selection for flow $flowId: a zkp_req request that cannot be answered; not answered (code=${zkPlan.code})")
+                if (CredentialMatcher.isCircuitZkRequest(dcqlQuery)) {
+                    // A zkp_req request is answered whole or not at all: this wallet answers no proof-format
+                    // request (the pre-core proof stack is retired), so the verifier gets the engine's no-match answer.
+                    Timber.i("Credential selection for flow $flowId: a zkp_req request that cannot be answered; not answered")
                     engine.sendCredentialsMatched(flowId, emptyList(), org.siros.sdk.transport.engine.NoMatchCodes.REQUEST_NOT_ANSWERABLE)
                     return@launch
                 }
@@ -15848,24 +14467,13 @@ class SirosWallet private constructor(
                 // caught both consequences): a selection a credential_sets alternative refuses (an unsatisfiable
                 // combination, a credential shared by two alternatives) must never first be written to presentation
                 // history (CONSUME_ALL/CONSUME_NON_ZKP would then wrongly count an unused copy as spent, with no
-                // presentation actually sent), and what pendingMatchResultsByFlow is overwritten with below for the LATER
-                // circuit_zk sign step must be the resolved, ACTIVE query subset - not every entry of the full,
+                // presentation actually sent), and what pendingMatchResultsByFlow is overwritten with below for the
+                // LATER sign step must be the resolved, ACTIVE query subset - not every entry of the full,
                 // unfiltered matchResults it was prefilled with above - or that sign step's own "every query needs a
                 // pick" check refuses a perfectly valid choice over an alternative's deliberately-unanswered sibling
                 // query.
                 //
-                // zkp_req: the credential for EACH query, or the request is declined (a query without a pick cannot be answered).
-                val zkSelection = if (zkPlan != null) {
-                    circuitZkSelectionByQuery(matchResults, selectedIds, credentialSets, satisfiableOptions) ?: run {
-                        engine.sendFlowAction(flowId, "decline", kotlinx.serialization.json.buildJsonObject {
-                            put("reason", kotlinx.serialization.json.JsonPrimitive("user_declined"))
-                        })
-                        return@launch
-                    }
-                } else null
-
-                // Which query each SELECTED credential actually answers (non-ZK path only - the
-                // ZK path's own per-query zkSelection above already carries this) - never
+                // Which query each SELECTED credential actually answers - never
                 // matchResults.firstOrNull's first-match-in-list-order view, which can attribute a
                 // different alternative's claims than the one the consent screen
                 // (PresentationConsentScreen.kt) actually showed for it; see
@@ -15875,7 +14483,7 @@ class SirosWallet private constructor(
                 // satisfy two different alternatives at once.
                 val activeQueries = matchResults.filter { r -> r.candidates.any { it.id in selectedIds.toSet() } }
                 val allQueryIds = matchResults.filter { it.candidates.isNotEmpty() }.map { it.queryId }.toSet()
-                val resolvedMatchResultById = if (zkSelection == null) {
+                val resolvedMatchResultById = run {
                     if (!credentialSetChoiceIsValid(credentialSets, satisfiableOptions, allQueryIds, activeQueries.map { it.queryId }.toSet())) {
                         engine.sendFlowAction(flowId, "decline", kotlinx.serialization.json.buildJsonObject {
                             put("reason", kotlinx.serialization.json.JsonPrimitive("user_declined"))
@@ -15888,15 +14496,13 @@ class SirosWallet private constructor(
                         })
                         return@launch
                     }
-                } else {
-                    emptyMap()
                 }
-                // The resolved, ACTIVE query set, whichever branch answered: exactly what overwrites
-                // pendingMatchResultsByFlow below, and what recordPresentation's own requestedClaims is built from.
-                val answeredQueries = zkSelection?.map { it.first }?.distinct() ?: activeQueries
+                // The resolved, ACTIVE query set: exactly what overwrites pendingMatchResultsByFlow
+                // below, and what recordPresentation's own requestedClaims is built from.
+                val answeredQueries = activeQueries
 
-                // Record presentation history (a zkp_req presentation is recorded when it is answered, from what was really used)
-                if (zkPlan == null) recordPresentation(PresentationRecord(
+                // Record presentation history
+                recordPresentation(PresentationRecord(
                     id = randomUint32Id(),
                     flowId = flowId,
                     verifierName = verifierName,
@@ -15907,7 +14513,6 @@ class SirosWallet private constructor(
                     requestedClaims = answeredQueries.flatMap { result ->
                         result.requestedClaims.mapNotNull { path -> path.lastOrNull() }
                     }.distinct(),
-                    zkProof = selectedIds.any { it in zkRequestedIds },
                     timestamp = System.currentTimeMillis(),
                 ))
                 // Re-checked AGAIN after recordPresentation's own suspension - issue #345's finding #1 was exactly a check
@@ -15931,7 +14536,6 @@ class SirosWallet private constructor(
                 // SOMETHING to read while consent is still pending) with the resolved, ACTIVE subset - see this
                 // function's opening comment on why the sign step needs the narrowed set, not the full one.
                 pendingMatchResultsByFlow[flowId] = answeredQueries
-                prewarmZkMatches(answeredQueries)
 
                 // Build consent payload with selected credentials
                 // Must match backend ConsentSelection: credential_query_id, credential_id, disclosed_claims
@@ -15941,18 +14545,6 @@ class SirosWallet private constructor(
                 val consentedSelections = mutableListOf<ConsentedSelection>()
                 val consentPayload = kotlinx.serialization.json.buildJsonObject {
                     put("selected_credentials", kotlinx.serialization.json.buildJsonArray {
-                        if (zkSelection != null) {
-                            // zkp_req: one selection per query, a credential reusable across queries, no disclosed claims.
-                            for ((r, id) in zkSelection) {
-                                consentedSelections += ConsentedSelection(r.queryId, id.toString(), emptySet())
-                                add(kotlinx.serialization.json.buildJsonObject {
-                                    put("credential_query_id", kotlinx.serialization.json.JsonPrimitive(r.queryId))
-                                    put("credential_id", kotlinx.serialization.json.JsonPrimitive(id.toString()))
-                                    put("disclosed_claims", kotlinx.serialization.json.buildJsonArray {})
-                                })
-                            }
-                            return@buildJsonArray
-                        }
                         for (id in selectedIds) {
                             allCreds.find { it.id == id } ?: continue
                             val matchResult = resolvedMatchResultById[id]
@@ -15980,8 +14572,7 @@ class SirosWallet private constructor(
                                 // eu.europa.ec.eudi.pid.1") - confirmed live. Mirrors
                                 // handleDCAPIRequest's identical, already-correct
                                 // `mapNotNull { it.lastOrNull() }`.
-                                // A zkp_req query discloses no claims: report none (the engine's consent check would refuse any).
-                                val requestedClaims = if (zkPlan != null) emptyList() else matchResult?.requestedClaims
+                                val requestedClaims = matchResult?.requestedClaims
                                     ?.mapNotNull { it.lastOrNull() }
                                     ?.distinct()
                                     ?: emptyList()

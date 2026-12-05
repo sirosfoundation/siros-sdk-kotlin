@@ -71,41 +71,16 @@ The pieces, and what each needs from the host:
 |---|---|---|---|
 | keystore | `JweKeystore` | nothing | the PRF-sealed container: `unlock(prfOutput, container, hkdfSalt, hkdfInfo)`, `exportEncryptedContainer()`, `generateKey`, `sign`, SD-JWT KB-JWT / mdoc device auth |
 | keystore | `UniFFISigner` + `WscdKeystoreAdapter` | an `AuthProvider` for PIN prompts if a plugin needs one | the same `KeystoreManager` surface, keys held by a WSCD plugin (software, FIDO2 security key over CTAP2, R2PS remote HSM) |
-| keystore | `ZkMdocPresentation.standard(ZkCircuitClient(cacheDir = ...))` | a cache dir; a `ZkWitnessSigner` that signs the witness with the device key | `systemIds()`, `present(request, signer)` -> a ZK mdoc device response |
 | keystore | `MdocProximitySession` | a `Context` for the BLE transports; callbacks for credentials, consent, device signature, reader trust | a complete ISO 18013-5 session over BLE (central or peripheral), NFC static handover via `MdocHostApduService` |
 | auth | `CredentialManagerAuthProvider(context)` | a `Context` | passkey registration/assertion with PRF; security keys over the SDK's CTAP2 transports |
 | verifier | `MdocProximityVerifier` + `HttpAuthZenPdp` | a go-trust evaluation endpoint and tenant ID; no wallet login | standalone mdoc request, proximity response verification, request policy, and fail-closed issuer authorization |
 | auth | `AuthServerClient(baseUrl, tenantId)` | nothing | the passkey challenge/response conversation with the auth server, if you use SIROS's |
 | credentials | `CredentialMatcher`, `MdocCbor`, `SdJwtParts`, `VctmFetcher` | nothing | parsing, DCQL matching, display metadata |
-| credentials | `ZkCircuitClient` | a cache dir | circuit catalog client with hash-verified disk cache |
 
-A wrapper app that hosts the web wallet and takes ZK proving and proximity
+A wrapper app that hosts the web wallet and takes ISO 18013-5 proximity
 natively (stage A of the bridge plan) composes:
 
 ```kotlin
-// Once per process.
-val circuits = ZkCircuitClient(cacheDir = File(context.cacheDir, "siros-zk-circuits"))
-val zk = ZkMdocPresentation.standard(circuits)          // Longfellow + Vega, one resident prover
-
-// Advertise what is native - the page picks native or in-page per capability.
-val descriptor = BridgeDescriptorBuilder(platform = "android", host = BridgeHost(appId, appVersion, sdkVersion))
-    .zk(ZkCapability(systems = zk.systemIds(), circuitCache = true))
-    .proximitySession(ProximitySessionCapability(transports = listOf("ble_peripheral"), nfcStaticHandover = true))
-    .encode()
-
-// Per proof: the page supplies the credential bytes and transcript; the
-// device key stays in the page's keystore, so the witness signature is a
-// callback into it.
-val response = zk.present(
-    ZkMdocPresentation.Request(
-        credentialBytes = mdocBytes,
-        requestedSystems = requestedSystems,        // ZkSystemSpec list from the verifier's request
-        sessionTranscript = sessionTranscript,
-        requestedClaims = requestedClaims,
-    ),
-    signer = ZkWitnessSigner { algorithm, data -> bridge.signWitness(algorithm, data) },
-)
-
 // Per proximity presentation: the SDK runs engagement, transport, session
 // encryption and reader authentication; the page stays the source of
 // credentials, consent and signatures.

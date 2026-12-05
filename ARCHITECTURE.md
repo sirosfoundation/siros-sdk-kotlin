@@ -44,10 +44,12 @@ covered by the API dump; see [docs/TWO-APIS.md](docs/TWO-APIS.md).
 
 ## Circuit-ZK composition
 
-nym_auth is one registered credential/circuit profile, not the generic engine. The catalog dispatcher,
-presenter, and wallet compose profiles through `CircuitZkProfile` and `CircuitZkSystemRegistry`, with
-Longfellow and Vega supplied through the separate `ZkProofSystemRegistry`. Additional profiles are
-registered through `WalletConfig.circuitZkProfiles`; see [docs/CIRCUIT_ZK_PROFILES.md](docs/CIRCUIT_ZK_PROFILES.md).
+The zero-knowledge proof (nym_auth) capability is the Rust wallet core's alone: the pre-core
+Kotlin proof stack (the CircuitZk profiles, the planner/validator/consent pipeline, the mdoc ZK
+presentation path and the circuit catalog client) is retired. The SDK keeps the native prover
+host - `NymAuthBinding` and its UniFFI bindings (`zk-cred-vega`, `zk-cred-longfellow`,
+`nymauth-native`) - which the core's presenter drives. A `zkp_req` request is refused by this
+SDK rather than answered with a plain disclosure; the wallet core serves the capability.
 
 ## Module Responsibilities
 

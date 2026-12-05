@@ -62,28 +62,12 @@ internal object SharedDcqlMatcher {
     fun evaluate(
         dcqlQuery: JsonObject,
         credentials: List<StoredCredential>,
-        // The wallet's registered ZK proof systems (see
-        // `SirosWallet.zkSystemIds`/`ZkProofSystemRegistry.systemIds`) - MUST
-        // be declared to the blob via `addZkSystem` before matching, or the
-        // shared engine has no way to know this wallet can satisfy a
-        // ZK-format/`zk_system_type` request and declines every one of them
-        // regardless of which credentials are stored. Nominal capability
-        // (empty params) - see `SirosWallet.zkSystemIds`'s doc comment for
-        // why params aren't declared here: fetchability is only known at
-        // proof time. Mirrors `SirosCredentialRegistry.buildWith`'s
-        // identical `addZkSystem` call for the DC API/OS-picker blob - this
-        // is the openid4vp:// deep-link flow's equivalent, which lacked it
-        // entirely until now (found via a real-device Vega presentation
-        // failure: correct credential, correct claims, declined anyway).
-        zkSystemIds: List<String> = emptyList(),
-        claimlessDoctypes: Set<String> = emptySet(),
     ): Outcome? {
         return try {
             // `use`: the builder holds a native handle, and matching runs on every
             // presentation.
             val blob = SirosBlobBuilder().use { builder ->
-                zkSystemIds.forEach { builder.addZkSystem(FfiCapability(it, emptyMap())) }
-                credentials.forEach { builder.addCredential(toFfi(it, claimlessDoctypes)) }
+                credentials.forEach { builder.addCredential(toFfi(it)) }
                 builder.build()
             }
             val outcome = ffiMatchDcql(blob, dcqlQuery.toString())
@@ -154,7 +138,7 @@ internal object SharedDcqlMatcher {
         )
     }
 
-    private fun toFfi(cred: StoredCredential, claimlessDoctypes: Set<String> = emptySet()) = FfiCredential(
+    private fun toFfi(cred: StoredCredential) = FfiCredential(
         id = cred.id.toString(),
         format = cred.format,
         // The real docType, from the credential's own MSO - not issuer
@@ -168,7 +152,7 @@ internal object SharedDcqlMatcher {
         title = cred.metadata?.name ?: cred.format,
         subtitle = cred.metadata?.issuer?.name ?: "",
         iconId = null,
-        claims = buildFfiClaims(cred, claimlessDoctypes),
+        claims = buildFfiClaims(cred),
     )
 
     /**
@@ -203,10 +187,7 @@ internal object SharedDcqlMatcher {
      *    `flattenClaimPaths` returns real path arrays throughout, with no
      *    join/resplit step to lose that boundary at all.
      */
-    internal fun buildFfiClaims(cred: StoredCredential, claimlessDoctypes: Set<String> = emptySet()): List<FfiClaim> {
-        // A credential type served through circuit_zk is answered with a
-        // proof, never with claims, so it registers none.
-        if (CredentialUtils.isOfDocTypes(cred, claimlessDoctypes)) return emptyList()
+    internal fun buildFfiClaims(cred: StoredCredential): List<FfiClaim> {
         if (cred.format.equals("mso_mdoc", ignoreCase = true)) {
             return CredentialUtils.extractClaims(cred).map { claim ->
                 FfiClaim(

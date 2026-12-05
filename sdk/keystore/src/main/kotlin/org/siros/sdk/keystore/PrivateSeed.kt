@@ -110,14 +110,13 @@ internal class PrivateSeed(private val root: RootSecret) {
 /**
  * The purpose-bound view of a wallet's private seed: the only way outside this
  * module to use it. It offers the commitment the issuer receives, and a
- * [CircuitZkPresenter] that feeds the seed to its prover; it has no generic
+ * presenter that feeds the seed to its prover; it has no generic
  * derivation, and no member returns the seed or hands out a witness provider.
  *
  * Implemented by [JweKeystore] and [WscdKeystoreAdapter] over the container
  * `mainKey`, and by [FixedRootHolderWitnessSource] for demos and tests.
  *
  * What stays reachable, by design: the presenter passes the seed as a witness
- * to the [CircuitZkProver] the host supplies, so a host's own prover sees it.
  * The host app is inside the wallet's trust boundary; the seed is protected from
  * verifiers, issuers and other apps, not from the app that embeds the SDK.
  */
@@ -129,37 +128,11 @@ interface HolderWitnessSource {
      * @throws IllegalArgumentException if either is empty or over 65535 bytes.
      */
     fun privateSeedCommitment(credentialType: String, issuer: String): ByteArray
-
-    /**
-     * A presenter whose witnesses come from this source's seed.
-     *
-     * @param userValue The user-supplied value for functions that take one, if any.
-     */
-    fun circuitZkPresenter(
-        prover: CircuitZkProver,
-        circuits: org.siros.sdk.credentials.CircuitZkCircuitSource,
-        validator: org.siros.sdk.credentials.CircuitZkRequestValidator,
-        handlers: List<CircuitZkFunctionHandler> = DEFAULT_CIRCUIT_ZK_HANDLERS,
-        residency: ZkProverResidency? = null,
-        userValue: ByteArray? = null,
-        serving: org.siros.sdk.credentials.CircuitZkServing? = org.siros.sdk.credentials.SharedCircuitZkServing,
-    ): CircuitZkPresenter
 }
 
 /** [HolderWitnessSource] over a [PrivateSeed]. */
 internal class SeedBackedWitnessSource(private val seeds: PrivateSeed) : HolderWitnessSource {
     override fun privateSeedCommitment(credentialType: String, issuer: String): ByteArray = seeds.psc(credentialType, issuer)
-
-    override fun circuitZkPresenter(
-        prover: CircuitZkProver,
-        circuits: org.siros.sdk.credentials.CircuitZkCircuitSource,
-        validator: org.siros.sdk.credentials.CircuitZkRequestValidator,
-        handlers: List<CircuitZkFunctionHandler>,
-        residency: ZkProverResidency?,
-        userValue: ByteArray?,
-        serving: org.siros.sdk.credentials.CircuitZkServing?,
-    ): CircuitZkPresenter =
-        CircuitZkPresenter(prover, circuits, validator, HolderWitnessProvider(seeds, userValue), handlers, residency, serving)
 }
 
 /**
@@ -177,14 +150,4 @@ class FixedRootHolderWitnessSource(rootKey: ByteArray) : HolderWitnessSource {
     )
 
     override fun privateSeedCommitment(credentialType: String, issuer: String): ByteArray = delegate.privateSeedCommitment(credentialType, issuer)
-
-    override fun circuitZkPresenter(
-        prover: CircuitZkProver,
-        circuits: org.siros.sdk.credentials.CircuitZkCircuitSource,
-        validator: org.siros.sdk.credentials.CircuitZkRequestValidator,
-        handlers: List<CircuitZkFunctionHandler>,
-        residency: ZkProverResidency?,
-        userValue: ByteArray?,
-        serving: org.siros.sdk.credentials.CircuitZkServing?,
-    ): CircuitZkPresenter = delegate.circuitZkPresenter(prover, circuits, validator, handlers, residency, userValue, serving)
 }

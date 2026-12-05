@@ -16,7 +16,7 @@ import uniffi.nymauth_native.NymAuthRefusal as NativeRefusal
 class GoogleLongfellowNymAuthBindingTest {
 
     private fun request(params: Map<String, JsonPrimitive>) = NymAuthProveRequest(
-        NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1", "sha256:aa", JsonObject(params),
+        UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1", "sha256:aa", JsonObject(params),
         ByteBuffer.allocate(4).asReadOnlyBuffer(), ByteArray(1), ByteArray(16), ByteArray(32), ByteArray(32),
         "2026-10-20T12:00:00Z", "0000-00-00", "9999-12-31", ByteArray(32), ByteArray(64), ByteArray(32), ByteArray(32),
     )
@@ -30,18 +30,18 @@ class GoogleLongfellowNymAuthBindingTest {
 
     @Test
     fun `serves longfellow-nymauth as google-longfellow-zk`() {
-        assertEquals(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, GoogleLongfellowNymAuthBinding.system)
+        assertEquals(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, GoogleLongfellowNymAuthBinding.system)
         assertEquals("google-longfellow-zk", GoogleLongfellowNymAuthBinding.implementation)
     }
 
     @Test
     fun `is the default for longfellow-nymauth, and ISRG is one swap away`() {
         val default = UniffiNymAuthNativeProver()
-        assertEquals("google-longfellow-zk", default.implementationFor(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM))
-        assertEquals("zk-cred-vega", default.implementationFor(NymAuthCircuitZkAdapter.VEGA_SYSTEM))
+        assertEquals("google-longfellow-zk", default.implementationFor(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM))
+        assertEquals("zk-cred-vega", default.implementationFor(UniffiNymAuthNativeProver.VEGA_SYSTEM))
         val isrg = UniffiNymAuthNativeProver.withBindings(ZkCredLongfellowNymAuthBinding)
-        assertEquals("zk-cred-longfellow", isrg.implementationFor(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM))
-        assertEquals("zk-cred-vega", isrg.implementationFor(NymAuthCircuitZkAdapter.VEGA_SYSTEM))
+        assertEquals("zk-cred-longfellow", isrg.implementationFor(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM))
+        assertEquals("zk-cred-vega", isrg.implementationFor(UniffiNymAuthNativeProver.VEGA_SYSTEM))
     }
 
     @Test

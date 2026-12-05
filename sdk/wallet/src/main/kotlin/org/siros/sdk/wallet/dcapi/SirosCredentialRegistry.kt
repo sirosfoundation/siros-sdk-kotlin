@@ -20,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import org.siros.sdk.credentials.CircuitZkCircuit
 import org.siros.sdk.credentials.CredentialUtils
 import org.siros.sdk.credentials.StoredCredential
 import timber.log.Timber
@@ -98,10 +97,7 @@ object SirosCredentialRegistry {
 
     private class RefreshRequest(
         val credentials: List<StoredCredential>,
-        val zkSystems: List<ZkSystem>,
         val useStockMatcher: Boolean,
-        val claimlessDoctypes: Set<String> = emptySet(),
-        val circuitZkCircuits: List<CircuitZkCircuit> = emptyList(),
     )
 
     /**
@@ -125,29 +121,17 @@ object SirosCredentialRegistry {
      * An empty set clears the registry: a wallet with nothing to offer should
      * not appear in the picker at all.
      *
-     * @param claimlessDoctypes The document types served through `circuit_zk`
-     *   (see [SirosWallet.circuitZkDocTypes]): their credentials are registered
-     *   with no claims, because they are answered with a proof, never with
-     *   claim values. Empty by default.
-     * @param circuitZkCircuits The circuits this wallet can prove `circuit_zk`
-     *   requests with (see [SirosWallet.circuitZkCircuits]). Each is registered
-     *   with the matcher, so the picker shows `circuit_zk` rows and honours the
-     *   verifier's circuit lists. Empty by default: such a request then matches
-     *   nothing.
      */
     suspend fun refresh(
         context: Context,
         credentials: List<StoredCredential>,
-        zkSystems: List<ZkSystem> = emptyList(),
         useStockMatcher: Boolean = false,
-        claimlessDoctypes: Set<String> = emptySet(),
-        circuitZkCircuits: List<CircuitZkCircuit> = emptyList(),
     ) {
         if (credentials.isEmpty()) {
             clear(context)
             return
         }
-        latestRequest.set(RefreshRequest(credentials, zkSystems, useStockMatcher, claimlessDoctypes, circuitZkCircuits))
+        latestRequest.set(RefreshRequest(credentials, useStockMatcher))
         try {
             if (useStockMatcher) {
                 registerWithStockMatcher(context, credentials)
@@ -156,7 +140,7 @@ object SirosCredentialRegistry {
             val iconCache = PickerIconCache(context)
             // File reads only (PickerIconCache hops to IO itself); no network here.
             val icons = cachedIcons(iconCache, credentials)
-            val blob = buildBlob(credentials, zkSystems, icons, debug = context.isDebuggable(), claimlessDoctypes = claimlessDoctypes, circuitZkCircuits = circuitZkCircuits)
+            val blob = buildBlob(credentials, icons, debug = context.isDebuggable())
             val matcher = context.assets.open(MATCHER_ASSET).use { it.readBytes() }
             RegistryManager.create(context).registerCredentials(
                 SirosRegistry(credentials = blob, matcher = matcher),
@@ -299,7 +283,7 @@ object SirosCredentialRegistry {
                 return@launch
             }
             Timber.i("Re-registering DC API credentials with $landed newly rendered logo icon(s)")
-            refresh(appContext, latest.credentials, latest.zkSystems, latest.useStockMatcher, latest.claimlessDoctypes, latest.circuitZkCircuits)
+            refresh(appContext, latest.credentials, latest.useStockMatcher)
         }
     }
 
@@ -375,20 +359,6 @@ object SirosCredentialRegistry {
      *
      * A parameter neither side names is not a constraint.
      */
-    data class ZkSystem(val system: String, val params: Map<String, String>)
-
-    /**
-     * The matcher capabilities that register [circuit]: one per id the circuit
-     * answers to (its id, then each alias), because the matcher compares a
-     * verifier's `system_id_values` with one registered `system_id` and knows
-     * nothing of aliases. `functions` is declared only when the catalog says
-     * which functions the circuit supports; a circuit that declares none is
-     * not filtered by function. `credential_type` and `capabilities` are
-     * registered when the circuit carries them, as given: the matcher reads
-     * them, the SDK does not.
-     */
-    internal fun circuitCapabilities(circuit: CircuitZkCircuit): List<FfiCapability> =
-        org.siros.sdk.credentials.SharedCircuitZkServing.capabilities(circuit)
 
     /**
      * Encode the blob to register.
@@ -399,27 +369,21 @@ object SirosCredentialRegistry {
      */
     internal fun buildBlob(
         credentials: List<StoredCredential>,
-        zkSystems: List<ZkSystem>,
         icons: Map<Long, ByteArray> = emptyMap(),
         debug: Boolean = false,
-        claimlessDoctypes: Set<String> = emptySet(),
-        circuitZkCircuits: List<CircuitZkCircuit> = emptyList(),
     ): ByteArray {
         // `use`, not a bare call: the builder holds a native handle, and
         // leaving it to the Cleaner means the handle survives until a GC that
         // may never come under memory pressure. Registration runs on every
         // credential change, so a leak here accumulates.
-        return SirosBlobBuilder().use { builder -> buildWith(builder, credentials, zkSystems, icons, debug, claimlessDoctypes, circuitZkCircuits) }
+        return SirosBlobBuilder().use { builder -> buildWith(builder, credentials, icons, debug) }
     }
 
     private fun buildWith(
         builder: SirosBlobBuilder,
         credentials: List<StoredCredential>,
-        zkSystems: List<ZkSystem>,
         icons: Map<Long, ByteArray>,
         debug: Boolean,
-        claimlessDoctypes: Set<String>,
-        circuitZkCircuits: List<CircuitZkCircuit>,
     ): ByteArray {
         // With this on, a request that matches nothing gets one picker entry
         // naming why (see the matcher's `Diagnostics`). Only ever for a
@@ -427,8 +391,6 @@ object SirosCredentialRegistry {
         // selecting the entry hands this wallet a credential id that does not
         // exist.
         builder.setDebug(debug)
-        zkSystems.forEach { builder.addZkSystem(FfiCapability(it.system, it.params)) }
-        circuitZkCircuits.forEach { circuit -> circuitCapabilities(circuit).forEach(builder::addZkpReqSystem) }
 
         credentials.forEach { cred ->
             val iconId = cred.id.toString()
@@ -449,9 +411,7 @@ object SirosCredentialRegistry {
                     title = cred.metadata?.name ?: cred.format,
                     subtitle = cred.metadata?.issuer?.name ?: "",
                     iconId = iconId,
-                    // A type served through circuit_zk is answered with a proof, never
-                    // with claims, so it registers none.
-                    claims = if (CredentialUtils.isOfDocTypes(cred, claimlessDoctypes)) emptyList() else CredentialUtils.extractClaims(cred).map { claim ->
+                    claims = CredentialUtils.extractClaims(cred).map { claim ->
                         FfiClaim(
                             // A list, not a dotted string. ISO mdoc namespaces
                             // contain dots themselves (org.iso.18013.5.1), so

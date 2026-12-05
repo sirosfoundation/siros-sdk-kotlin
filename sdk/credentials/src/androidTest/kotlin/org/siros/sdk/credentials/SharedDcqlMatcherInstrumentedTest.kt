@@ -138,25 +138,22 @@ class CredentialMatcherDefersToSharedEngineTest {
     }
 
     /**
-     * Everything the wallet reads at presentation time still comes from the
+     * The presentation metadata a plain disclosure needs still comes from the
      * query, not the engine: the engine decides membership, this matcher keeps
-     * parsing what a presentation needs.
+     * parsing what a presentation needs. (The retired `mso_mdoc_zk` proof
+     * format matches nothing since the ZKP retirement.)
      */
     @Test
     fun presentation_metadata_survives_the_switch() {
         val out = CredentialMatcher.matchDcql(
             query(
-                """{"credentials":[{"id":"q","format":"mso_mdoc_zk",
-                     "meta":{"ppid_context":"https://rp.example/ctx",
-                              "zk_system_type":[{"id":"1","system":"longfellow-libzk-v1"}]},
+                """{"credentials":[{"id":"q","format":"mso_mdoc",
                      "claims":[{"path":["org.iso.18013.5.1","age_over_18"]}]}]}"""
             ),
             listOf(mdoc(1L)),
         )
         val result = out.queryResults.single()
-        assertEquals("mso_mdoc_zk", result.format)
-        assertEquals("https://rp.example/ctx", result.ppidContext)
-        assertEquals("longfellow-libzk-v1", result.zkSystemTypes?.single()?.system)
+        assertEquals("mso_mdoc", result.format)
         assertEquals(
             listOf(listOf("org.iso.18013.5.1", "age_over_18")),
             result.requestedClaims,
