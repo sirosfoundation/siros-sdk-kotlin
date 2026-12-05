@@ -306,7 +306,7 @@ data class SignSubFlowParams(
     /** The credentials the orchestrator already selected for a `sign_presentation`, with their DCQL query ids. */
     @SerialName("credentials_to_include") val credentialsToInclude: List<CredentialRef>? = null,
     /** The verifier's own session id for this presentation. */
-    @SerialName("verifier_session_id") val verifierSessionId: String? = null,
+
     /** PoP/proof `iss` (the flow's OAuth client_id) for `request_attestation` and `sign_client_auth`. */
     val issuer: String? = null,
     /**

@@ -194,11 +194,8 @@ class PrivateSeedTest {
                 assertFalse("${cls.simpleName}.${m.name}", m.name.contains("rootSecret", ignoreCase = true))
             }
         }
-        // The public source surface has no member that returns a seed or a witness provider.
-        for (m in HolderWitnessSource::class.java.methods) {
-            assertFalse(m.name, CircuitZkWitnessProvider::class.java.isAssignableFrom(m.returnType))
-        }
-        assertEquals(setOf("privateSeedCommitment", "circuitZkPresenter"), HolderWitnessSource::class.java.methods.map { it.name }.toSet())
+        // The public source surface holds the commitment derivation only.
+        assertEquals(setOf("privateSeedCommitment"), HolderWitnessSource::class.java.methods.map { it.name }.toSet())
     }
 
     @Test

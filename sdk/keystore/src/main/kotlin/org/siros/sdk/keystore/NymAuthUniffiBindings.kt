@@ -36,7 +36,7 @@ private fun bytes(circuit: ByteBuffer): ByteArray {
  * carrying no message of the binding (not the digest, not a rule).
  */
 object ZkCredVegaNymAuthBinding : NymAuthBinding {
-    override val system: String = NymAuthCircuitZkAdapter.VEGA_SYSTEM
+    override val system: String = UniffiNymAuthNativeProver.VEGA_SYSTEM
     override val implementation: String = "zk-cred-vega"
 
     override fun load(request: NymAuthProveRequest): AutoCloseable = try {
@@ -91,7 +91,7 @@ object ZkCredVegaNymAuthBinding : NymAuthBinding {
  * `UnsupportedCircuit`. Every error becomes a [NymAuthNativeException] with no message of the binding.
  */
 object ZkCredLongfellowNymAuthBinding : NymAuthBinding {
-    override val system: String = NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM
+    override val system: String = UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM
     override val implementation: String = "zk-cred-longfellow"
 
     override fun load(request: NymAuthProveRequest): AutoCloseable = try {

@@ -179,8 +179,6 @@ data class EngineVpParams(
     @SerialName("response_uri") val responseUri: String? = null,
     /** The direct_post.jwt handover thumbprint; "" when the request was plain. */
     @SerialName("verifier_jwk_thumbprint") val verifierJwkThumbprint: String? = null,
-    /** The verifier's own session id (ZK/PPID context). */
-    @SerialName("verifier_session_id") val verifierSessionId: String? = null,
     /** Raw base64url transaction_data entries, hashed into the KB-JWT. */
     @SerialName("transaction_data") val transactionData: List<String> = emptyList(),
     /** The match answer's opaque handle, passed through untouched. */

@@ -24,7 +24,7 @@ import uniffi.nymauth_native.NymAuthRefusal as NativeRefusal
  * the seed. Every error becomes a [NymAuthNativeException] with no message of the library.
  */
 object GoogleLongfellowNymAuthBinding : NymAuthBinding {
-    override val system: String = NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM
+    override val system: String = UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM
     override val implementation: String = IMPLEMENTATION
 
     override fun load(request: NymAuthProveRequest): AutoCloseable = try {

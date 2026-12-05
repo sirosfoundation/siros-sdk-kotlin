@@ -86,25 +86,6 @@ class BbsProofSystemRoutingTest {
         }
     }
 
-    /**
-     * The registry resolves through the same path a wallet would use, so
-     * this checks the two ends actually meet.
-     */
-    @Test
-    fun theRegistryResolvesAJwpRequestToThisSystem() {
-        val s = system(vct)
-        val registry = ZkProofSystemRegistry(listOf(s))
-        val requested = listOf(spec(BbsProofSystem.SYSTEM_ID))
-
-        val (resolved, matched) = registry.resolve(CredentialTypeRef(CredentialFormat.JWP, vct), requested, 2)!!
-        assertEquals(BbsProofSystem.SYSTEM_ID, resolved.systemId)
-        assertEquals(BbsProofSystem.SYSTEM_ID, matched.system)
-
-        assertNull("a vct this wallet holds no BBS credential for", registry.resolve(CredentialTypeRef(CredentialFormat.JWP, "https://other.test/x"), requested, 2))
-        assertNull("the right type in the wrong format", registry.resolve(CredentialTypeRef(CredentialFormat.MSO_MDOC, vct), requested, 2))
-        assertNull("a system this wallet does not have", registry.resolve(CredentialTypeRef(CredentialFormat.JWP, vct), listOf(spec("something-else")), 2))
-    }
-
     @Test
     fun theJwpDocumentVariantRoundTrips() {
         val compact = "aGVhZGVy.cGF5bG9hZA.c2ln"

@@ -238,21 +238,13 @@ class CredentialMatcherTest {
     }
 
     @Test
-    fun mso_mdoc_zk_query_matches_credential_stored_as_plain_mso_mdoc() {
+    fun a_retired_mso_mdoc_zk_query_matches_no_credential() {
         val credentials = listOf(
             StoredCredential(
                 id = 1L,
                 format = "mso_mdoc",
                 raw = mdocRaw("org.iso.18013.5.1.mDL"),
                 batchId = 1L,
-                instanceId = 0,
-            ),
-            StoredCredential(
-                id = 2L,
-                format = "dc+sd-jwt",
-                raw = "raw-2",
-                metadata = CredentialMetadata(vct = "urn:eu:pid:1"),
-                batchId = 2L,
                 instanceId = 0,
             ),
         )
@@ -273,14 +265,12 @@ class CredentialMatcherTest {
             """.trimIndent()
         ).jsonObject
 
-        val results = CredentialMatcher.match(query, credentials)
-
-        assertEquals(1, results.size)
-        assertEquals(listOf(1L), results.first().candidates.map { it.id })
+        // The mdoc ZK path is retired everywhere: the format matches nothing.
+        assertTrue(CredentialMatcher.matchedCredentialIds(query, credentials).isEmpty())
     }
 
     @Test
-    fun mso_mdoc_zk_query_parses_zk_system_type_and_ppid_context() {
+    fun a_retired_mso_mdoc_zk_query_matches_nothing() {
         val credentials = listOf(
             StoredCredential(
                 id = 1L,
@@ -295,33 +285,13 @@ class CredentialMatcherTest {
             """
             {
               "credentials": [
-                {
-                  "id": "q-zk",
-                  "format": "mso_mdoc_zk",
-                  "meta": {
-                    "doctype_value": "org.iso.18013.5.1.mDL",
-                    "ppid_context": "https://verifier.example/",
-                    "zk_system_type": [
-                      { "system": "longfellow", "id": "longfellow-v8", "circuit_hash": "abc123", "num_attributes": 2 }
-                    ]
-                  }
-                }
+                { "id": "q-zk", "format": "mso_mdoc_zk" }
               ]
             }
             """.trimIndent()
         ).jsonObject
 
-        val result = CredentialMatcher.match(query, credentials).first()
-
-        assertEquals("https://verifier.example/", result.ppidContext)
-        assertEquals(1, result.zkSystemTypes?.size)
-        val spec = result.zkSystemTypes!!.first()
-        assertEquals("longfellow-v8", spec.id)
-        assertEquals("longfellow", spec.system)
-        // params are flat top-level keys on the wire entry (no nested
-        // "params" object) - confirmed via multipaz's own OpenID4VP.kt parsing.
-        assertEquals("abc123", spec.params["circuit_hash"])
-        assertEquals("2", spec.params["num_attributes"])
+        assertTrue(CredentialMatcher.match(query, credentials).first().candidates.isEmpty())
     }
 
     @Test

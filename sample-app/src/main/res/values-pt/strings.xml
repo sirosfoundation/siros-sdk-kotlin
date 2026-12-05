@@ -80,7 +80,6 @@
     <string name="settings_account_section">Conta</string>
     <string name="settings_signed_in_as">Conectado como</string>
     <string name="settings_backend_url">Servidor</string>
-    <string name="settings_zk_circuit_urls">Hospedagem de circuitos ZK</string>
     <string name="settings_tenant_id">Inquilino</string>
     <string name="settings_credentials_stored">Credenciais armazenadas</string>
     <string name="settings_app_version">Versão do aplicativo</string>
@@ -325,10 +324,6 @@
     <string name="settings_policy_non_disclosure">Atributos protegidos</string>
     <string name="settings_policy_non_disclosure_default">Predefinição: nunca corresponder, mostrar ou partilhar os compromissos de semente nym_auth (ssc, psc)</string>
     <string name="settings_policy_non_disclosure_none">Nenhum: sem atributos protegidos (apenas testes)</string>
-    <string name="settings_policy_circuit_zk">Pedidos zkp_req</string>
-    <string name="settings_policy_circuit_zk_description">Responder a pedidos circuit_zk (conhecimento zero). A aplicação de exemplo fornece apenas o circuito de demonstração nym_auth, por isso só consegue responder a essa consulta.</string>
-    <string name="settings_policy_fake_prover">Provador FALSO (sem prova real)</string>
-    <string name="settings_policy_fake_prover_description">Usar o provador falso, que NÃO produz nenhuma prova real. Um verificador não a pode aceitar. Apenas desenvolvimento. Requer circuit_zk ativo.</string>
     <string name="settings_policy_expected_origins">Origens esperadas (outros formatos)</string>
     <string name="settings_policy_origins_off">Desligado: ignorar expected_origins</string>
     <string name="settings_policy_origins_if_present">Se presente: aplicar quando o pedido o tiver</string>
@@ -336,20 +331,7 @@
     <string name="settings_policy_signed_request">Pedidos assinados obrigatórios para</string>
     <string name="settings_policy_signed_circuit_zk_only">apenas pedidos circuit_zk (predefinição)</string>
     <string name="settings_policy_signed_always">Todos os pedidos</string>
-    <string name="settings_policy_verifier_ids">Tipos de id do verificador, por ordem de preferência</string>
-    <string name="settings_policy_verifier_ids_description">É usado o primeiro tipo para o qual o serviço de confiança fornece um identificador. Os nomes da lista têm de coincidir com os devolvidos pelo serviço de confiança; o go-trust está a alinhar-se com o quadro de confiança. Produz efeito da próxima vez que a carteira for criada.</string>
-    <string name="settings_policy_verifier_ids_empty">Vazio: os pedidos de pseudónimo serão recusados.</string>
-    <string name="settings_policy_verifier_ids_up">Subir</string>
-    <string name="settings_policy_verifier_ids_down">Descer</string>
-    <string name="settings_policy_verifier_ids_remove">Remover</string>
-    <string name="settings_policy_verifier_ids_new">Novo tipo</string>
-    <string name="settings_policy_verifier_ids_add">Adicionar</string>
-    <string name="settings_policy_verifier_ids_reset">Repor predefinição</string>
     <string name="settings_policy_applies_next">Produz efeito da próxima vez que a carteira for criada: após Desligar, ou ao reiniciar a aplicação.</string>
-    <string name="settings_policy_proof_system">Sistema de prova preferido</string>
-    <string name="settings_policy_proof_system_default">Predefinição (ordem do catálogo)</string>
-    <string name="settings_policy_proof_system_longfellow">Apenas Longfellow</string>
-    <string name="settings_policy_proof_system_vega">Apenas Vega</string>
 
     <!-- Wallet design: header, bottom bar, home, menu, share, history, add credentials, scan Photo ID -->
     <string name="header_my_wallet">A minha carteira</string>

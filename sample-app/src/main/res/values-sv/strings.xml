@@ -80,7 +80,6 @@
     <string name="settings_account_section">Konto</string>
     <string name="settings_signed_in_as">Inloggad som</string>
     <string name="settings_backend_url">Server</string>
-    <string name="settings_zk_circuit_urls">ZK-kretsvärd</string>
     <string name="settings_tenant_id">Klient</string>
     <string name="settings_credentials_stored">Lagrade intyg</string>
     <string name="settings_app_version">Appversion</string>
@@ -325,10 +324,6 @@
     <string name="settings_policy_non_disclosure">Skyddade anspråk</string>
     <string name="settings_policy_non_disclosure_default">Standard: matcha, visa eller dela aldrig nym_auth-frökommitteringarna (ssc, psc)</string>
     <string name="settings_policy_non_disclosure_none">Ingen: inga skyddade anspråk (endast test)</string>
-    <string name="settings_policy_circuit_zk">zkp_req-begäranden</string>
-    <string name="settings_policy_circuit_zk_description">Besvara zkp_req-begäranden (nollkunskap). Exempelappen tillhandahåller bara demokretsen nym_auth och kan därför bara besvara den frågan.</string>
-    <string name="settings_policy_fake_prover">FALSK bevisare (inget riktigt bevis)</string>
-    <string name="settings_policy_fake_prover_description">Använd den falska bevisaren, som INTE skapar något riktigt bevis. En verifierare kan inte godta det. Endast utveckling. Kräver att circuit_zk är på.</string>
     <string name="settings_policy_expected_origins">Förväntade ursprung (andra format)</string>
     <string name="settings_policy_origins_off">Av: ignorera expected_origins</string>
     <string name="settings_policy_origins_if_present">Om det finns: tillämpa det när begäran har det</string>
@@ -336,20 +331,7 @@
     <string name="settings_policy_signed_request">Signerade begäranden krävs för</string>
     <string name="settings_policy_signed_circuit_zk_only">endast zkp_req-begäranden (standard)</string>
     <string name="settings_policy_signed_always">Alla begäranden</string>
-    <string name="settings_policy_verifier_ids">Typer av verifierar-id, i prioritetsordning</string>
-    <string name="settings_policy_verifier_ids_description">Den första typen som förtroendetjänsten ger en identifierare för används. Namnen i listan måste stämma med vad förtroendetjänsten returnerar; go-trust anpassas till förtroenderamverket. Gäller nästa gång plånboken skapas.</string>
-    <string name="settings_policy_verifier_ids_empty">Tom: pseudonymbegäranden avvisas.</string>
-    <string name="settings_policy_verifier_ids_up">Upp</string>
-    <string name="settings_policy_verifier_ids_down">Ned</string>
-    <string name="settings_policy_verifier_ids_remove">Ta bort</string>
-    <string name="settings_policy_verifier_ids_new">Ny typ</string>
-    <string name="settings_policy_verifier_ids_add">Lägg till</string>
-    <string name="settings_policy_verifier_ids_reset">Återställ till standard</string>
     <string name="settings_policy_applies_next">Börjar gälla nästa gång plånboken skapas: efter Koppla från, eller en omstart av appen.</string>
-    <string name="settings_policy_proof_system">Önskat bevissystem</string>
-    <string name="settings_policy_proof_system_default">Standard (katalogordning)</string>
-    <string name="settings_policy_proof_system_longfellow">Endast Longfellow</string>
-    <string name="settings_policy_proof_system_vega">Endast Vega</string>
 
     <!-- Wallet design: header, bottom bar, home, menu, share, history, add credentials, scan Photo ID -->
     <string name="header_my_wallet">Min plånbok</string>

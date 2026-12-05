@@ -1,8 +1,6 @@
 // Copyright 2026 SIROS Foundation. BSD 2-Clause License.
 package org.siros.sdk.wallet
 
-import org.siros.sdk.credentials.CircuitZkCircuitSource
-import org.siros.sdk.credentials.CircuitZkPlanner
 import org.siros.sdk.credentials.CircuitZkRequestValidator
 import org.siros.sdk.wallet.dcapi.DCAPIRequestRules
 import org.siros.sdk.wallet.dcapi.ExpectedOriginsMode
@@ -13,7 +11,6 @@ import okhttp3.OkHttpClient
 import org.siros.sdk.credentials.interop.DiipProfile
 import org.siros.sdk.credentials.interop.InteropProfile
 import org.siros.sdk.credentials.CredentialStore
-import org.siros.sdk.credentials.ZkCircuitClient
 import org.siros.sdk.keystore.Iso18045AssuranceScheme
 import org.siros.sdk.keystore.KeystoreManager
 import org.siros.sdk.keystore.NativeAttestationProvider
@@ -81,7 +78,6 @@ import org.siros.sdk.keystore.WscdAssuranceScheme
  *        nor [defaultWscdMapping] resolves it unambiguously - mirrors
  *        `org.siros.sdk.keystore.mdoc.RequestProximityConsent`'s shape
  *        exactly. See [RequestWscdChoice]'s doc comment.
- * @param zkCircuitUrls Mirror base URLs for the go-zk-circuits catalog
  *        service (read-only REST API for discovering/downloading ZK-proof
  *        circuit artifacts used by the Longfellow-ZKP-pseudonym feature).
  *        Tried in order, first-success-wins (see [org.siros.sdk.credentials.ZkCircuitClient]'s
@@ -149,7 +145,6 @@ data class WalletConfig(
     val defaultWscdMapping: Map<String, String>? = null,
     val requestWscdChoice: RequestWscdChoice? = null,
     val registryUrl: String? = null,
-    val zkCircuitUrls: List<String> = listOf(ZkCircuitClient.DEFAULT_ZK_CIRCUIT_URL),
     /**
      * The credential types (`vct` values) this wallet handles as blind BBS
      * credentials — empty by default, which leaves BBS entirely inactive.
@@ -338,24 +333,7 @@ data class WalletConfig(
      * tolerance wallet-frontend applies to signature verification.
      */
     val clockToleranceSeconds: Long = 60,
-    /**
-     * Collects structured `prep_prove`/`prove` timing data for every VEGA ZK
-     * proof this wallet generates, as one JSON-Lines record per call,
-     * appended to a file under the app's external-files directory
-     * (`<applicationId>/vega_profiling.jsonl`) - retrievable with
-     * `adb pull /sdcard/Android/data/<applicationId>/files/vega_profiling.jsonl`
-     * on a debuggable build, no root needed. `false` by default: this is a
-     * diagnostic for investigating VEGA's own performance (see
-     * [org.siros.sdk.keystore.VegaProofSystem]'s `profilingSink` parameter),
-     * not something a production deployment needs on by default - the
-     * [org.siros.sdk.keystore.VegaProfilingEntry] data is harmless (timing
-     * numbers and device model/ABI, no credential content) but there is no
-     * reason to write it to disk unasked. Applied once, at [SirosWallet]
-     * construction - unlike [transactionDataEnabled], there is no runtime
-     * toggle; flip this and rebuild the wallet to change it.
-     */
-    val vegaProfilingEnabled: Boolean = false,
-    /**
+        /**
      * How strictly a signed DC API request's `expected_origins` is enforced
      * for the formats other than `circuit_zk`: [ExpectedOriginsMode.OFF]
      * (default, ignore it, as always), `IF_PRESENT` or `REQUIRED`.
@@ -370,87 +348,14 @@ data class WalletConfig(
      */
     val dcApiRequiresSignedRequest: (kotlinx.serialization.json.JsonObject?) -> Boolean =
         DCAPIRequestRules.DEFAULT_REQUIRES_SIGNED_REQUEST,
-    /**
-     * Turns on `circuit_zk` matching. `false` (default): a `circuit_zk` query
-     * matches nothing, exactly as before. With `true` it is matched through
-     * [circuitZkPlanner], [circuitZkValidator] and [circuitZkCircuits]; without
-     * a circuit source it still matches nothing (fail closed).
-     * `handleDCAPIRequest` presents a matched `circuit_zk` request with [circuitZkProver],
-     * by default the catalog prover, which answers access-denied until a native prover is supplied.
-     * A circuit that declares `capabilities` or a `credential_type` is selected
-     * only when the shared matcher serves it (never assumed unrestricted).
-     */
-    val circuitZk: Boolean = false,
-    /**
-     * Turns a `circuit_zk` credential query into a plan; see [circuitZk]. `null`
-     * (default) means the shared matcher's planner,
-     * [org.siros.sdk.credentials.SharedCircuitZkPlanner].
-     */
-    val circuitZkPlanner: CircuitZkPlanner? = null,
-    /**
-     * The wallet's satisfiability rules for a plan. `null` (default) means the
-     * rulebook rules ([org.siros.sdk.credentials.RulebookCircuitZkValidator]),
-     * accepting any `verifier_id_type` the request names (the wallet picks the
-     * type itself, see [circuitZkVerifierIdTypes]).
-     */
-    val circuitZkValidator: CircuitZkRequestValidator? = null,
-    /**
-     * The prover behind `circuit_zk` presentations. `null` (default) means the real one,
-     * [org.siros.sdk.keystore.CatalogCircuitZkProver] over the wallet's circuit catalog client and
-     * [circuitZkNativeProver]; it refuses every request while that is absent. Only a host that opts in
-     * explicitly (see [WalletPolicyOptions.fakeProver]) gets a prover that makes no real proof.
-     */
-    val circuitZkProver: org.siros.sdk.keystore.CircuitZkProver? = null,
-    /**
-     * The native half of the default `circuit_zk` prover: builds the `nymauth-*` circuit witnesses and
-     * runs the proof system (see [org.siros.sdk.keystore.NymAuthNativeProver]). Ignored when
-     * [circuitZkProver] is set. `null` (default): the UniFFI bindings of `zk-cred-vega` and
-     * `nymauth-native` (Longfellow on Google's longfellow-zk) ([org.siros.sdk.keystore.UniffiNymAuthNativeProver]);
-     * ISRG's `zk-cred-longfellow` is `UniffiNymAuthNativeProver.withBindings(ZkCredLongfellowNymAuthBinding)`. A build
-     * whose native libraries lack the nymauth entry points refuses every nymauth request instead of crashing. To swap
-     * the implementation of one system and keep the others, pass `UniffiNymAuthNativeProver.withBindings(yourBinding)`
-     * ([org.siros.sdk.keystore.NymAuthBinding]). This configures only the nym_auth profile; other
-     * credential/circuit profiles are supplied through [circuitZkProfiles].
-     */
-    val circuitZkNativeProver: org.siros.sdk.keystore.NymAuthNativeProver? = null,
-    /**
-     * The wallet's ORDERED supported `verifier_id_type`s (default
-     * `["semantic", "x509_san_dns"]`, see [VerifierIdTypeOrder]). The type is agreed in the
-     * trust framework, so for a pseudonym the wallet walks this list in order and uses the first
-     * type for which an identifier is available; the `verifier_id_type` a request names is
-     * IGNORED for selection (and a request naming another type is not refused for that).
-     * Entries must be non-blank, trimmed, comma-free and unique (checked at construction).
-     * An EMPTY list means no type is supported: a request needing a pseudonym is refused.
-     *
-     * The strings must equal what the policy decision point returns in `context.verifier_ids`. The policy decision point
-     * ([AuthZENSource]) yields a verifier id only for `semantic` (the value, which carries `semantic_id:`) and `x509_san_dns`
-     * (`x509_san_dns:` + the bare SAN it returns): the rulebook v0.4 forms. Any other type is never taken from it.
-     */
-    val circuitZkVerifierIdTypes: List<String> = VerifierIdTypeOrder.DEFAULT,
-    /**
-     * Additional (optional) sources of `verifier_id`, for hosts that want their own. The
-     * policy decision point ([AuthZENSource]) is the default source for every supported type and
-     * is always tried first; these are tried after it, for the types they produce. Empty by default.
-     */
-    val circuitZkVerifierIdSources: List<VerifierIdSource> = emptyList(),
-    /**
-     * The predicate functions the wallet can describe to the user, pre-check locally and merge-check across
-     * queries (see [org.siros.sdk.credentials.PredicateFunctions]). The set of `circuit_zk` functions is
-     * open-ended: a function that is not declared here (and is not a pseudonym or the legacy disclosure) is
-     * refused before consent, because the wallet cannot say what it discloses. Declaring one here is not
-     * enough to answer it: its validator rules and its prover must exist too. Default: `age_check`.
-     */
-    val circuitZkPredicateFunctions: org.siros.sdk.credentials.PredicateFunctions = org.siros.sdk.credentials.PredicateFunctions.DEFAULT,
-    /**
+                                    /**
      * The claims the wallet never matches on, registers, presents or displays,
      * by credential type. The default protects the nym_auth `ssc` and `psc`;
      * [NonDisclosurePolicy.NONE] turns it off. A type without an entry is
      * unaffected. Installed process-wide when the wallet is built.
      */
     val nonDisclosurePolicy: org.siros.sdk.credentials.NonDisclosurePolicy = org.siros.sdk.credentials.NonDisclosurePolicy.DEFAULT,
-    /** The circuits the wallet can prove with, from the circuit catalog. */
-    val circuitZkCircuits: CircuitZkCircuitSource? = null,
-    /**
+        /**
      * How long a successful remote trust decision (`POST /v1/evaluate`, allow
      * or deny) is reused for the identical request: same action, subject,
      * certificate chain / key material and context. Errors, timeouts and
@@ -475,18 +380,7 @@ data class WalletConfig(
      * `[a-z0-9_-]`; anything else is refused when the configuration is built. Empty (the default) sends nothing.
      */
     val wscdPluginClaims: Map<String, String> = emptyMap(),
-    /**
-     * Which zero-knowledge proof system answers a `circuit_zk` request that OFFERS several (the verifier's `system_id_values` and
-     * `proof_system_values`): an ordered ALLOW-list of circuit ids / aliases (`urn:circuits:vega:nym_auth:v1`,
-     * `urn:circuits:longfellow:nym_auth:v1`) or proof systems (`vega-v1`, `longfellow-libzk-v1`). Empty (the default) is no preference:
-     * the first offered circuit in catalog order, as before. A non-empty list narrows the choice to the systems it names, tried in its
-     * order: a system that is not listed is never chosen, and when the verifier offered none of the listed ones the request is
-     * refused like any request nothing offered can answer. It never reaches outside what the verifier offered. Blank, untrimmed or
-     * repeated entries are refused when the configuration is built. Unknown profile/proof-system ids are allowed here and select
-     * nothing unless the verifier offers them, the catalog publishes them and a registered profile admits them.
-     */
-    val zkProofSystemPreference: List<String> = emptyList(),
-    /**
+        /**
      * The credential catalog (TS11 registry) as the BASELINE for the key-storage tier a credential type requires at issuance. With
      * one set, the tier is the catalog's for the type, raised (never lowered) by the issuer's own `attestation_los`, and issuance is
      * refused when the tier cannot be determined (type not listed, catalog unavailable, unknown tier): there is no fallback to a weaker
@@ -519,16 +413,7 @@ data class WalletConfig(
      * retain the previous constructor and `copy` JVM descriptors as well.
      */
     val wscdAssuranceScheme: WscdAssuranceScheme = Iso18045AssuranceScheme.DEFAULT,
-    /**
-     * Additional credential/circuit profiles for the standard catalog prover and presenter. The
-     * built-in nym_auth and legacy mdoc Longfellow/Vega profiles stay registered; these adapters
-     * and their function handlers are appended. Duplicate catalog `(system, systemVersion)` keys or
-     * function ids are rejected at construction. This is the generic circuit-ZK extension point;
-     * [circuitZkNativeProver] configures only the built-in nym_auth adapter's native implementation.
-     * Appended last to preserve the constructor-field order of this public data class.
-     */
-    val circuitZkProfiles: List<org.siros.sdk.keystore.CircuitZkProfile> = emptyList(),
-    /**
+        /**
      * Which engine [useWmpProtocol] connects to. Default (0.26.4, the
      * owner's call): [WmpEngineMode.HTTP_SSE], the REMOTE RUST ENGINE —
      * the WMP HTTP+SSE binding over the engine-server, the same engine
@@ -624,259 +509,16 @@ data class WalletConfig(
     val wmpMessageStore: WmpMessageStore? = null,
 ) {
     init {
-        org.siros.sdk.keystore.CircuitZkProfile.validateAdditional(circuitZkProfiles, circuitZkPredicateFunctions)
         wscdPluginClaims.forEach { (keystoreId, claim) ->
             require(availableKeystores?.containsKey(keystoreId) == true) { "wscdPluginClaims names a keystore that is not registered in availableKeystores" }
             require(Regex("[a-z0-9_-]{1,64}").matches(claim)) { "a wscdPluginClaims value must be 1-64 characters of [a-z0-9_-]" }
         }
-        VerifierIdTypeOrder.require(circuitZkVerifierIdTypes)
-        org.siros.sdk.credentials.ZkProofSystemPreference.require(zkProofSystemPreference)
         require(credentialTierCatalog == null || !availableKeystores.isNullOrEmpty()) {
             "credentialTierCatalog needs availableKeystores: the tier is met by one of the registered keystores"
         }
     }
 
-    /**
-     * The pre-[circuitZkProfiles] constructor, retained only for already-compiled callers. Hiding it
-     * from Kotlin overload resolution keeps the new primary constructor unambiguous while preserving
-     * both the old ordinary and default-mask JVM descriptors.
-     */
-    @Deprecated("Binary compatibility with the pre-circuitZkProfiles constructor", level = DeprecationLevel.HIDDEN)
-    constructor(
-        backendUrl: String,
-        tenantId: String = "default",
-        redirectUri: String = "",
-        useSystemCredentialManager: Boolean = true,
-        credentialStore: CredentialStore? = null,
-        httpClient: OkHttpClient? = null,
-        urlRewriter: ((String) -> String)? = null,
-        requireUserAuth: Boolean = true,
-        keystore: KeystoreManager? = null,
-        nativeAttestationProvider: NativeAttestationProvider? = null,
-        engineUrl: String? = null,
-        useWmpProtocol: Boolean = false,
-        availableKeystores: Map<String, KeystoreManager>? = null,
-        defaultWscdMapping: Map<String, String>? = null,
-        requestWscdChoice: RequestWscdChoice? = null,
-        registryUrl: String? = null,
-        zkCircuitUrls: List<String> = listOf(ZkCircuitClient.DEFAULT_ZK_CIRCUIT_URL),
-        bbsCredentialTypes: Set<String> = emptySet(),
-        readerTrustRootCertificatesPem: List<String> = emptyList(),
-        preferLocalReaderTrustEvaluation: Boolean = false,
-        issuerTrustRootCertificatesPem: List<String> = emptyList(),
-        preferLocalIssuerTrustEvaluation: Boolean = false,
-        onWscdOperationStart: (suspend (pluginId: String) -> Unit)? = null,
-        onWscdOperationEnd: (suspend () -> Unit)? = null,
-        readerTrustEvaluationMode: MdocTrustEvaluationMode? = null,
-        issuerTrustEvaluationMode: MdocTrustEvaluationMode? = null,
-        useLegacyAuth: Boolean = false,
-        transactionDataEnabled: Boolean = false,
-        interopProfile: InteropProfile = InteropProfile.DEFAULT,
-        issuerInteropProfiles: Map<String, InteropProfile> = emptyMap(),
-        diipProfile: DiipProfile = DiipProfile.LATEST,
-        clockToleranceSeconds: Long = 60,
-        vegaProfilingEnabled: Boolean = false,
-        dcApiExpectedOrigins: ExpectedOriginsMode = ExpectedOriginsMode.OFF,
-        dcApiRequiresSignedRequest: (kotlinx.serialization.json.JsonObject?) -> Boolean =
-            DCAPIRequestRules.DEFAULT_REQUIRES_SIGNED_REQUEST,
-        circuitZk: Boolean = false,
-        circuitZkPlanner: CircuitZkPlanner? = null,
-        circuitZkValidator: CircuitZkRequestValidator? = null,
-        circuitZkProver: org.siros.sdk.keystore.CircuitZkProver? = null,
-        circuitZkNativeProver: org.siros.sdk.keystore.NymAuthNativeProver? = null,
-        circuitZkVerifierIdTypes: List<String> = VerifierIdTypeOrder.DEFAULT,
-        circuitZkVerifierIdSources: List<VerifierIdSource> = emptyList(),
-        circuitZkPredicateFunctions: org.siros.sdk.credentials.PredicateFunctions = org.siros.sdk.credentials.PredicateFunctions.DEFAULT,
-        nonDisclosurePolicy: org.siros.sdk.credentials.NonDisclosurePolicy = org.siros.sdk.credentials.NonDisclosurePolicy.DEFAULT,
-        circuitZkCircuits: CircuitZkCircuitSource? = null,
-        trustDecisionCacheTtl: java.time.Duration = java.time.Duration.ofMinutes(5),
-        wscdPluginClaims: Map<String, String> = emptyMap(),
-        zkProofSystemPreference: List<String> = emptyList(),
-        credentialTierCatalog: org.siros.sdk.credentials.CredentialTierCatalog? = null,
-        wscdAssuranceScheme: WscdAssuranceScheme = Iso18045AssuranceScheme.DEFAULT,
-    ) : this(
-        backendUrl = backendUrl,
-        tenantId = tenantId,
-        redirectUri = redirectUri,
-        useSystemCredentialManager = useSystemCredentialManager,
-        credentialStore = credentialStore,
-        httpClient = httpClient,
-        urlRewriter = urlRewriter,
-        requireUserAuth = requireUserAuth,
-        keystore = keystore,
-        nativeAttestationProvider = nativeAttestationProvider,
-        engineUrl = engineUrl,
-        useWmpProtocol = useWmpProtocol,
-        // The engine-mode members are deliberately absent: this is the
-        // pre-profile constructor, whose 50-parameter JVM descriptor is
-        // pinned (WalletConfigCompatibilityTest) - a pre-profile caller
-        // takes the mode defaults (HTTP_SSE, the remote Rust engine
-        // since 0.26.4); the current constructor is where the mode is
-        // chosen.
-        availableKeystores = availableKeystores,
-        defaultWscdMapping = defaultWscdMapping,
-        requestWscdChoice = requestWscdChoice,
-        registryUrl = registryUrl,
-        zkCircuitUrls = zkCircuitUrls,
-        bbsCredentialTypes = bbsCredentialTypes,
-        readerTrustRootCertificatesPem = readerTrustRootCertificatesPem,
-        preferLocalReaderTrustEvaluation = preferLocalReaderTrustEvaluation,
-        issuerTrustRootCertificatesPem = issuerTrustRootCertificatesPem,
-        preferLocalIssuerTrustEvaluation = preferLocalIssuerTrustEvaluation,
-        onWscdOperationStart = onWscdOperationStart,
-        onWscdOperationEnd = onWscdOperationEnd,
-        readerTrustEvaluationMode = readerTrustEvaluationMode,
-        issuerTrustEvaluationMode = issuerTrustEvaluationMode,
-        useLegacyAuth = useLegacyAuth,
-        transactionDataEnabled = transactionDataEnabled,
-        interopProfile = interopProfile,
-        issuerInteropProfiles = issuerInteropProfiles,
-        diipProfile = diipProfile,
-        clockToleranceSeconds = clockToleranceSeconds,
-        vegaProfilingEnabled = vegaProfilingEnabled,
-        dcApiExpectedOrigins = dcApiExpectedOrigins,
-        dcApiRequiresSignedRequest = dcApiRequiresSignedRequest,
-        circuitZk = circuitZk,
-        circuitZkPlanner = circuitZkPlanner,
-        circuitZkValidator = circuitZkValidator,
-        circuitZkProver = circuitZkProver,
-        circuitZkNativeProver = circuitZkNativeProver,
-        circuitZkVerifierIdTypes = circuitZkVerifierIdTypes,
-        circuitZkVerifierIdSources = circuitZkVerifierIdSources,
-        circuitZkPredicateFunctions = circuitZkPredicateFunctions,
-        nonDisclosurePolicy = nonDisclosurePolicy,
-        circuitZkCircuits = circuitZkCircuits,
-        trustDecisionCacheTtl = trustDecisionCacheTtl,
-        wscdPluginClaims = wscdPluginClaims,
-        zkProofSystemPreference = zkProofSystemPreference,
-        credentialTierCatalog = credentialTierCatalog,
-        wscdAssuranceScheme = wscdAssuranceScheme,
-        circuitZkProfiles = emptyList(),
-    )
-
-    /** The old-shape `copy` and its generated `copy$default`, for binary callers only. */
-    @Deprecated("Binary compatibility with the pre-circuitZkProfiles copy", level = DeprecationLevel.HIDDEN)
-    @Suppress("DEPRECATION")
-    fun copy(
-        backendUrl: String = this.backendUrl,
-        tenantId: String = this.tenantId,
-        redirectUri: String = this.redirectUri,
-        useSystemCredentialManager: Boolean = this.useSystemCredentialManager,
-        credentialStore: CredentialStore? = this.credentialStore,
-        httpClient: OkHttpClient? = this.httpClient,
-        urlRewriter: ((String) -> String)? = this.urlRewriter,
-        requireUserAuth: Boolean = this.requireUserAuth,
-        keystore: KeystoreManager? = this.keystore,
-        nativeAttestationProvider: NativeAttestationProvider? = this.nativeAttestationProvider,
-        engineUrl: String? = this.engineUrl,
-        useWmpProtocol: Boolean = this.useWmpProtocol,
-        // The engine-mode members are not parameters here (this is the
-        // pre-[circuitZkProfiles] copy, whose 50-parameter JVM descriptor
-        // is pinned) - the delegation below preserves this instance's mode.
-        availableKeystores: Map<String, KeystoreManager>? = this.availableKeystores,
-        defaultWscdMapping: Map<String, String>? = this.defaultWscdMapping,
-        requestWscdChoice: RequestWscdChoice? = this.requestWscdChoice,
-        registryUrl: String? = this.registryUrl,
-        zkCircuitUrls: List<String> = this.zkCircuitUrls,
-        bbsCredentialTypes: Set<String> = this.bbsCredentialTypes,
-        readerTrustRootCertificatesPem: List<String> = this.readerTrustRootCertificatesPem,
-        preferLocalReaderTrustEvaluation: Boolean = this.preferLocalReaderTrustEvaluation,
-        issuerTrustRootCertificatesPem: List<String> = this.issuerTrustRootCertificatesPem,
-        preferLocalIssuerTrustEvaluation: Boolean = this.preferLocalIssuerTrustEvaluation,
-        onWscdOperationStart: (suspend (pluginId: String) -> Unit)? = this.onWscdOperationStart,
-        onWscdOperationEnd: (suspend () -> Unit)? = this.onWscdOperationEnd,
-        readerTrustEvaluationMode: MdocTrustEvaluationMode? = this.readerTrustEvaluationMode,
-        issuerTrustEvaluationMode: MdocTrustEvaluationMode? = this.issuerTrustEvaluationMode,
-        useLegacyAuth: Boolean = this.useLegacyAuth,
-        transactionDataEnabled: Boolean = this.transactionDataEnabled,
-        interopProfile: InteropProfile = this.interopProfile,
-        issuerInteropProfiles: Map<String, InteropProfile> = this.issuerInteropProfiles,
-        diipProfile: DiipProfile = this.diipProfile,
-        clockToleranceSeconds: Long = this.clockToleranceSeconds,
-        vegaProfilingEnabled: Boolean = this.vegaProfilingEnabled,
-        dcApiExpectedOrigins: ExpectedOriginsMode = this.dcApiExpectedOrigins,
-        dcApiRequiresSignedRequest: (kotlinx.serialization.json.JsonObject?) -> Boolean = this.dcApiRequiresSignedRequest,
-        circuitZk: Boolean = this.circuitZk,
-        circuitZkPlanner: CircuitZkPlanner? = this.circuitZkPlanner,
-        circuitZkValidator: CircuitZkRequestValidator? = this.circuitZkValidator,
-        circuitZkProver: org.siros.sdk.keystore.CircuitZkProver? = this.circuitZkProver,
-        circuitZkNativeProver: org.siros.sdk.keystore.NymAuthNativeProver? = this.circuitZkNativeProver,
-        circuitZkVerifierIdTypes: List<String> = this.circuitZkVerifierIdTypes,
-        circuitZkVerifierIdSources: List<VerifierIdSource> = this.circuitZkVerifierIdSources,
-        circuitZkPredicateFunctions: org.siros.sdk.credentials.PredicateFunctions = this.circuitZkPredicateFunctions,
-        nonDisclosurePolicy: org.siros.sdk.credentials.NonDisclosurePolicy = this.nonDisclosurePolicy,
-        circuitZkCircuits: CircuitZkCircuitSource? = this.circuitZkCircuits,
-        trustDecisionCacheTtl: java.time.Duration = this.trustDecisionCacheTtl,
-        wscdPluginClaims: Map<String, String> = this.wscdPluginClaims,
-        zkProofSystemPreference: List<String> = this.zkProofSystemPreference,
-        credentialTierCatalog: org.siros.sdk.credentials.CredentialTierCatalog? = this.credentialTierCatalog,
-        wscdAssuranceScheme: WscdAssuranceScheme = this.wscdAssuranceScheme,
-    ): WalletConfig = copy(
-        backendUrl = backendUrl,
-        tenantId = tenantId,
-        redirectUri = redirectUri,
-        useSystemCredentialManager = useSystemCredentialManager,
-        credentialStore = credentialStore,
-        httpClient = httpClient,
-        urlRewriter = urlRewriter,
-        requireUserAuth = requireUserAuth,
-        keystore = keystore,
-        nativeAttestationProvider = nativeAttestationProvider,
-        engineUrl = engineUrl,
-        useWmpProtocol = useWmpProtocol,
-        wmpEngineMode = wmpEngineMode,
-        wmpSendUrl = wmpSendUrl,
-        wmpSseUrl = wmpSseUrl,
-        wmpTransport = wmpTransport,
-        availableKeystores = availableKeystores,
-        defaultWscdMapping = defaultWscdMapping,
-        requestWscdChoice = requestWscdChoice,
-        registryUrl = registryUrl,
-        zkCircuitUrls = zkCircuitUrls,
-        bbsCredentialTypes = bbsCredentialTypes,
-        readerTrustRootCertificatesPem = readerTrustRootCertificatesPem,
-        preferLocalReaderTrustEvaluation = preferLocalReaderTrustEvaluation,
-        issuerTrustRootCertificatesPem = issuerTrustRootCertificatesPem,
-        preferLocalIssuerTrustEvaluation = preferLocalIssuerTrustEvaluation,
-        onWscdOperationStart = onWscdOperationStart,
-        onWscdOperationEnd = onWscdOperationEnd,
-        readerTrustEvaluationMode = readerTrustEvaluationMode,
-        issuerTrustEvaluationMode = issuerTrustEvaluationMode,
-        useLegacyAuth = useLegacyAuth,
-        transactionDataEnabled = transactionDataEnabled,
-        interopProfile = interopProfile,
-        issuerInteropProfiles = issuerInteropProfiles,
-        diipProfile = diipProfile,
-        clockToleranceSeconds = clockToleranceSeconds,
-        vegaProfilingEnabled = vegaProfilingEnabled,
-        dcApiExpectedOrigins = dcApiExpectedOrigins,
-        dcApiRequiresSignedRequest = dcApiRequiresSignedRequest,
-        circuitZk = circuitZk,
-        circuitZkPlanner = circuitZkPlanner,
-        circuitZkValidator = circuitZkValidator,
-        circuitZkProver = circuitZkProver,
-        circuitZkNativeProver = circuitZkNativeProver,
-        circuitZkVerifierIdTypes = circuitZkVerifierIdTypes,
-        circuitZkVerifierIdSources = circuitZkVerifierIdSources,
-        circuitZkPredicateFunctions = circuitZkPredicateFunctions,
-        nonDisclosurePolicy = nonDisclosurePolicy,
-        circuitZkCircuits = circuitZkCircuits,
-        trustDecisionCacheTtl = trustDecisionCacheTtl,
-        wscdPluginClaims = wscdPluginClaims,
-        zkProofSystemPreference = zkProofSystemPreference,
-        credentialTierCatalog = credentialTierCatalog,
-        wscdAssuranceScheme = wscdAssuranceScheme,
-        circuitZkProfiles = this.circuitZkProfiles,
-    )
-
-    /**
-     * The reader-trust mode actually in force: [readerTrustEvaluationMode] if
-     * one was chosen, otherwise whatever the deprecated
-     * [preferLocalReaderTrustEvaluation] implies.
-     *
-     * An explicitly chosen mode always wins, including an explicit
-     * [MdocTrustEvaluationMode.REMOTE_WITH_LOCAL_FALLBACK].
-     */
+    /** The effective reader-trust evaluation mode (see [effectiveReaderTrustEvaluationMode]). */
     @Suppress("DEPRECATION")
     val effectiveReaderTrustEvaluationMode: MdocTrustEvaluationMode
         get() = readerTrustEvaluationMode ?: if (preferLocalReaderTrustEvaluation) {

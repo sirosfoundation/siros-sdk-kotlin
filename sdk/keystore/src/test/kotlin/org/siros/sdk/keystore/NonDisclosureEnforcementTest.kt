@@ -15,7 +15,6 @@ import org.junit.Test
 import org.siros.sdk.credentials.CredentialDisclosureGuard
 import org.siros.sdk.credentials.DisclosureRefusedException
 import org.siros.sdk.credentials.NonDisclosurePolicy
-import org.siros.sdk.credentials.ZkProofSystemRegistry
 import timber.log.Timber
 
 /** Presentation building fails closed on a protected claim: every builder, never a silent strip. */
@@ -204,60 +203,6 @@ class NonDisclosureEnforcementTest {
         assertTrue(a.signVpToken(clean, null, "n", "aud").isNotEmpty())
     }
 
-    // ---- legacy ZK ----
-
-    @Test
-    fun `a legacy zk proof over a protected element is refused before any proof system is consulted`() = runTest {
-        val presentation = ZkMdocPresentation(ZkProofSystemRegistry(emptyList()))
-        assertThrows(DisclosureRefusedException::class.java) {
-            kotlinx.coroutines.runBlocking {
-                presentation.present(
-                    ZkMdocPresentation.Request(mdocBytes(nym), emptyList(), ByteArray(1), listOf("given_name", "ssc")),
-                    { _, _ -> ByteArray(64) },
-                )
-            }
-        }
-        // A request for an unprotected element gets as far as proof-system resolution.
-        assertThrows(ZkMdocPresentation.NoMatchingProofSystem::class.java) {
-            kotlinx.coroutines.runBlocking {
-                presentation.present(ZkMdocPresentation.Request(mdocBytes(nym), emptyList(), ByteArray(1), listOf("given_name")), { _, _ -> ByteArray(64) })
-            }
-        }
-    }
-
-    @Test
-    fun `the public zk response builders refuse a protected element, called directly`() {
-        val spec = org.siros.sdk.credentials.ZkSystemSpec(id = "s", system = "longfellow-libzk-v1")
-        val result = org.siros.sdk.credentials.ZkProofResult(proofBytes = ByteArray(4), timestamp = "2026-01-01T00:00:00Z")
-        val p = ZkMdocPresentation(ZkProofSystemRegistry(emptyList()))
-        assertThrows(DisclosureRefusedException::class.java) {
-            p.buildDeviceResponse(mdocBytes(nym), nym, spec, listOf("given_name", "ssc"), result)
-        }
-        assertThrows(DisclosureRefusedException::class.java) {
-            MdocDeviceResponseBuilder.buildZkDeviceResponse(
-                proofBytes = ByteArray(4), zkSystemId = "s", docType = nym, timestamp = "2026-01-01T00:00:00Z", namespace = nym,
-                disclosedClaims = mapOf("psc" to CBORObject.FromObject(ByteArray(32))), issuerAuth = CBORObject.NewArray(),
-            )
-        }
-        // An unprotected element, and a type with no policy entry, still build.
-        assertTrue(p.buildDeviceResponse(mdocBytes(nym), nym, spec, listOf("given_name"), result).isNotEmpty())
-        assertTrue(
-            MdocDeviceResponseBuilder.buildZkDeviceResponse(
-                proofBytes = ByteArray(4), zkSystemId = "s", docType = "other.doctype", timestamp = "2026-01-01T00:00:00Z", namespace = "other.doctype",
-                disclosedClaims = mapOf("ssc" to CBORObject.FromObject(ByteArray(32))), issuerAuth = CBORObject.NewArray(),
-            ).isNotEmpty(),
-        )
-    }
-
-    @Test
-    fun `a private zk witness is not a disclosure, the builder's public paths are`() = runTest {
-        val b = MdocDeviceResponseBuilder(mdocBytes(nym))
-        val transcript = CBORObject.NewArray().EncodeToBytes()
-        assertTrue(b.buildPrivateWitnessResponse(transcript) { ByteArray(64) }.isNotEmpty())
-        assertThrows(DisclosureRefusedException::class.java) {
-            kotlinx.coroutines.runBlocking { b.buildForProximity(transcript, null) { ByteArray(64) } }
-        }
-    }
 
     // ---- logs ----
 

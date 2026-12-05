@@ -68,8 +68,6 @@ data class DiagnosticsSettings(
     val showDiagnosticMessages: Boolean = true,
     val onShowDiagnosticMessages: (Boolean) -> Unit = {},
     /** VEGA proof profiling JSONL diagnostics. */
-    val vegaProfilingEnabled: Boolean = false,
-    val onVegaProfilingEnabled: (Boolean) -> Unit = {},
     /** The journal's cap (previously a hard-coded 10 - the audit's unexposed knob). */
     val journalMaxEntries: Int = 10,
     val onJournalMaxEntries: (Int) -> Unit = {},
@@ -92,7 +90,6 @@ data class ConnectionEditorSettings(
     val wmpEngineMode: org.siros.sdk.wallet.WmpEngineMode = org.siros.sdk.wallet.WmpEngineMode.HTTP_SSE,
     val wmpSendUrl: String = "",
     val wmpSseUrl: String = "",
-    val zkCircuitUrls: List<String> = emptyList(),
     val engineLocalEnabled: Boolean = true,
     val engineRemoteEnabled: Boolean = true,
     val engineTenantTokens: Boolean = true,
@@ -101,7 +98,6 @@ data class ConnectionEditorSettings(
     val onUpdateEngineUrl: (String) -> Unit = {},
     val onUpdateUseWmpProtocol: (Boolean) -> Unit = {},
     val onUpdateWmpEngineMode: (org.siros.sdk.wallet.WmpEngineMode, String, String) -> Unit = { _, _, _ -> },
-    val onUpdateZkCircuitUrls: (List<String>) -> Unit = {},
     val onUpdateEngineLocalEnabled: (Boolean) -> Unit = {},
     val onUpdateEngineRemoteEnabled: (Boolean) -> Unit = {},
     val onUpdateEngineTenantTokens: (Boolean) -> Unit = {},

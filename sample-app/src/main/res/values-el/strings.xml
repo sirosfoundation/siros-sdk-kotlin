@@ -80,7 +80,6 @@
     <string name="settings_account_section">Λογαριασμός</string>
     <string name="settings_signed_in_as">Συνδεδεμένος ως</string>
     <string name="settings_backend_url">Διακομιστής</string>
-    <string name="settings_zk_circuit_urls">Φιλοξενία κυκλωμάτων ZK</string>
     <string name="settings_tenant_id">Ενοικιαστής</string>
     <string name="settings_credentials_stored">Αποθηκευμένα πιστοποιητικά</string>
     <string name="settings_app_version">Έκδοση εφαρμογής</string>
@@ -325,10 +324,6 @@
     <string name="settings_policy_non_disclosure">Προστατευμένοι ισχυρισμοί</string>
     <string name="settings_policy_non_disclosure_default">Προεπιλογή: ποτέ αντιστοίχιση, εμφάνιση ή κοινοποίηση των δεσμεύσεων σπόρου nym_auth (ssc, psc)</string>
     <string name="settings_policy_non_disclosure_none">Κανένας: χωρίς προστατευμένους ισχυρισμούς (μόνο δοκιμές)</string>
-    <string name="settings_policy_circuit_zk">Αιτήματα zkp_req</string>
-    <string name="settings_policy_circuit_zk_description">Απάντηση σε αιτήματα circuit_zk (μηδενικής γνώσης). Η εφαρμογή δείγματος παρέχει μόνο το δοκιμαστικό κύκλωμα nym_auth, επομένως απαντά μόνο σε αυτό το ερώτημα.</string>
-    <string name="settings_policy_fake_prover">ΨΕΥΤΙΚΟΣ αποδείκτης (χωρίς πραγματική απόδειξη)</string>
-    <string name="settings_policy_fake_prover_description">Χρήση του ψεύτικου αποδείκτη, που ΔΕΝ παράγει πραγματική απόδειξη. Ένας επαληθευτής δεν μπορεί να την αποδεχτεί. Μόνο για ανάπτυξη. Απαιτεί ενεργό circuit_zk.</string>
     <string name="settings_policy_expected_origins">Αναμενόμενες προελεύσεις (άλλες μορφές)</string>
     <string name="settings_policy_origins_off">Ανενεργό: παράβλεψη του expected_origins</string>
     <string name="settings_policy_origins_if_present">Αν υπάρχει: εφαρμογή όταν το αίτημα το έχει</string>
@@ -336,20 +331,7 @@
     <string name="settings_policy_signed_request">Υπογεγραμμένα αιτήματα απαιτούνται για</string>
     <string name="settings_policy_signed_circuit_zk_only">μόνο αιτήματα circuit_zk (προεπιλογή)</string>
     <string name="settings_policy_signed_always">Όλα τα αιτήματα</string>
-    <string name="settings_policy_verifier_ids">Τύποι αναγνωριστικού επαληθευτή, κατά σειρά προτεραιότητας</string>
-    <string name="settings_policy_verifier_ids_description">Χρησιμοποιείται ο πρώτος τύπος για τον οποίο η υπηρεσία εμπιστοσύνης δίνει αναγνωριστικό. Τα ονόματα στη λίστα πρέπει να ταιριάζουν με όσα επιστρέφει η υπηρεσία εμπιστοσύνης· το go-trust ευθυγραμμίζεται με το πλαίσιο εμπιστοσύνης. Ισχύει την επόμενη φορά που θα δημιουργηθεί το πορτοφόλι.</string>
-    <string name="settings_policy_verifier_ids_empty">Κενό: τα αιτήματα ψευδωνύμου θα απορρίπτονται.</string>
-    <string name="settings_policy_verifier_ids_up">Πάνω</string>
-    <string name="settings_policy_verifier_ids_down">Κάτω</string>
-    <string name="settings_policy_verifier_ids_remove">Αφαίρεση</string>
-    <string name="settings_policy_verifier_ids_new">Νέος τύπος</string>
-    <string name="settings_policy_verifier_ids_add">Προσθήκη</string>
-    <string name="settings_policy_verifier_ids_reset">Επαναφορά στην προεπιλογή</string>
     <string name="settings_policy_applies_next">Ισχύει την επόμενη φορά που θα δημιουργηθεί το πορτοφόλι: μετά την Αποσύνδεση ή την επανεκκίνηση της εφαρμογής.</string>
-    <string name="settings_policy_proof_system">Προτιμώμενο σύστημα απόδειξης</string>
-    <string name="settings_policy_proof_system_default">Προεπιλογή (σειρά καταλόγου)</string>
-    <string name="settings_policy_proof_system_longfellow">Μόνο Longfellow</string>
-    <string name="settings_policy_proof_system_vega">Μόνο Vega</string>
 
     <!-- Wallet design: header, bottom bar, home, menu, share, history, add credentials, scan Photo ID -->
     <string name="header_my_wallet">Το πορτοφόλι μου</string>

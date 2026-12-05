@@ -91,9 +91,9 @@ fun interface BbsHolderStateStore {
 /**
  * Blind BBS presentation, backed by the `zk-cred-bbs` native crate.
  *
- * # How this differs from the other proof systems
+ * # How this differs from a circuit-based proof system
  *
- * Longfellow and Vega prove a statement *about* a credential to a circuit
+ * A circuit prover proves a statement *about* a credential to a circuit
  * compiled in advance. BBS is not a circuit at all: the signature scheme
  * itself supports revealing a chosen subset of the signed messages, and
  * the "proof" is a re-randomised signature. Three consequences show up in
@@ -131,19 +131,19 @@ class BbsProofSystem(
     private val holderState: BbsHolderStateStore,
     private val supportedVcts: Set<String>,
     private val suiteId: BbsSuiteId = BbsSuiteId.SCHNORR,
-) : ZkProofSystem {
+) {
 
-    override val systemId: String = SYSTEM_ID
+    val systemId: String = SYSTEM_ID
 
-    override val supportedCredentialTypes: Set<CredentialTypeRef> =
+    val supportedCredentialTypes: Set<CredentialTypeRef> =
         supportedVcts.map { CredentialTypeRef(CredentialFormat.JWP, it) }.toSet()
 
     /**
      * Matches on the system identifier alone.
      *
-     * **`numAttributes` is deliberately ignored**, which is the opposite of
-     * what [ZkProofSystem.matchingSpec] requires of a circuit-based system,
-     * so it is worth being explicit about why. That requirement exists
+     * **`numAttributes` is deliberately ignored**, the opposite of what a
+     * circuit-based system requires, so it is worth being explicit about why.
+     * That requirement exists
      * because a real ZK circuit is compiled for a fixed attribute count and
      * proving against the wrong one yields a structurally invalid proof. A
      * BBS presentation has no circuit and no compiled-in count: the
@@ -152,20 +152,18 @@ class BbsProofSystem(
      * Filtering on an attribute count here would reject specs that this
      * system can satisfy perfectly well.
      */
-    override fun matchingSpec(requestedSpecs: List<ZkSystemSpec>, numAttributes: Int): ZkSystemSpec? =
+    fun matchingSpec(requestedSpecs: List<ZkSystemSpec>, numAttributes: Int): ZkSystemSpec? =
         requestedSpecs.firstOrNull { it.system == SYSTEM_ID }
 
     /**
-     * BBS is the one system here that needs the wallet at issuance.
-     *
-     * Longfellow and Vega prove things about a credential someone else
-     * already signed; a blind BBS credential does not exist unless the
-     * wallet committed first. See [BbsIssuanceParticipant].
+     * BBS is the one system here that needs the wallet at issuance: a blind
+     * BBS credential does not exist unless the wallet committed first. See
+     * [BbsIssuanceParticipant].
      */
-    override val issuanceParticipant: ZkIssuanceParticipant =
+    val issuanceParticipant: ZkIssuanceParticipant =
         BbsIssuanceParticipant(systemId = SYSTEM_ID, suiteId = suiteId)
 
-    override suspend fun generateProof(
+    suspend fun generateProof(
         spec: ZkSystemSpec,
         document: CredentialDocument,
         sessionTranscript: ByteArray,
@@ -174,7 +172,6 @@ class BbsProofSystem(
         signer: ZkWitnessSigner,
         priorState: ByteArray?,
     ): ZkProofResult {
-        // A caller that bypassed the registry could hand over any variant.
         val jwp = when (document) {
             is CredentialDocument.Jwp -> document.compact
             else -> throw IllegalArgumentException(

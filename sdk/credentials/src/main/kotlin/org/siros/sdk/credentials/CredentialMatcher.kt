@@ -66,28 +66,6 @@ object CredentialMatcher {
         val candidates: List<StoredCredential>,
         /** Claim paths requested by the verifier. */
         val requestedClaims: List<List<String>>,
-        /**
-         * Parsed `meta.zk_system_type` (present only when [format] is
-         * `"mso_mdoc_zk"`) - the verifier's own list of acceptable ZK proof
-         * systems, in priority order, per multipaz's wire convention
-         * (confirmed via `balfanz/multipaz`'s `ppid` branch `verifier.kt`).
-         * Feed to [ZkProofSystem.matchingSpec]/[ZkProofSystemRegistry.resolve]
-         * to pick which one (if any) this wallet can actually satisfy.
-         */
-        val zkSystemTypes: List<ZkSystemSpec>? = null,
-        /**
-         * Parsed `meta.ppid_context`, if the verifier supplied one - see
-         * [VerifierIdentity.ppidContext]'s doc comment. `null` is a normal,
-         * common case (most requests won't set this).
-         */
-        val ppidContext: String? = null,
-        /** The plan a `circuit_zk` query was matched under; null for every other format. */
-        val circuitZkPlan: CircuitZkPlan? = null,
-        /**
-         * Why a `zkp_req` query matched nothing, as a stable content-free code (`invalid-request`, `request-rejected`,
-         * `no-circuit`, `source-format`, `no-credential`); null when it matched or for any other format.
-         */
-        val circuitZkRefusal: String? = null,
     )
 
     /**
@@ -142,35 +120,14 @@ object CredentialMatcher {
      *
      * @param dcqlQuery The DCQL query JSON from the verifier
      * @param credentials All stored credentials
-     * @param zkSystemIds The wallet's registered ZK proof systems (see
-     *   [org.siros.sdk.wallet.SirosWallet.zkSystemIds]) - required for the
-     *   shared engine to recognize a ZK-format/`zk_system_type` request as
-     *   satisfiable at all; see [SharedDcqlMatcher.evaluate]'s doc comment.
      * @return A list of [MatchResult] — one per credential query in the DCQL
      */
     fun match(
         dcqlQuery: JsonObject,
         credentials: List<StoredCredential>,
-        zkSystemIds: List<String> = emptyList(),
     ): List<MatchResult> {
-        return matchDcql(dcqlQuery, credentials, zkSystemIds).queryResults
+        return matchDcql(dcqlQuery, credentials).queryResults
     }
-
-    /**
-     * True if [dcqlQuery] asks for at least one `"mso_mdoc_zk"` credential -
-     * i.e. satisfying it will require generating a zero-knowledge proof
-     * rather than disclosing raw claims. Operates directly on the raw DCQL
-     * query, before any credential matching happens, so callers that need to
-     * know this early (e.g. a DC API loading screen that wants to show a
-     * ZK-specific status message while [SirosWallet][org.siros.sdk.wallet]'s
-     * full request handling - trust evaluation, matching, proof generation -
-     * is still in flight) don't need the wallet's credential store to check.
-     */
-    fun isZkRequest(dcqlQuery: JsonObject): Boolean =
-        dcqlQuery["credentials"]?.jsonArray?.any { entry ->
-            entry.jsonObject["format"]?.jsonPrimitive?.contentOrNull
-                ?.equals("mso_mdoc_zk", ignoreCase = true) == true
-        } ?: false
 
     /**
      * Match stored credentials against a full DCQL query, including `credential_sets`.
@@ -178,23 +135,18 @@ object CredentialMatcher {
      * Returns per-query match results, parsed credential set constraints,
      * and which options are satisfiable given the wallet's credentials.
      *
+     * A `zkp_req` (proof-format) query matches nothing here: the pre-core
+     * Kotlin proof stack that answered it is retired (the Rust wallet core
+     * owns the ZKP capability now), and such a request is refused whole -
+     * see [DcqlMatchOutput.hasCircuitZkQuery].
+     *
      * @param dcqlQuery The DCQL query JSON from the verifier
      * @param credentials All stored credentials
-     * @param zkSystemIds The wallet's registered ZK proof systems (see
-     *   [org.siros.sdk.wallet.SirosWallet.zkSystemIds]) - required for the
-     *   shared engine to recognize a ZK-format/`zk_system_type` request as
-     *   satisfiable at all; see [SharedDcqlMatcher.evaluate]'s doc comment.
-     * @param circuitZk Support for `circuit_zk` queries; `null` (the default) means the
-     *   feature is off and such a query matches nothing, as before.
-     * @param clientMetadata The request's `client_metadata`, handed to the planner.
      * @return A [DcqlMatchOutput] with full matching information
      */
     fun matchDcql(
         dcqlQuery: JsonObject,
         credentials: List<StoredCredential>,
-        zkSystemIds: List<String> = emptyList(),
-        circuitZk: CircuitZkSupport? = null,
-        clientMetadata: JsonObject? = null,
     ): DcqlMatchOutput {
         val credentialQueries = dcqlQuery["credentials"]?.jsonArray ?: run {
             Timber.w("DCQL query has no 'credentials' array, returning all credentials")
@@ -212,15 +164,10 @@ object CredentialMatcher {
 
         val parsed = credentialQueries.mapNotNull { queryElement ->
             val query = queryElement.jsonObject
-            if (circuitZk != null && CredentialUtils.isCircuitZkFormat(query["format"]?.jsonPrimitive?.contentOrNull)) {
-                matchCircuitZkQuery(query, credentials, circuitZk, clientMetadata)
-            } else {
-                matchSingleQuery(query, credentials)
-            }
+            matchSingleQuery(query, credentials)
         }
-        // Request level, from the ORIGINAL queries: a circuit_zk query that matchCircuitZkQuery or
-        // matchSingleQuery dropped (no string `id`) leaves no result to look at, and the request
-        // still contains it.
+        // Request level, from the ORIGINAL queries: a circuit_zk query that matchSingleQuery
+        // dropped (no string `id`) leaves no result to look at, and the request still contains it.
         val circuitQueries = credentialQueries.filter { isCircuitZkQuery(it) }
         val hasCircuitZkQuery = circuitQueries.isNotEmpty()
         val unparsedQueryCount = credentialQueries.size - parsed.size
@@ -229,21 +176,23 @@ object CredentialMatcher {
         // one the OS credential picker runs, and the only implementation here
         // tested against the specification's own examples. This matcher still
         // parses everything else the wallet needs at presentation time
-        // (requested claims, zk_system_type, ppid_context), because those are
-        // read from the query rather than decided by it.
+        // (requested claims), because those are read from the query rather
+        // than decided by it.
         //
         // The visible change is that a credential missing a claim the verifier
         // asked for is no longer offered. OID4VP 1.0 §6.4.1 requires that; the
         // parsing path above never checked it, so such a credential would be
         // offered, consented to, and then fail to satisfy the verifier.
         //
-        // A request with a circuit_zk query is not given to the engine whole: the planner is what
-        // decides those queries (fail closed, see [matchCircuitZkQuery]). The ordinary queries of
-        // such a request are still validated by the engine, as a request of their own (the
-        // circuit queries and `credential_sets` removed), so a credential missing a claim they ask
-        // for is not offered just because a circuit_zk query sits beside them. Per-query candidates
-        // are all that is taken from that answer. The engine not answering is a refusal for them
-        // here, not the built-in fallback, which never checked claims.
+        // A request with a circuit_zk query is not given to the engine whole:
+        // the proof format is not one this wallet answers (see [matchDcql]'s
+        // doc comment). The ordinary queries of such a request are still
+        // validated by the engine, as a request of their own (the circuit
+        // queries and `credential_sets` removed), so a credential missing a
+        // claim they ask for is not offered just because a circuit_zk query
+        // sits beside them. Per-query candidates are all that is taken from
+        // that answer. The engine not answering is a refusal for them here,
+        // not the built-in fallback, which never checked claims.
         //
         // A request repeating a credential query `id` or a claim `id` (§6.1,
         // §6.3) is malformed, and the engine rejects it as such (matcher
@@ -252,12 +201,10 @@ object CredentialMatcher {
         // whichever entry came first, which is how a request for two
         // credentials used to be quietly answered with one. Fail closed.
         val malformed = hasDuplicateDcqlIds(credentialQueries)
-        // A circuit source that fails registers no claimless doctype (the claims are then registered, the stricter side).
-        val claimless = try { circuitZk?.circuits?.docTypes().orEmpty() } catch (e: Exception) { emptySet() }
         val ordinaryQueries = credentialQueries.filterNot { isCircuitZkQuery(it) }
-        val shared = if (malformed || hasCircuitZkQuery) null else engine(dcqlQuery, credentials, zkSystemIds, claimless)
+        val shared = if (malformed || hasCircuitZkQuery) null else engine(dcqlQuery, credentials)
         val ordinaryShared = if (!malformed && hasCircuitZkQuery && ordinaryQueries.isNotEmpty()) {
-            engine(JsonObject(mapOf("credentials" to JsonArray(ordinaryQueries))), credentials, zkSystemIds, claimless)
+            engine(JsonObject(mapOf("credentials" to JsonArray(ordinaryQueries))), credentials)
         } else {
             null
         }
@@ -338,6 +285,17 @@ object CredentialMatcher {
         )
     }
 
+    /**
+     * Whether [dcqlQuery] (a request's `dcql_query`) carries a `zkp_req` credential query - a
+     * proof-format request this SDK answers with a whole-request refusal: the pre-core Kotlin
+     * proof stack is retired and the Rust wallet core owns the ZKP capability. Cheap and
+     * content-free: reads format strings only.
+     */
+    fun isCircuitZkRequest(dcqlQuery: JsonObject?): Boolean =
+        dcqlQuery?.get("credentials")?.jsonArray?.any { entry ->
+            isCircuitZkQuery(entry)
+        } == true
+
     /** Whether [query], as read from the request, asks for the `circuit_zk` format (without throwing on a malformed one). */
     private fun isCircuitZkQuery(query: JsonElement): Boolean =
         CredentialUtils.isCircuitZkFormat(((query as? JsonObject)?.get("format") as? JsonPrimitive)?.contentOrNull)
@@ -346,8 +304,8 @@ object CredentialMatcher {
      * The engine that validates ordinary queries; [SharedDcqlMatcher.evaluate] unless a test
      * replaces it (the native library is not available to unit tests).
      */
-    internal var engine: (JsonObject, List<StoredCredential>, List<String>, Set<String>) -> SharedDcqlMatcher.Outcome? =
-        { query, credentials, zkSystemIds, claimlessDoctypes -> SharedDcqlMatcher.evaluate(query, credentials, zkSystemIds, claimlessDoctypes) }
+    internal var engine: (JsonObject, List<StoredCredential>) -> SharedDcqlMatcher.Outcome? =
+        { query, credentials -> SharedDcqlMatcher.evaluate(query, credentials) }
 
     /** Whether two credential queries share an `id`, or two claims of one query do (§6.1, §6.3). */
     internal fun hasDuplicateDcqlIds(credentialQueries: JsonArray): Boolean {
@@ -491,25 +449,6 @@ object CredentialMatcher {
         }
     }
 
-    /** One `circuit_zk` query, decided by the planner, validator and circuit table. Fails closed. */
-    private fun matchCircuitZkQuery(
-        query: JsonObject,
-        credentials: List<StoredCredential>,
-        support: CircuitZkSupport,
-        clientMetadata: JsonObject?,
-    ): MatchResult? {
-        val queryId = query["id"]?.jsonPrimitive?.contentOrNull ?: return null
-        val evaluation = CircuitZkMatching.evaluate(query, clientMetadata, credentials, support)
-        return MatchResult(
-            queryId = queryId,
-            format = query["format"]?.jsonPrimitive?.contentOrNull,
-            candidates = evaluation.matched,
-            requestedClaims = emptyList(),
-            circuitZkPlan = evaluation.plan,
-            circuitZkRefusal = evaluation.refusal,
-        )
-    }
-
     private fun matchSingleQuery(
         query: JsonObject,
         credentials: List<StoredCredential>,
@@ -525,9 +464,6 @@ object CredentialMatcher {
             ?.toSet()
 
         val doctypeValue = meta?.get("doctype_value")?.jsonPrimitive?.contentOrNull
-        val zkSystemTypes = meta?.get("zk_system_type")?.jsonArray?.mapNotNull { parseZkSystemSpec(it) }
-            ?.takeIf { it.isNotEmpty() }
-        val ppidContext = meta?.get("ppid_context")?.jsonPrimitive?.contentOrNull
 
         val matched = credentials.filter { cred ->
             matchesFormat(cred, format) &&
@@ -545,47 +481,15 @@ object CredentialMatcher {
             format = format,
             candidates = matched,
             requestedClaims = claims,
-            zkSystemTypes = zkSystemTypes,
-            ppidContext = ppidContext,
         )
-    }
-
-    /**
-     * Parses one entry of a DCQL query's `meta.zk_system_type` array into a
-     * [ZkSystemSpec] - `{id, system, ...params}`. Confirmed via multipaz's
-     * own parsing of this exact wire shape (`OpenID4VP.kt`'s
-     * `for (param in entry) { if (key == "system" || key == "id") continue;
-     * item.addParam(param.key, param.value) }`): every OTHER top-level key
-     * on the entry (e.g. `num_attributes`, `version`, `circuit_hash`,
-     * `block_enc_hash`, `block_enc_sig`) IS a param - there is no nested
-     * `"params"` object on the wire. An earlier version of this parser
-     * looked for `obj["params"]`, which never exists on a real request -
-     * `zkSystemTypes` parsed successfully (id/system were still read) but
-     * every param (including `num_attributes`) silently came back empty,
-     * masking a real circuit-selection bug until it started being checked.
-     */
-    private fun parseZkSystemSpec(element: JsonElement): ZkSystemSpec? {
-        val obj = element as? JsonObject ?: return null
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return null
-        val system = obj["system"]?.jsonPrimitive?.contentOrNull ?: return null
-        val params = obj.entries
-            .filterNot { (key, _) -> key == "id" || key == "system" }
-            .associate { (key, value) -> key to (value.jsonPrimitive.contentOrNull ?: "") }
-        return ZkSystemSpec(id = id, system = system, params = params)
     }
 
     private fun matchesFormat(credential: StoredCredential, format: String?): Boolean {
         if (format == null) return true
-        // Without circuit_zk support (the feature is off) such a query matches nothing, as it always has.
+        // A `zkp_req` (proof-format) query matches nothing: the ZKP capability is the Rust
+        // wallet core's, and this SDK answers no proof-format request (the whole request
+        // is refused - see [DcqlMatchOutput.hasCircuitZkQuery]).
         if (CredentialUtils.isCircuitZkFormat(format)) return false
-        if (format.equals("mso_mdoc_zk", ignoreCase = true)) {
-            // A verifier requesting a ZK-wrapped presentation ("mso_mdoc_zk")
-            // still matches a credential stored in the ordinary "mso_mdoc"
-            // shape - producing a ZK proof is a presentation-time transform
-            // (see ZkProofSystem.generateProof), not a distinct storage
-            // format. There is no separate on-device "ZK credential" to store.
-            return credential.format.equals("mso_mdoc", ignoreCase = true)
-        }
         return credential.format.equals(format, ignoreCase = true)
     }
 

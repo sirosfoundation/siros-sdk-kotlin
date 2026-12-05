@@ -346,7 +346,7 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
     val wmpSseUrlState by viewModel.wmpSseUrl.collectAsState()
     val showCredentialDetails by viewModel.showCredentialDetails.collectAsState()
     val pendingTransactionConsent by viewModel.pendingTransactionConsent.collectAsState()
-    val pendingPresentationConsent by viewModel.pendingPresentationConsent.collectAsState()
+    val pendingWmpConsentAsk by viewModel.pendingWmpConsentAsk.collectAsState()
     val pendingAmbiguity by viewModel.pendingAmbiguity.collectAsState()
     val showTransactionLog by viewModel.showTransactionLog.collectAsState()
 
@@ -506,7 +506,6 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
         val backendUrlState by viewModel.backendUrl.collectAsState()
         val tenantIdState by viewModel.tenantId.collectAsState()
         val engineUrlOverrideState by viewModel.engineUrlOverride.collectAsState()
-        val zkCircuitUrlsState by viewModel.zkCircuitUrls.collectAsState()
         val preferLocalReaderTrustEvaluationState by viewModel.preferLocalReaderTrustEvaluation.collectAsState()
         val readerTrustRootCertificatePemState by viewModel.readerTrustRootCertificatePem.collectAsState()
         val engineLocalEnabledState by viewModel.engineLocalEnabled.collectAsState()
@@ -521,7 +520,6 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
             wmpEngineMode = wmpEngineModeState,
             wmpSendUrl = wmpSendUrlState,
             wmpSseUrl = wmpSseUrlState,
-            zkCircuitUrls = zkCircuitUrlsState,
             backends = viewModel.knownBackends.collectAsState().value,
             currentBackendId = viewModel.currentBackendId.collectAsState().value,
             onSwitchBackend = viewModel::switchBackend,
@@ -543,7 +541,6 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
             onUpdateEngineUrl = viewModel::updateEngineUrl,
             onUpdateUseWmpProtocol = viewModel::updateUseWmpProtocol,
             onUpdateWmpEngineMode = viewModel::updateWmpEngineMode,
-            onUpdateZkCircuitUrls = viewModel::updateZkCircuitUrls,
             onUpdatePreferLocalReaderTrustEvaluation = viewModel::updatePreferLocalReaderTrustEvaluation,
             onUpdateReaderTrustRootCertificatePem = viewModel::updateReaderTrustRootCertificatePem,
             onUpdateEngineLocalEnabled = viewModel::updateEngineLocalEnabled,
@@ -755,7 +752,7 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
     // the half-joined peer is closed and evicted) rather than dead-ending
     // the press (the handler used to be disabled while flowStarting != null).
     val chromeVisible = pendingAmbiguity == null && pendingPresentation == null && pendingTransactionConsent == null &&
-        pendingPresentationConsent == null && !showTransactionLog && selectedCredential == null &&
+        pendingWmpConsentAsk == null && !showTransactionLog && selectedCredential == null &&
         !showDevices && !showWscaDeveloper && !showIso18045Editor && !showWmpEndpoints && flowStarting == null
     androidx.activity.compose.BackHandler(
         enabled = (flowStarting != null) || (
@@ -797,11 +794,9 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                     presentationHistory = presentationHistory,
                     consumptionPolicy = viewModel.credentialConsumptionPolicy.collectAsState().value,
                     availableKeyIds = availableKeyIds,
-                    // The WMP bridge: SUMMARY when the consent ask's
-                    // selections are fixed (re-picking would answer a settled
-                    // question twice), SELECT when the ambiguity ask is still
-                    // choosing (the choice of credential is the point).
-                    startAt = viewModel.consentEntryPoint,
+                    // The WMP ambiguity bridge: land at the CLAIM-SELECTION step -
+                    // the choice of credential is the point.
+                    startAt = ConsentEntryPoint.SELECT,
                 )
             }
 
@@ -824,17 +819,12 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                 )
             }
 
-            // Presentation consent dialog — shown as a full-screen overlay
-            pendingPresentationConsent != null -> pendingPresentationConsent!!.let { shown ->
-                // The answer names the request this dialog showed.
-                PresentationConsentDialog(
-                    request = shown.request,
-                    onAgree = { viewModel.answerPresentationConsent(shown, true) },
-                    onDecline = { viewModel.answerPresentationConsent(shown, false) },
-                    // The pre-rework FULL in-wallet consent screen, carrying
-                    // this ask's verifier identity + selections; its
-                    // Share/Decline answer the same gate request.
-                    onDetails = { viewModel.showConsentDetails(shown) },
+            // The WMP consent ask — shown as a full-screen overlay
+            pendingWmpConsentAsk != null -> pendingWmpConsentAsk!!.let { ask ->
+                ConsentAskDialog(
+                    ask = ask,
+                    onAgree = { viewModel.answerWmpConsentAsk(ask, true) },
+                    onDecline = { viewModel.answerWmpConsentAsk(ask, false) },
                 )
             }
 
@@ -1159,7 +1149,6 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                                 wmpEngineMode = viewModel.wmpEngineMode.collectAsState().value,
                                 wmpSendUrl = viewModel.wmpSendUrl.collectAsState().value,
                                 wmpSseUrl = viewModel.wmpSseUrl.collectAsState().value,
-                                zkCircuitUrls = viewModel.zkCircuitUrls.collectAsState().value,
                                 engineLocalEnabled = viewModel.engineLocalEnabled.collectAsState().value,
                                 engineRemoteEnabled = viewModel.engineRemoteEnabled.collectAsState().value,
                                 engineTenantTokens = viewModel.engineTenantTokens.collectAsState().value,
@@ -1168,7 +1157,6 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                                 onUpdateEngineUrl = viewModel::updateEngineUrl,
                                 onUpdateUseWmpProtocol = viewModel::updateUseWmpProtocol,
                                 onUpdateWmpEngineMode = viewModel::updateWmpEngineMode,
-                                onUpdateZkCircuitUrls = viewModel::updateZkCircuitUrls,
                                 onUpdateEngineLocalEnabled = viewModel::updateEngineLocalEnabled,
                                 onUpdateEngineRemoteEnabled = viewModel::updateEngineRemoteEnabled,
                                 onUpdateEngineTenantTokens = viewModel::updateEngineTenantTokens,
@@ -1203,7 +1191,6 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                             onDeleteBackend = viewModel::deleteBackendProfile,
                             onSwitchBackend = viewModel::switchBackend,
                             diipProfile = viewModel.diipProfile,
-                            zkCircuitUrls = viewModel.zkCircuitUrls.collectAsState().value,
                             presentationCount = presentationHistory.size,
                             onDisconnect = viewModel::disconnect,
                             deletingAccount = viewModel.deletingAccount.collectAsState().value,
@@ -1227,8 +1214,6 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                                 onShowCredentialDetails = viewModel::updateShowCredentialDetails,
                                 showDiagnosticMessages = viewModel.showDiagnosticMessages.collectAsState().value,
                                 onShowDiagnosticMessages = viewModel::updateShowDiagnosticMessages,
-                                vegaProfilingEnabled = viewModel.vegaProfilingEnabled.collectAsState().value,
-                                onVegaProfilingEnabled = viewModel::updateVegaProfilingEnabled,
                                 journalMaxEntries = viewModel.journalMaxEntries.collectAsState().value,
                                 onJournalMaxEntries = viewModel::updateJournalMaxEntries,
                             ),
@@ -1295,7 +1280,6 @@ fun LoginScreen(
     wmpEngineMode: org.siros.sdk.wallet.WmpEngineMode,
     wmpSendUrl: String,
     wmpSseUrl: String,
-    zkCircuitUrls: List<String>,
     // The registered backends to pick between before signing in (the
     // pre-login picker materializes a profile into the connection fields).
     backends: List<org.siros.sdk.sample.BackendProfile> = emptyList(),
@@ -1319,7 +1303,6 @@ fun LoginScreen(
     onUpdateEngineUrl: (String) -> Unit,
     onUpdateUseWmpProtocol: (Boolean) -> Unit,
     onUpdateWmpEngineMode: (org.siros.sdk.wallet.WmpEngineMode, String, String) -> Unit,
-    onUpdateZkCircuitUrls: (List<String>) -> Unit,
     onUpdatePreferLocalReaderTrustEvaluation: (Boolean) -> Unit = {},
     onUpdateReaderTrustRootCertificatePem: (String) -> Unit = {},
     onUpdateEngineLocalEnabled: (Boolean) -> Unit = {},
@@ -1341,7 +1324,6 @@ fun LoginScreen(
             wmpEngineMode = wmpEngineMode,
             wmpSendUrl = wmpSendUrl,
             wmpSseUrl = wmpSseUrl,
-            zkCircuitUrls = zkCircuitUrls,
             backends = backends,
             currentBackendId = currentBackendId,
             onSwitchBackend = onSwitchBackend,
@@ -1355,7 +1337,6 @@ fun LoginScreen(
             onUpdateEngineUrl = onUpdateEngineUrl,
             onUpdateUseWmpProtocol = onUpdateUseWmpProtocol,
             onUpdateWmpEngineMode = onUpdateWmpEngineMode,
-            onUpdateZkCircuitUrls = onUpdateZkCircuitUrls,
             onUpdatePreferLocalReaderTrustEvaluation = onUpdatePreferLocalReaderTrustEvaluation,
             onUpdateReaderTrustRootCertificatePem = onUpdateReaderTrustRootCertificatePem,
             onUpdateEngineLocalEnabled = onUpdateEngineLocalEnabled,
@@ -1551,7 +1532,6 @@ fun PreLoginSettingsSheet(
     wmpEngineMode: org.siros.sdk.wallet.WmpEngineMode,
     wmpSendUrl: String,
     wmpSseUrl: String,
-    zkCircuitUrls: List<String>,
     // The registered backends to pick between before signing in (switch
     // materializes the profile into the fields below and disconnects -
     // there is no wallet to disconnect yet, so it just sets the target).
@@ -1568,7 +1548,6 @@ fun PreLoginSettingsSheet(
     onUpdateEngineUrl: (String) -> Unit,
     onUpdateUseWmpProtocol: (Boolean) -> Unit,
     onUpdateWmpEngineMode: (org.siros.sdk.wallet.WmpEngineMode, String, String) -> Unit,
-    onUpdateZkCircuitUrls: (List<String>) -> Unit,
     onUpdatePreferLocalReaderTrustEvaluation: (Boolean) -> Unit = {},
     onUpdateReaderTrustRootCertificatePem: (String) -> Unit = {},
     onUpdateEngineLocalEnabled: (Boolean) -> Unit = {},
@@ -1586,9 +1565,7 @@ fun PreLoginSettingsSheet(
     var editWmpSseUrl by remember { mutableStateOf(wmpSseUrl) }
     fun pushWmpEngineSettings() = onUpdateWmpEngineMode(editWmpEngineMode, editWmpSendUrl, editWmpSseUrl)
     // One URL per line for editing - joined/split at the boundary with
-    // onUpdateZkCircuitUrls rather than storing List<String> as Compose
     // TextField state directly.
-    var editZkCircuitUrls by remember(zkCircuitUrls) { mutableStateOf(zkCircuitUrls.joinToString("\n")) }
     var editReaderTrustRootCertificatePem by remember { mutableStateOf(readerTrustRootCertificatePem) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -1677,18 +1654,6 @@ fun PreLoginSettingsSheet(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
-            OutlinedTextField(
-                value = editZkCircuitUrls,
-                onValueChange = { text ->
-                    editZkCircuitUrls = text
-                    val urls = text.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-                    onUpdateZkCircuitUrls(urls)
-                },
-                label = { Text(stringResource(R.string.settings_zk_circuit_urls)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = false,
-            )
-
             // Transport protocol toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2186,7 +2151,6 @@ fun SettingsTab(
      */
     diipProfile: org.siros.sdk.credentials.interop.DiipProfile =
         org.siros.sdk.credentials.interop.DiipProfile.LATEST,
-    zkCircuitUrls: List<String> = listOf(org.siros.sdk.credentials.ZkCircuitClient.DEFAULT_ZK_CIRCUIT_URL),
     presentationCount: Int,
     onDisconnect: () -> Unit,
     deletingAccount: Boolean = false,
@@ -2275,7 +2239,6 @@ fun SettingsTab(
                         SettingsGeneral(
                             state = state, backendUrl = backendUrl, tenantId = tenantId,
                             useWmpProtocol = useWmpProtocol, diipProfile = diipProfile,
-                            zkCircuitUrls = zkCircuitUrls,
                             wmpEndpoints = wmpEndpoints,
                         )
                         Spacer(modifier = Modifier.height(16.dp))
@@ -2329,7 +2292,6 @@ fun SettingsTab(
                                 wmpEngineMode = connectionEditor.wmpEngineMode,
                                 wmpSendUrl = connectionEditor.wmpSendUrl,
                                 wmpSseUrl = connectionEditor.wmpSseUrl,
-                                zkCircuitUrls = connectionEditor.zkCircuitUrls,
                                 engineLocalEnabled = connectionEditor.engineLocalEnabled,
                                 engineRemoteEnabled = connectionEditor.engineRemoteEnabled,
                                 engineTenantTokens = connectionEditor.engineTenantTokens,
@@ -2338,7 +2300,6 @@ fun SettingsTab(
                                 onUpdateEngineUrl = connectionEditor.onUpdateEngineUrl,
                                 onUpdateUseWmpProtocol = connectionEditor.onUpdateUseWmpProtocol,
                                 onUpdateWmpEngineMode = connectionEditor.onUpdateWmpEngineMode,
-                                onUpdateZkCircuitUrls = connectionEditor.onUpdateZkCircuitUrls,
                                 onUpdateEngineLocalEnabled = connectionEditor.onUpdateEngineLocalEnabled,
                                 onUpdateEngineRemoteEnabled = connectionEditor.onUpdateEngineRemoteEnabled,
                                 onUpdateEngineTenantTokens = connectionEditor.onUpdateEngineTenantTokens,
@@ -2380,12 +2341,8 @@ fun SettingsTab(
                     SettingsSection.REQUEST_POLICY ->
                         RequestPolicyCard(policy = walletPolicy, onChange = onUpdateWalletPolicy)
                     SettingsSection.ZKP -> {
-                        ZkpPolicyCard(policy = walletPolicy, onChange = onUpdateWalletPolicy)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        // The BBS blind-credential vct list (2026-11-16: a
-                        // ZKP-prover concern - which credentials the BBS
-                        // prover may present - moved out of the Credentials
-                        // section per the settings review).
+                        // The BBS blind-credential vct list: which credentials
+                        // the (frozen) BBS issuance path may commit to.
                         BbsCredentialTypesCard(
                             types = credentialExtrasSettings.bbsCredentialTypes,
                             onTypes = credentialExtrasSettings.onBbsCredentialTypes,
@@ -2511,7 +2468,7 @@ private fun SettingsSection.description(): String = when (this) {
     SettingsSection.TRUST -> "Reader (RICAL) and issuer (VICAL) trust; the key storages (WSCD)."
     SettingsSection.CREDENTIALS -> "Consumption policy, BBS types, TS12 transaction data."
     SettingsSection.REQUEST_POLICY -> "Non-disclosure, expected origins, signed requests."
-    SettingsSection.ZKP -> "Circuit-ZK, the proof system, verifier-id types, BBS credentials."
+    SettingsSection.ZKP -> "BBS blind credentials."
     SettingsSection.PROFILES -> "TS12 transaction data; the presentation-behavior profiles."
     SettingsSection.DEVICES -> "This account's wallet instances."
     SettingsSection.DIAGNOSTICS -> "Diagnostic messages, profiling, the error journal's cap."
@@ -2530,7 +2487,6 @@ private fun SettingsGeneral(
     tenantId: String,
     useWmpProtocol: Boolean,
     diipProfile: org.siros.sdk.credentials.interop.DiipProfile,
-    zkCircuitUrls: List<String>,
     wmpEndpoints: List<org.siros.sdk.wallet.WmpEndpointInfo> = emptyList(),
 ) {
     Card(
@@ -2549,7 +2505,6 @@ private fun SettingsGeneral(
             Spacer(modifier = Modifier.height(12.dp))
             SettingsRow(stringResource(R.string.settings_signed_in_as), state.displayName ?: state.userId)
             SettingsRow(stringResource(R.string.settings_backend_url), backendUrl)
-            SettingsRow(stringResource(R.string.settings_zk_circuit_urls), zkCircuitUrls.joinToString(", "))
             SettingsRow(stringResource(R.string.settings_tenant_id), tenantId)
             SettingsRow(stringResource(R.string.settings_credentials_stored), state.credentials.size.toString())
             SettingsRow(stringResource(R.string.settings_app_version), BuildConfig.VERSION_NAME)
@@ -3077,4 +3032,45 @@ fun ErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifie
             Text(stringResource(R.string.error_retry))
         }
     }
+}
+
+/**
+ * The WMP consent ask: who is asking and the claims the verifier will receive. The
+ * demo's own minimal wording - the SDK builds no consent text for this ask.
+ */
+@Composable
+private fun ConsentAskDialog(
+    ask: WalletViewModel.PendingWmpConsentAsk,
+    onAgree: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text("Share with ${ask.verifierName}?") },
+        text = {
+            Column {
+                if (ask.requestedClaims.isEmpty()) {
+                    Text("This verifier asks for no claim values.")
+                } else {
+                    Text("The verifier will receive:")
+                    ask.requestedClaims.forEach { claim ->
+                        Text("• $claim", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                ask.verifierId?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAgree) { Text("Share") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDecline) { Text("Cancel") }
+        },
+    )
 }

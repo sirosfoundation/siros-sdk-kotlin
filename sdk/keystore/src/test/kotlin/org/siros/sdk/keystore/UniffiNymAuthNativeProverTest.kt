@@ -47,11 +47,11 @@ class UniffiNymAuthNativeProverTest {
         }
     }
 
-    private val vega = FakeBinding(NymAuthCircuitZkAdapter.VEGA_SYSTEM)
-    private val lf = FakeBinding(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM)
+    private val vega = FakeBinding(UniffiNymAuthNativeProver.VEGA_SYSTEM)
+    private val lf = FakeBinding(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM)
     private fun prover() = UniffiNymAuthNativeProver(listOf(vega, lf))
 
-    private fun request(system: String = NymAuthCircuitZkAdapter.VEGA_SYSTEM, id: String = "nymauth-vega-mdoc-v1", hash: String = "sha256:aa") =
+    private fun request(system: String = UniffiNymAuthNativeProver.VEGA_SYSTEM, id: String = "nymauth-vega-mdoc-v1", hash: String = "sha256:aa") =
         NymAuthProveRequest(
             system, id, hash, JsonObject(emptyMap()), ByteBuffer.allocate(4).asReadOnlyBuffer(), ByteArray(1), ByteArray(16),
             ByteArray(32), ByteArray(32), "2026-10-20T12:00:00Z", "0000-00-00", "9999-12-31", ByteArray(32), ByteArray(64), ByteArray(32), ByteArray(1),
@@ -76,11 +76,11 @@ class UniffiNymAuthNativeProverTest {
     fun anotherSystemOrCircuitOrArtifactEvictsTheResidentOneFirst() {
         val p = prover()
         prove(p, request())
-        prove(p, request(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1", "sha256:bb"))
+        prove(p, request(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1", "sha256:bb"))
         assertTrue("one native prover at a time", vega.handles.single().closed)
         assertFalse(lf.handles.single().closed)
         // The same id with a new artifact hash is a different circuit: never proved with the stale state.
-        prove(p, request(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1", "sha256:cc"))
+        prove(p, request(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1", "sha256:cc"))
         assertEquals(2, lf.handles.size)
         assertTrue(lf.handles[0].closed)
         assertFalse(lf.handles[1].closed)
@@ -157,14 +157,13 @@ class UniffiNymAuthNativeProverTest {
     }
 
     @Test
-    fun theAdapterReleasesAndRetiresThroughTheResidentProver() = runBlocking {
+    fun theProverReleasesItsResidentCircuit() = runBlocking {
         val p = prover()
         prove(p, request())
-        val adapter = NymAuthCircuitZkAdapter(org.siros.sdk.credentials.ZkCircuitClient(sources = emptyList()), p)
-        adapter.release()
+        p.release()
         assertTrue(vega.handles[0].closed)
         prove(p, request())
-        adapter.retire(org.siros.sdk.credentials.ZkCircuitDescriptor(id = "nymauth-vega-mdoc-v1"))
+        p.releaseCircuit("nymauth-vega-mdoc-v1")
         assertTrue(vega.handles[1].closed)
     }
 
@@ -173,19 +172,19 @@ class UniffiNymAuthNativeProverTest {
     @Test
     fun `the default prover uses the SDK's own implementations`() {
         val p = UniffiNymAuthNativeProver()
-        assertEquals(setOf(NymAuthCircuitZkAdapter.VEGA_SYSTEM, NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM), p.systems)
-        assertEquals("zk-cred-vega", p.implementationFor(NymAuthCircuitZkAdapter.VEGA_SYSTEM))
-        assertEquals("google-longfellow-zk", p.implementationFor(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM))
+        assertEquals(setOf(UniffiNymAuthNativeProver.VEGA_SYSTEM, UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM), p.systems)
+        assertEquals("zk-cred-vega", p.implementationFor(UniffiNymAuthNativeProver.VEGA_SYSTEM))
+        assertEquals("google-longfellow-zk", p.implementationFor(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM))
         assertNull(p.implementationFor("bbs-cd"))
     }
 
     @Test
     fun `withBindings swaps one system's implementation and keeps the others`() {
-        val other = FakeBinding(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, implementation = "other-longfellow")
+        val other = FakeBinding(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, implementation = "other-longfellow")
         val p = UniffiNymAuthNativeProver.withBindings(other)
-        assertEquals("other-longfellow", p.implementationFor(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM))
-        assertEquals("zk-cred-vega", p.implementationFor(NymAuthCircuitZkAdapter.VEGA_SYSTEM))
-        prove(p, request(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1"))
+        assertEquals("other-longfellow", p.implementationFor(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM))
+        assertEquals("zk-cred-vega", p.implementationFor(UniffiNymAuthNativeProver.VEGA_SYSTEM))
+        prove(p, request(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1"))
         assertEquals("the replacement proved", 1, other.proves)
     }
 
@@ -200,12 +199,12 @@ class UniffiNymAuthNativeProverTest {
     @Test
     fun `a system has exactly one implementation`() {
         assertThrows(IllegalArgumentException::class.java) {
-            val twice = listOf(FakeBinding(NymAuthCircuitZkAdapter.VEGA_SYSTEM, "a"), FakeBinding(NymAuthCircuitZkAdapter.VEGA_SYSTEM, "b"))
+            val twice = listOf(FakeBinding(UniffiNymAuthNativeProver.VEGA_SYSTEM, "a"), FakeBinding(UniffiNymAuthNativeProver.VEGA_SYSTEM, "b"))
             UniffiNymAuthNativeProver(twice)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            val a = FakeBinding(NymAuthCircuitZkAdapter.VEGA_SYSTEM, "a")
-            UniffiNymAuthNativeProver.withBindings(a, FakeBinding(NymAuthCircuitZkAdapter.VEGA_SYSTEM, "b"))
+            val a = FakeBinding(UniffiNymAuthNativeProver.VEGA_SYSTEM, "a")
+            UniffiNymAuthNativeProver.withBindings(a, FakeBinding(UniffiNymAuthNativeProver.VEGA_SYSTEM, "b"))
         }
         assertThrows(IllegalArgumentException::class.java) { UniffiNymAuthNativeProver(emptyList()) }
     }
@@ -214,7 +213,7 @@ class UniffiNymAuthNativeProverTest {
     fun `a system without a binding is an unsupported circuit, before anything loads`() {
         val p = UniffiNymAuthNativeProver(listOf(vega))
         try {
-            prove(p, request(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1"))
+            prove(p, request(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1"))
             fail("proved a system it has no binding for")
         } catch (e: NymAuthNativeException) {
             assertEquals(NymAuthNativeErrorKind.UNSUPPORTED_CIRCUIT, e.kind)
@@ -228,17 +227,17 @@ class UniffiNymAuthNativeProverTest {
         // binding answers a system, and must not resurrect the duplicate-system / empty-list checks.
         val mutable = mutableListOf<NymAuthBinding>(vega, lf)
         val p = UniffiNymAuthNativeProver(mutable)
-        val replacement = FakeBinding(NymAuthCircuitZkAdapter.VEGA_SYSTEM, implementation = "swapped-in-after-construction")
+        val replacement = FakeBinding(UniffiNymAuthNativeProver.VEGA_SYSTEM, implementation = "swapped-in-after-construction")
 
         mutable[0] = replacement
         mutable.removeAt(1)
         mutable.clear()
 
-        prove(p, request(NymAuthCircuitZkAdapter.VEGA_SYSTEM))
+        prove(p, request(UniffiNymAuthNativeProver.VEGA_SYSTEM))
         assertEquals("the original binding proved, not the caller's post-construction swap", 1, vega.proves)
         assertEquals(0, replacement.proves)
-        assertEquals("zk-cred-vega or a fake, never the mutated list's entry", vega.implementation, p.implementationFor(NymAuthCircuitZkAdapter.VEGA_SYSTEM))
-        prove(p, request(NymAuthCircuitZkAdapter.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1"))
+        assertEquals("zk-cred-vega or a fake, never the mutated list's entry", vega.implementation, p.implementationFor(UniffiNymAuthNativeProver.VEGA_SYSTEM))
+        prove(p, request(UniffiNymAuthNativeProver.LONGFELLOW_SYSTEM, "nymauth-longfellow-mdoc-v1"))
         assertEquals("longfellow is still served although the caller cleared its list", 1, lf.proves)
     }
 }

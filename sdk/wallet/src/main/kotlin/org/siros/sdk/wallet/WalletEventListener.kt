@@ -2,7 +2,6 @@
 package org.siros.sdk.wallet
 
 import org.siros.sdk.credentials.CredentialAttributeDiff
-import org.siros.sdk.credentials.CircuitZkRuleSet
 import org.siros.sdk.credentials.CredentialMatcher
 import org.siros.sdk.credentials.CredentialUtils
 import org.siros.sdk.credentials.StoredCredential
@@ -33,16 +32,12 @@ data class PresentationRequest(
      * UI then has nothing to let the user select or confirm beyond choosing the credential and sharing or declining, so it can skip its
      * claim-selection and "confirm what is shared" steps.
      *
-     * Derived from the plan, not from [CredentialMatcher.MatchResult.requestedClaims], which is empty for EVERY circuit_zk query: the
-     * legacy `zk-claim-disclosure-v1` function (claims, `mso_mdoc_zk`-style age-over-18) discloses claims that live in the plan's functions.
-     * Fail closed: any other function, an unknown one, an empty plan or a query without a plan keeps every step, as does any query in
-     * another format (which may ask for the whole credential) and an empty request.
+     * Fail closed: any query whose format asks for claims (which may ask for
+     * the whole credential) keeps every step, and an empty request does too.
      */
     val disclosesNoClaims: Boolean
         get() = consentMatchResults.isNotEmpty() && consentMatchResults.all { r ->
-            val plan = r.circuitZkPlan
-            CredentialUtils.isCircuitZkFormat(r.format) && r.requestedClaims.flatten().isEmpty() && plan != null &&
-                plan.functions.isNotEmpty() && plan.functions.all { it.id in NON_DISCLOSING_FUNCTIONS }
+            CredentialUtils.isCircuitZkFormat(r.format) && r.requestedClaims.flatten().isEmpty()
         }
 
     /**
@@ -158,11 +153,6 @@ data class PresentationRequest(
 
         val activeQueryIds = activeFromSets + consentMatchResults.map { it.queryId }.filterNot { it in constrainedQueryIds }
         return consentMatchResults.filter { it.queryId in activeQueryIds }
-    }
-
-    private companion object {
-        /** Rulebook functions whose result is a derived value (a pseudonym, a boolean), never a disclosed claim. */
-        val NON_DISCLOSING_FUNCTIONS = setOf(CircuitZkRuleSet.PSEUDONYM, CircuitZkRuleSet.AGE_CHECK)
     }
 }
 

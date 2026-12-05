@@ -307,13 +307,6 @@ fun DiagnosticsSection(settings: DiagnosticsSettings) {
             checked = settings.showDiagnosticMessages,
             onCheckedChange = settings.onShowDiagnosticMessages,
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        ToggleRow(
-            label = "VEGA proof profiling",
-            description = "prep_prove/prove timing JSONL diagnostics (vega_profiling.jsonl).",
-            checked = settings.vegaProfilingEnabled,
-            onCheckedChange = settings.onVegaProfilingEnabled,
-        )
         Spacer(modifier = Modifier.height(16.dp))
         OutlinedTextField(
             value = capText,

@@ -175,7 +175,6 @@ private fun BackendProfileDialog(
     var backendUrl by remember { mutableStateOf(profile.backendUrl) }
     var tenantId by remember { mutableStateOf(profile.tenantId) }
     var engineUrl by remember { mutableStateOf(profile.engineUrl) }
-    var zkCircuitUrls by remember { mutableStateOf(profile.zkCircuitUrls.joinToString("\n")) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -213,13 +212,6 @@ private fun BackendProfileDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = zkCircuitUrls,
-                    onValueChange = { zkCircuitUrls = it },
-                    label = { Text("ZK circuit URLs (one per line, blank = default)") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         },
         confirmButton = {
@@ -232,10 +224,6 @@ private fun BackendProfileDialog(
                             backendUrl = backendUrl.trim(),
                             tenantId = tenantId.trim().ifBlank { "default" },
                             engineUrl = engineUrl.trim(),
-                            zkCircuitUrls = zkCircuitUrls
-                                .lines()
-                                .map(String::trim)
-                                .filter(String::isNotEmpty),
                         )
                     )
                 },

@@ -63,7 +63,7 @@ internal fun credentialSetChoiceIsValid(
 
 /**
  * For each of [selectedIds], the single ACTIVE query (a member of [activeQueries]) whose
- * `requestedClaims`/`circuitZkPlan` should govern what is disclosed/proved for it - needed because
+ * `requestedClaims` should govern what is disclosed for it - needed because
  * `onCredentialSelectionRequired` only reports bare credential ids, never which query the consent
  * screen resolved each one against (see PresentationConsentScreen.kt's `onAccept`, which flattens
  * to `List<Long>`). Usually trivial: a credential id is normally the candidate of exactly one
@@ -86,49 +86,9 @@ internal fun resolveActiveQueryPerCredential(
     for (id in selectedIds) {
         val candidates = activeQueries.filter { r -> r.candidates.any { it.id == id } }
         if (candidates.isEmpty()) return null
-        val distinctAnswers = candidates.distinctBy { it.requestedClaims to it.circuitZkPlan }
+        val distinctAnswers = candidates.distinctBy { it.requestedClaims }
         if (distinctAnswers.size > 1) return null
         result[id] = candidates.first()
     }
     return result
-}
-
-/**
- * The credential for EACH query of a zkp_req request that [selectedIds] actually answers - not
- * necessarily every query in [results]: a required `credential_sets` entry with several
- * alternatives only needs the ONE the consent step resolved, and [selectedIds] only carries
- * credentials for the queries that step decided were active (see
- * [PresentationRequest.activeConsentMatchResults]) - requiring a pick for every OTHER,
- * deliberately-unchosen alternative too (as this used to, by iterating every entry of [results]
- * rather than just the answered ones) wrongly refused a perfectly valid choice.
- * [credentialSets]/[satisfiableOptions] are cross-checked via [credentialSetChoiceIsValid]: null
- * when the answered queries are not exactly one whole option per credential_sets entry - including
- * the case where the same credential happens to satisfy two different alternatives at once, which
- * looks answerable here but is never a valid single choice.
- */
-internal fun circuitZkSelectionByQuery(
-    results: List<CredentialMatcher.MatchResult>,
-    selectedIds: List<Long>,
-    credentialSets: List<CredentialMatcher.CredentialSetQuery>? = null,
-    satisfiableOptions: List<CredentialMatcher.SatisfiableOption> = emptyList(),
-): List<Pair<CredentialMatcher.MatchResult, Long>>? {
-    if (selectedIds.isEmpty()) return null
-    val selected = selectedIds.toSet()
-    val active = results.filter { r -> r.candidates.any { it.id in selected } }
-    if (active.isEmpty()) return null
-    val allQueryIds = results.map { it.queryId }.toSet()
-    if (!credentialSetChoiceIsValid(credentialSets, satisfiableOptions, allQueryIds, active.map { it.queryId }.toSet())) return null
-    // In query order, prefer a credential no earlier query already took - "one credential may
-    // answer several queries" is the fallback for when there are not enough distinct ones to go
-    // around, not the default: with two credentials that both match both of two queries, the two
-    // queries get answered by two DIFFERENT credentials (not query 1 silently exhausting every
-    // query's answer with the same single credential, leaving the second one never actually used).
-    val used = HashSet<Long>()
-    return active.map { r ->
-        val id = selectedIds.firstOrNull { id -> id !in used && r.candidates.any { it.id == id } }
-            ?: selectedIds.firstOrNull { id -> r.candidates.any { it.id == id } }
-            ?: return null
-        used += id
-        r to id
-    }
 }
