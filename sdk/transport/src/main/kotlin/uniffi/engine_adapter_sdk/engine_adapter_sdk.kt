@@ -4600,6 +4600,12 @@ data class VpParams (
      */
     var `transactionData`: List<kotlin.String>, 
     /**
+     * The DCQL query as raw JSON text, when the request carried one —
+     * the presenter's transaction-data binding validates the entries'
+     * credential_ids against it (wmp-openid4x §3.2.5).
+     */
+    var `dcqlQuery`: kotlin.String?, 
+    /**
      * The transport's selection handle, as the match answer carried
      * it (WMP OpenID4x 3.2.3.1): passed through unchanged.
      */
@@ -4636,6 +4642,7 @@ public object FfiConverterTypeVpParams: FfiConverterRustBuffer<VpParams> {
             FfiConverterString.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypeVpVerifiedRequest.read(buf),
             FfiConverterOptionalTypeVpResponseEncryption.read(buf),
         )
@@ -4650,6 +4657,7 @@ public object FfiConverterTypeVpParams: FfiConverterRustBuffer<VpParams> {
             FfiConverterString.allocationSize(value.`verifierJwkThumbprint`) +
             FfiConverterString.allocationSize(value.`verifierSessionId`) +
             FfiConverterSequenceString.allocationSize(value.`transactionData`) +
+            FfiConverterOptionalString.allocationSize(value.`dcqlQuery`) +
             FfiConverterOptionalString.allocationSize(value.`selectionHandle`) +
             FfiConverterOptionalTypeVpVerifiedRequest.allocationSize(value.`verifiedRequest`) +
             FfiConverterOptionalTypeVpResponseEncryption.allocationSize(value.`responseEncryption`)
@@ -4664,6 +4672,7 @@ public object FfiConverterTypeVpParams: FfiConverterRustBuffer<VpParams> {
             FfiConverterString.write(value.`verifierJwkThumbprint`, buf)
             FfiConverterString.write(value.`verifierSessionId`, buf)
             FfiConverterSequenceString.write(value.`transactionData`, buf)
+            FfiConverterOptionalString.write(value.`dcqlQuery`, buf)
             FfiConverterOptionalString.write(value.`selectionHandle`, buf)
             FfiConverterOptionalTypeVpVerifiedRequest.write(value.`verifiedRequest`, buf)
             FfiConverterOptionalTypeVpResponseEncryption.write(value.`responseEncryption`, buf)
