@@ -6677,10 +6677,11 @@ public final class uniffi/engine_adapter_sdk/VerifierInfo$Companion {
 
 public final class uniffi/engine_adapter_sdk/VpParams {
 	public static final field Companion Luniffi/engine_adapter_sdk/VpParams$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component10 ()Luniffi/engine_adapter_sdk/VpVerifiedRequest;
-	public final fun component11 ()Luniffi/engine_adapter_sdk/VpResponseEncryption;
+	public final fun component10 ()Ljava/lang/String;
+	public final fun component11 ()Luniffi/engine_adapter_sdk/VpVerifiedRequest;
+	public final fun component12 ()Luniffi/engine_adapter_sdk/VpResponseEncryption;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/util/List;
@@ -6689,10 +6690,11 @@ public final class uniffi/engine_adapter_sdk/VpParams {
 	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ljava/util/List;
 	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)Luniffi/engine_adapter_sdk/VpParams;
-	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/VpParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/VpParams;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)Luniffi/engine_adapter_sdk/VpParams;
+	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/VpParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/VpParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAudience ()Ljava/lang/String;
+	public final fun getDcqlQuery ()Ljava/lang/String;
 	public final fun getFlowId ()Ljava/lang/String;
 	public final fun getNonce ()Ljava/lang/String;
 	public final fun getResponseEncryption ()Luniffi/engine_adapter_sdk/VpResponseEncryption;
@@ -6705,6 +6707,7 @@ public final class uniffi/engine_adapter_sdk/VpParams {
 	public final fun getVerifierSessionId ()Ljava/lang/String;
 	public fun hashCode ()I
 	public final fun setAudience (Ljava/lang/String;)V
+	public final fun setDcqlQuery (Ljava/lang/String;)V
 	public final fun setFlowId (Ljava/lang/String;)V
 	public final fun setNonce (Ljava/lang/String;)V
 	public final fun setResponseEncryption (Luniffi/engine_adapter_sdk/VpResponseEncryption;)V
