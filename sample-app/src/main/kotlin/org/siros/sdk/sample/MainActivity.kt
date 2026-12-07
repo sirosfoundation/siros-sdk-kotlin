@@ -1223,6 +1223,15 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                             onUpdateReaderTrustRootCertificatePem = viewModel::updateReaderTrustRootCertificatePem,
                             walletPolicy = viewModel.walletPolicy.collectAsState().value,
                             onUpdateWalletPolicy = viewModel::updateWalletPolicy,
+                            // The Profiles bundle (the 2026-11-16 review's third
+                            // section): TS12 transaction data. Unwired at this
+                            // call site until now — the toggle rendered at its
+                            // false default with the null-handler no-op, and the
+                            // transaction log never showed (found live in the
+                            // operator's device test, 2026-12-07).
+                            transactionDataEnabled = viewModel.transactionDataEnabled.collectAsState().value,
+                            onUpdateTransactionDataEnabled = viewModel::updateTransactionDataEnabled,
+                            onShowTransactionLog = viewModel::openTransactionLog,
                         )
                             WalletDestination.Credentials -> CredentialsTab(
                             state = state,
