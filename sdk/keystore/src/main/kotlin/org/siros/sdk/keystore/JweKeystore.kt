@@ -15,7 +15,6 @@ import com.nimbusds.jose.Payload
 import com.nimbusds.jose.crypto.AESDecrypter
 import com.nimbusds.jose.crypto.AESEncrypter
 import com.nimbusds.jose.crypto.ECDSASigner
-import com.nimbusds.jose.jwk.Curve
 import com.nimbusds.jose.jwk.ECKey
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator
 import com.nimbusds.jwt.JWTClaimsSet
@@ -559,7 +558,9 @@ class JweKeystore(
 
     override suspend fun generateKey(algorithm: String): String = mutex.withLock {
         requireUnlocked()
-        val keyWithId = registerNewKey()
+        // The curve the caller asked for; an algorithm this keystore cannot
+        // make is refused, never answered with a key on another curve.
+        val keyWithId = registerNewKey(EcCurve.fromJwsAlgorithm(algorithm))
         Timber.d("Generated key: ${keyWithId.keyID}")
         keyWithId.keyID
     }
@@ -719,7 +720,7 @@ class JweKeystore(
         requireUnlocked()
         val key = keys[keyId] ?: throw KeystoreException("Key not found: $keyId")
         val signer = ECDSASigner(key)
-        val header = JWSHeader.Builder(JWSAlgorithm.ES256).keyID(keyId).build()
+        val header = JWSHeader.Builder(jwsAlgorithmOf(key)).keyID(keyId).build()
         val jwsObject = com.nimbusds.jose.JWSObject(header, Payload(payload))
         jwsObject.sign(signer)
         jwsObject.serialize().toByteArray(Charsets.UTF_8)
@@ -728,18 +729,27 @@ class JweKeystore(
     override suspend fun signJwsSignature(keyId: String, signingInput: ByteArray, algorithm: String): ByteArray = mutex.withLock {
         requireUnlocked()
         val key = keys[keyId] ?: throw KeystoreException("Key not found: $keyId")
+        // The engine built the header naming [algorithm]; a key on another
+        // curve would answer a signature that header does not describe.
+        val curve = EcCurve.of(key)
+        if (!curve.jwsAlgorithm.equals(algorithm, ignoreCase = true)) {
+            throw KeystoreException(
+                "Key $keyId signs ${curve.jwsAlgorithm}, not the requested $algorithm",
+                errorCode = "unsupported_algorithm",
+            )
+        }
         // The input is signed AS GIVEN (the engine built the proof's
         // `header.payload` ASCII), never re-encoded into a JWS the way [sign]
-        // does. JCA's SHA256withECDSA answers DER; ES256's wire form is the
-        // 64-byte concat, transcoded with the same helper ECDSASigner uses -
-        // so the answer is the raw JOSE signature, not a serialization.
-        val der = java.security.Signature.getInstance("SHA256withECDSA").apply {
+        // does. JCA answers DER; the JOSE wire form is the fixed-length
+        // concat, transcoded with the same helper ECDSASigner uses - so the
+        // answer is the raw JOSE signature, not a serialization.
+        val der = java.security.Signature.getInstance(curve.jcaSignature).apply {
             initSign(key.toECPrivateKey())
             update(signingInput)
         }.sign()
         com.nimbusds.jose.crypto.impl.ECDSA.transcodeSignatureToConcat(
             der,
-            com.nimbusds.jose.crypto.impl.ECDSA.getSignatureByteArrayLength(JWSAlgorithm.ES256),
+            com.nimbusds.jose.crypto.impl.ECDSA.getSignatureByteArrayLength(curve.jws),
         )
     }
 
@@ -843,7 +853,7 @@ class JweKeystore(
         converted.forEach { (k, v) -> claimsBuilder.claim(k, v) }
         val claims = claimsBuilder.build()
 
-        val headerBuilder = JWSHeader.Builder(JWSAlgorithm.ES256)
+        val headerBuilder = JWSHeader.Builder(jwsAlgorithmOf(key))
             .type(com.nimbusds.jose.JOSEObjectType("openid4vci-proof+jwt"))
         if (did != null) {
             headerBuilder.keyID(didJwkKeyId(did))
@@ -869,7 +879,7 @@ class JweKeystore(
         requireUnlocked()
         val key = keys[keyId] ?: throw KeystoreException("Key not found: $keyId")
 
-        val header = JWSHeader.Builder(JWSAlgorithm.ES256)
+        val header = JWSHeader.Builder(jwsAlgorithmOf(key))
             .type(com.nimbusds.jose.JOSEObjectType(typ))
             .jwk(key.toPublicJWK())
             .build()
@@ -897,7 +907,7 @@ class JweKeystore(
         requireUnlocked()
         val key = keys[keyId] ?: throw KeystoreException("Key not found: $keyId")
 
-        val header = JWSHeader.Builder(JWSAlgorithm.ES256)
+        val header = JWSHeader.Builder(jwsAlgorithmOf(key))
             .type(com.nimbusds.jose.JOSEObjectType("dpop+jwt"))
             .jwk(key.toPublicJWK())
             .build()
@@ -917,7 +927,7 @@ class JweKeystore(
             .jwtID(UUID.randomUUID().toString())
             .build()
 
-        val header = JWSHeader.Builder(JWSAlgorithm.ES256)
+        val header = JWSHeader.Builder(jwsAlgorithmOf(key))
             .keyID(key.keyID)
             .build()
 
@@ -991,14 +1001,14 @@ class JweKeystore(
             .digest(sdJwtPresentation.toByteArray(Charsets.US_ASCII))
         val sdHash = Base64.getUrlEncoder().withoutPadding().encodeToString(sdHashBytes)
 
-        // KB-JWT header: `typ: "kb+jwt"`, `alg: "ES256"`, and the holder key.
+        // KB-JWT header: `typ: "kb+jwt"`, the holder key's own `alg`, and the holder key.
         // When the credential binds the holder by value (`cnf.jwk`) the key
         // goes in the header as a JWK with any private material stripped -
         // RFC 9901 plus real-world interop. When it binds by name (`cnf.kid`,
         // which is what DIIP requires), the KB-JWT names the same
         // verification method instead of re-embedding the key.
         val bindsByKid = cnf?.get("jwk") == null && cnfKid != null
-        val kbHeaderBuilder = JWSHeader.Builder(JWSAlgorithm.ES256)
+        val kbHeaderBuilder = JWSHeader.Builder(jwsAlgorithmOf(key))
             .type(com.nimbusds.jose.JOSEObjectType("kb+jwt"))
         if (bindsByKid) {
             kbHeaderBuilder.keyID(cnfKid)
@@ -1283,7 +1293,7 @@ class JweKeystore(
                                             ?: defaultDidFor(ecKey),
                                     ),
                                 )
-                                put("alg", kotlinx.serialization.json.JsonPrimitive("ES256"))
+                                put("alg", kotlinx.serialization.json.JsonPrimitive(EcCurve.of(ecKey).jwsAlgorithm))
                                 // Export public key as JWK
                                 val pubJwk = json.parseToJsonElement(ecKey.toPublicJWK().toJSONString())
                                 put("publicKey", pubJwk)
@@ -1618,8 +1628,8 @@ class JweKeystore(
     }
 
     override fun listKeys(): List<KeyInfo> {
-        return keys.map { (id, _) ->
-            KeyInfo(keyId = id, algorithm = "ES256", createdAt = 0)
+        return keys.map { (id, key) ->
+            KeyInfo(keyId = id, algorithm = EcCurve.of(key).jwsAlgorithm, createdAt = 0)
         }
     }
 
@@ -1758,7 +1768,7 @@ class JweKeystore(
             .claim("key_storage", listOf("iso_18045_basic"))
             .build()
 
-        val header = JWSHeader.Builder(JWSAlgorithm.ES256)
+        val header = JWSHeader.Builder(jwsAlgorithmOf(signingKey))
             .type(com.nimbusds.jose.JOSEObjectType("key-attestation+jwt"))
             .jwk(signingKey.toPublicJWK())
             .build()
@@ -1771,6 +1781,9 @@ class JweKeystore(
     private fun requireUnlocked() {
         if (!isUnlocked) throw KeystoreException("Keystore is locked")
     }
+
+    /** The JWS `alg` of [key], from its own curve. */
+    private fun jwsAlgorithmOf(key: ECKey): JWSAlgorithm = EcCurve.of(key).jws
 
     /**
      * Pick the key to sign a presentation with. See
@@ -1808,11 +1821,16 @@ class JweKeystore(
     }
 
     /**
-     * Generate a key pair, name it per [didKeyVersion], and add it to the
-     * in-memory state. The caller is already holding [mutex].
+     * Generate a key pair on [curve], name it per [didKeyVersion], and add it
+     * to the in-memory state. The caller is already holding [mutex].
+     *
+     * The paths that do not name an algorithm (proofs with no key yet, batch
+     * keypairs, key attestations) still make P-256 keys: the engine-driven
+     * choice of the holder key's algorithm (wallet-core's
+     * `SigningKeyParams.algorithm`) is not released yet.
      */
-    private fun registerNewKey(): ECKey {
-        val ecKey = ECKeyGenerator(Curve.P_256).generate()
+    private fun registerNewKey(curve: EcCurve = EcCurve.P256): ECKey {
+        val ecKey = ECKeyGenerator(curve.nimbusCurve).generate()
         val publicJwk = json.parseToJsonElement(ecKey.toPublicJWK().toJSONString())
             as kotlinx.serialization.json.JsonObject
         val identity = deriveKeypairIdentity(
@@ -1831,10 +1849,6 @@ class JweKeystore(
     internal fun didForKid(kid: String): String? = keyDids[kid]
 
     /**
-     * Compute the did:key identifier for a P-256 EC key.
-     * Format: did:key:zDn... (Multicodec 0x1200 for P-256 public key, base58btc).
-     */
-    /**
      * The DID a key pair is published under when nothing has recorded one -
      * whichever identifier [didKeyVersion] names keys by.
      */
@@ -1845,15 +1859,25 @@ class JweKeystore(
             computeDidKey(key)
         }
 
-    private fun computeDidKey(ecKey: ECKey): String {
+    /**
+     * The did:key identifier of an EC key: the multicodec of its curve
+     * (`p256-pub` 0x1200, `p384-pub` 0x1201), then the compressed point,
+     * base58btc (`did:key:zDn...` for P-256, `did:key:z82...` for P-384).
+     */
+    internal fun computeDidKey(ecKey: ECKey): String {
+        val curve = EcCurve.of(ecKey)
         val pub = ecKey.toECPublicKey()
-        // Compressed point: 0x02/0x03 prefix + 32-byte x coordinate
-        val xBytes = unsignedBigIntBytes(pub.w.affineX, 32)
+        // Compressed point: 0x02/0x03 prefix + the x coordinate at the curve's width
+        val xBytes = unsignedBigIntBytes(pub.w.affineX, curve.scalarBytes)
         val prefix: Byte = if (pub.w.affineY.testBit(0)) 0x03 else 0x02
         val compressed = byteArrayOf(prefix) + xBytes
-        // Multicodec varint for P-256 public key: 0x80, 0x24
-        val multicodec = byteArrayOf(0x80.toByte(), 0x24) + compressed
-        return "did:key:z${base58Btc(multicodec)}"
+        return "did:key:z${base58Btc(didKeyMulticodec(curve) + compressed)}"
+    }
+
+    /** The unsigned-varint multicodec prefix of a did:key public key on [curve]. */
+    private fun didKeyMulticodec(curve: EcCurve): ByteArray = when (curve) {
+        EcCurve.P256 -> byteArrayOf(0x80.toByte(), 0x24) // p256-pub, 0x1200
+        EcCurve.P384 -> byteArrayOf(0x81.toByte(), 0x24) // p384-pub, 0x1201
     }
 
     /** Convert BigInteger to fixed-size unsigned byte array (big-endian, zero-padded). */

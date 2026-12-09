@@ -94,7 +94,8 @@ class AndroidKeystoreSignerTest {
 
         override fun newSignature(alias: String): Signature {
             signedOn = Thread.currentThread().name
-            return Signature.getInstance("SHA256withECDSA").apply { initSign(entries.getValue(alias).keyPair.private) }
+            // As SystemAndroidKeyStore: the digest follows the key's curve.
+            return Signature.getInstance(EcCurve.of(publicKey(alias)).jcaSignature).apply { initSign(entries.getValue(alias).keyPair.private) }
         }
 
         override fun aliases(): List<String> = entries.keys.toList() + foreignAliases
@@ -108,6 +109,12 @@ class AndroidKeystoreSignerTest {
         fun seedLegacyKey(alias: String, methods: Set<AuthenticationMethod> = emptySet()) {
             val keyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
             entries[alias] = Entry(SecurityLevel.STRONGBOX, methods, keyPair)
+        }
+
+        /** Seeds a TEE key on [jcaCurve] under [alias], as a key made on another curve would exist. */
+        fun seedKey(alias: String, jcaCurve: String) {
+            val keyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(jcaCurve)) }.generateKeyPair()
+            entries[alias] = Entry(SecurityLevel.TRUSTED_ENVIRONMENT, emptySet(), keyPair)
         }
     }
 
@@ -453,7 +460,7 @@ class AndroidKeystoreSignerTest {
         val data = "DeviceAuthentication".toByteArray()
         val raw = s.sign(id, data)
         assertEquals(64, raw.size)
-        assertTrue(BigInteger(1, raw.copyOfRange(32, 64)) <= EcdsaSignatures.P256_ORDER.shiftRight(1))
+        assertTrue(BigInteger(1, raw.copyOfRange(32, 64)) <= EcCurve.P256.order.shiftRight(1))
         val jwk = Json.parseToJsonElement(String(s.exportPublicKey(id))) as JsonObject
         val x = Base64.getUrlDecoder().decode((jwk["x"] as JsonPrimitive).content)
         val y = Base64.getUrlDecoder().decode((jwk["y"] as JsonPrimitive).content)
@@ -465,9 +472,33 @@ class AndroidKeystoreSignerTest {
         val ok = Signature.getInstance("SHA256withECDSA").run {
             initVerify(publicKey)
             update(data)
-            verify(EcdsaSignatures.rawToDer(raw))
+            verify(EcdsaSignatures.rawToDer(raw, EcCurve.P256))
         }
         assertTrue(ok)
+    }
+
+    @Test
+    fun aP384Key_isListedAsEs384_andSignsWith96ByteSha384Signatures() = runTest {
+        val b = FakeBackend()
+        val s = signer(b)
+        val p256 = s.generateKey("ES256")
+        val p384 = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        b.seedKey(AndroidKeystoreSigner.DEFAULT_ALIAS_PREFIX + p384, "secp384r1")
+
+        assertEquals(mapOf(p256 to "ES256", p384 to "ES384"), s.listKeys().associate { it.keyId to it.algorithm })
+
+        val data = "DeviceAuthentication".toByteArray()
+        val raw = s.sign(p384, data)
+        assertEquals(96, raw.size)
+        assertTrue(BigInteger(1, raw.copyOfRange(48, 96)) <= EcCurve.P384.order.shiftRight(1))
+        val ok = Signature.getInstance("SHA384withECDSA").run {
+            initVerify(b.publicKey(AndroidKeystoreSigner.DEFAULT_ALIAS_PREFIX + p384))
+            update(data)
+            verify(EcdsaSignatures.rawToDer(raw, EcCurve.P384))
+        }
+        assertTrue(ok)
+        val jwk = Json.parseToJsonElement(String(s.exportPublicKey(p384))) as JsonObject
+        assertEquals("P-384", (jwk["crv"] as JsonPrimitive).content)
     }
 
     @Test

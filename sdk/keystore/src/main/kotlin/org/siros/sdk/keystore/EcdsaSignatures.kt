@@ -9,73 +9,71 @@ import kotlinx.serialization.json.buildJsonObject
 import org.siros.sdk.credentials.KeystoreException
 
 /**
- * P-256 ECDSA signature encodings: the DER `ECDSA-Sig-Value` that `java.security.Signature` and the Android Keystore
- * produce, and the raw `r || s` (32 + 32 bytes) that JWS (RFC 7518 §3.4) and COSE (RFC 9053 §2.1) carry and that
- * [Signer.sign] returns.
+ * ECDSA signature encodings for any [EcCurve]: the DER `ECDSA-Sig-Value` that `java.security.Signature` and the
+ * Android Keystore produce, and the raw `r || s` (two scalars of [EcCurve.scalarBytes] each: 64 bytes for P-256, 96 for
+ * P-384) that JWS (RFC 7518 §3.4) and COSE (RFC 9053 §2.1) carry and that [Signer.sign] returns. The curve is always
+ * passed in or read from the key, never assumed.
  */
 internal object EcdsaSignatures {
 
-    /** The order n of the P-256 group. */
-    val P256_ORDER: BigInteger =
-        BigInteger("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
-
-    private val HALF_ORDER: BigInteger = P256_ORDER.shiftRight(1)
-
-    private const val SCALAR_BYTES = 32
-
     /**
-     * The raw `r || s` of a DER P-256 signature, with `s` in the lower half of the group order (`s' = n - s` when
+     * The raw `r || s` of a DER signature on [curve], with `s` in the lower half of the group order (`s' = n - s` when
      * `s > n/2`). Both forms verify; the low one is the canonical form some verifiers and circuits insist on, so this
      * signer never hands out the other.
      *
-     * @throws KeystoreException when [der] is not a well-formed P-256 `ECDSA-Sig-Value`.
+     * @throws KeystoreException when [der] is not a well-formed `ECDSA-Sig-Value` on [curve].
      */
-    fun derToRawLowS(der: ByteArray): ByteArray {
-        val (r, s) = parseDer(der)
-        val sLow = if (s > HALF_ORDER) P256_ORDER - s else s
-        return fixed(r) + fixed(sLow)
+    fun derToRawLowS(der: ByteArray, curve: EcCurve): ByteArray {
+        val (r, s) = parseDer(der, curve)
+        val sLow = if (s > curve.order.shiftRight(1)) curve.order - s else s
+        return fixed(r, curve) + fixed(sLow, curve)
     }
 
-    /** The DER `ECDSA-Sig-Value` of a raw 64-byte `r || s` (for verifying with `java.security`). */
-    fun rawToDer(raw: ByteArray): ByteArray {
-        require(raw.size == 2 * SCALAR_BYTES) { "A P-256 signature is 64 bytes, not ${raw.size}" }
-        val r = derInteger(BigInteger(1, raw.copyOfRange(0, SCALAR_BYTES)))
-        val s = derInteger(BigInteger(1, raw.copyOfRange(SCALAR_BYTES, 2 * SCALAR_BYTES)))
+    /** The DER `ECDSA-Sig-Value` of a raw `r || s` on [curve] (for verifying with `java.security`). */
+    fun rawToDer(raw: ByteArray, curve: EcCurve): ByteArray {
+        val n = curve.scalarBytes
+        require(raw.size == 2 * n) { "A ${curve.jwkCrv} signature is ${2 * n} bytes, not ${raw.size}" }
+        val r = derInteger(BigInteger(1, raw.copyOfRange(0, n)))
+        val s = derInteger(BigInteger(1, raw.copyOfRange(n, 2 * n)))
         val body = r + s
         return byteArrayOf(0x30, body.size.toByte()) + body
     }
 
     /**
-     * The public JWK (RFC 7518 §6.2.1) of a P-256 key: `kty`, `crv`, `x`, `y`, coordinates 32 bytes each, and `kid`
-     * when given. `WscdKeystoreAdapter` embeds this JWK unchanged into a credential proof, and
-     * `SirosWallet.extractProofKeyId` reads [kid] back from it to recover the holder key a multi-key mdoc batch was
-     * proved with - omitting it loses that binding.
+     * The public JWK (RFC 7518 §6.2.1) of an EC key: `kty`, `crv` (the key's own curve), `x`, `y` (each
+     * [EcCurve.scalarBytes] long), and `kid` when given. `WscdKeystoreAdapter` embeds this JWK unchanged into a
+     * credential proof, and `SirosWallet.extractProofKeyId` reads [kid] back from it to recover the holder key a
+     * multi-key mdoc batch was proved with - omitting it loses that binding.
      *
      * [kid] is JSON-escaped (via [buildJsonObject], not raw string interpolation): the key id a custom `newAlias`
      * produces is not guaranteed to be a clean UUID, and an unescaped `"` would corrupt the exported JSON while a
      * `\` could silently change the decoded id and break the proof's key binding.
+     *
+     * @throws KeystoreException `unsupported_algorithm` when the key is not on a supported [EcCurve].
      */
     fun publicJwk(key: ECPublicKey, kid: String? = null): String {
+        val curve = EcCurve.of(key)
         val enc = Base64.getUrlEncoder().withoutPadding()
-        val x = enc.encodeToString(fixed(key.w.affineX))
-        val y = enc.encodeToString(fixed(key.w.affineY))
+        val x = enc.encodeToString(fixed(key.w.affineX, curve))
+        val y = enc.encodeToString(fixed(key.w.affineY, curve))
         return buildJsonObject {
             put("kty", JsonPrimitive("EC"))
-            put("crv", JsonPrimitive("P-256"))
+            put("crv", JsonPrimitive(curve.jwkCrv))
             put("x", JsonPrimitive(x))
             put("y", JsonPrimitive(y))
             if (kid != null) put("kid", JsonPrimitive(kid))
         }.toString()
     }
 
-    /** [value] as exactly 32 big-endian bytes. */
-    private fun fixed(value: BigInteger): ByteArray {
+    /** [value] as exactly [EcCurve.scalarBytes] big-endian bytes. */
+    private fun fixed(value: BigInteger, curve: EcCurve): ByteArray {
+        val n = curve.scalarBytes
         val bytes = value.toByteArray()
         return when {
-            bytes.size == SCALAR_BYTES -> bytes
-            bytes.size == SCALAR_BYTES + 1 && bytes[0] == 0.toByte() -> bytes.copyOfRange(1, bytes.size)
-            bytes.size < SCALAR_BYTES -> ByteArray(SCALAR_BYTES - bytes.size) + bytes
-            else -> throw KeystoreException("A P-256 scalar does not fit in 32 bytes", errorCode = "invalid_signature")
+            bytes.size == n -> bytes
+            bytes.size == n + 1 && bytes[0] == 0.toByte() -> bytes.copyOfRange(1, bytes.size)
+            bytes.size < n -> ByteArray(n - bytes.size) + bytes
+            else -> throw KeystoreException("A ${curve.jwkCrv} scalar does not fit in $n bytes", errorCode = "invalid_signature")
         }
     }
 
@@ -84,9 +82,12 @@ internal object EcdsaSignatures {
         return byteArrayOf(0x02, bytes.size.toByte()) + bytes
     }
 
-    /** `SEQUENCE { INTEGER r, INTEGER s }`, strict DER: short-form lengths (a P-256 signature is at most 72 bytes), minimal integers. */
-    private fun parseDer(der: ByteArray): Pair<BigInteger, BigInteger> {
-        fun bad(): Nothing = throw KeystoreException("Not a DER P-256 ECDSA signature", errorCode = "invalid_signature")
+    /**
+     * `SEQUENCE { INTEGER r, INTEGER s }`, strict DER: short-form lengths (a P-384 signature is at most 104 bytes, so
+     * every supported curve fits), minimal integers, `0 < r, s < n`.
+     */
+    private fun parseDer(der: ByteArray, curve: EcCurve): Pair<BigInteger, BigInteger> {
+        fun bad(): Nothing = throw KeystoreException("Not a DER ${curve.jwkCrv} ECDSA signature", errorCode = "invalid_signature")
         if (der.size < 8 || der[0] != 0x30.toByte()) bad()
         val seqLen = der[1].toInt() and 0xFF
         if (seqLen >= 0x80 || seqLen != der.size - 2) bad()
@@ -94,7 +95,7 @@ internal object EcdsaSignatures {
         fun integer(): BigInteger {
             if (pos + 2 > der.size || der[pos] != 0x02.toByte()) bad()
             val len = der[pos + 1].toInt() and 0xFF
-            if (len == 0 || len > SCALAR_BYTES + 1 || pos + 2 + len > der.size) bad()
+            if (len == 0 || len > curve.scalarBytes + 1 || pos + 2 + len > der.size) bad()
             val bytes = der.copyOfRange(pos + 2, pos + 2 + len)
             if (bytes[0].toInt() and 0x80 != 0) bad() // negative
             if (bytes.size > 1 && bytes[0] == 0.toByte() && bytes[1].toInt() and 0x80 == 0) bad() // not minimal (DER)
@@ -104,7 +105,7 @@ internal object EcdsaSignatures {
         val r = integer()
         val s = integer()
         if (pos != der.size) bad()
-        if (r.signum() == 0 || s.signum() == 0 || r >= P256_ORDER || s >= P256_ORDER) bad()
+        if (r.signum() == 0 || s.signum() == 0 || r >= curve.order || s >= curve.order) bad()
         return r to s
     }
 }

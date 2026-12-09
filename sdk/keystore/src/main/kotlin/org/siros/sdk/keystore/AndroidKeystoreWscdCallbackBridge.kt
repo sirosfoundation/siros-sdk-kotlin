@@ -125,7 +125,8 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
             signature.update(data)
             signature.sign()
         }
-        return EcdsaSignatures.derToRawLowS(der)
+        val curve = wrapPlatformExceptions("publicKey $alias") { EcCurve.of(backend.publicKey(alias)) }
+        return EcdsaSignatures.derToRawLowS(der, curve)
     }
 
     override fun aliases(): List<String> = wrapPlatformExceptions("aliases") { backend.aliases() }

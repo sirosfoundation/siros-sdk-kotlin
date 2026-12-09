@@ -21,12 +21,12 @@ import org.siros.sdk.credentials.KeystoreException
 class EcdsaSignaturesFuzzTest {
 
     private val random = Random(20261026)
-    private val halfOrder = EcdsaSignatures.P256_ORDER.shiftRight(1)
+    private val halfOrder = EcCurve.P256.order.shiftRight(1)
 
     /** Accepted only if it is exactly the strict DER of an (r, s) in range, and maps to 64 canonical bytes. */
     private fun check(input: ByteArray) {
         val raw = try {
-            EcdsaSignatures.derToRawLowS(input)
+            EcdsaSignatures.derToRawLowS(input, EcCurve.P256)
         } catch (e: KeystoreException) {
             assertEquals("invalid_signature", e.errorCode)
             return
@@ -37,13 +37,13 @@ class EcdsaSignaturesFuzzTest {
         assertEquals(64, raw.size)
         val r = BigInteger(1, raw.copyOfRange(0, 32))
         val s = BigInteger(1, raw.copyOfRange(32, 64))
-        assertTrue(r.signum() > 0 && r < EcdsaSignatures.P256_ORDER)
+        assertTrue(r.signum() > 0 && r < EcCurve.P256.order)
         assertTrue(s.signum() > 0 && s <= halfOrder)
         // The input must be the strict DER of (r, s) or of (r, n - s): nothing looser was accepted.
-        val lowDer = EcdsaSignatures.rawToDer(raw)
-        val highDer = EcdsaSignatures.rawToDer(raw.copyOfRange(0, 32) + fixed(EcdsaSignatures.P256_ORDER - s))
+        val lowDer = EcdsaSignatures.rawToDer(raw, EcCurve.P256)
+        val highDer = EcdsaSignatures.rawToDer(raw.copyOfRange(0, 32) + fixed(EcCurve.P256.order - s), EcCurve.P256)
         assertTrue("accepted a non-canonical encoding ${hex(input)}", input.contentEquals(lowDer) || input.contentEquals(highDer))
-        assertArrayEquals(raw, EcdsaSignatures.derToRawLowS(lowDer))
+        assertArrayEquals(raw, EcdsaSignatures.derToRawLowS(lowDer, EcCurve.P256))
     }
 
     @Test
