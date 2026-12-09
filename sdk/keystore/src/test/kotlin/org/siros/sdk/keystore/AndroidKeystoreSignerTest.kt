@@ -70,6 +70,7 @@ class AndroidKeystoreSignerTest {
 
         override fun generate(
             alias: String,
+            algorithm: String,
             attestationChallenge: ByteArray?,
             strongBox: Boolean,
             userAuthenticationMethods: Set<AuthenticationMethod>,
@@ -78,7 +79,7 @@ class AndroidKeystoreSignerTest {
             generatedOn = Thread.currentThread().name
             if (strongBox && !strongBoxAvailable) throw AndroidKeyStoreBackend.StrongBoxUnavailable()
             val level = if (strongBox) SecurityLevel.STRONGBOX else fallbackLevel
-            val keyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+            val keyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(EcCurve.fromJwsAlgorithm(algorithm).jcaCurve)) }.generateKeyPair()
             entries[alias] = Entry(level, userAuthenticationMethods, keyPair)
             generated += Generated(alias, attestationChallenge?.copyOf(), strongBox)
             afterGenerate?.invoke()
@@ -177,10 +178,11 @@ class AndroidKeystoreSignerTest {
     }
 
     @Test
-    fun onlyEs256IsAccepted() = runTest {
+    fun onlyEs256AndEs384AreAccepted() = runTest {
         val s = signer(FakeBackend())
         for (call in listOf<suspend () -> Unit>(
             { s.generateKey("EdDSA") },
+            { s.generateKey("ES512") },
             { s.generateAttestedKey("RS256", ByteArray(32)) },
         )) {
             try {
@@ -473,6 +475,27 @@ class AndroidKeystoreSignerTest {
             initVerify(publicKey)
             update(data)
             verify(EcdsaSignatures.rawToDer(raw, EcCurve.P256))
+        }
+        assertTrue(ok)
+    }
+
+    @Test
+    fun anEs384Key_isMadeOnP384InTheTee_neverInStrongBox() = runTest {
+        val b = FakeBackend(strongBoxAvailable = true)
+        val s = signer(b)
+        val keyId = s.generateAttestedKey("ES384", ByteArray(32) { 7 })
+
+        assertEquals(listOf(false), b.generated.map { it.strongBox })
+        val alias = AndroidKeystoreSigner.DEFAULT_ALIAS_PREFIX + keyId
+        assertEquals(EcCurve.P384, EcCurve.of(b.publicKey(alias)))
+        assertEquals("ES384", s.listKeys().single().algorithm)
+        val data = "payload".toByteArray()
+        val raw = s.sign(keyId, data)
+        assertEquals(96, raw.size)
+        val ok = Signature.getInstance("SHA384withECDSA").run {
+            initVerify(b.publicKey(alias))
+            update(data)
+            verify(EcdsaSignatures.rawToDer(raw, EcCurve.P384))
         }
         assertTrue(ok)
     }

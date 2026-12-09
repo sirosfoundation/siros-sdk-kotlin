@@ -24,7 +24,8 @@ interface AndroidKeyStoreBackend {
     class StrongBoxUnavailable(cause: Throwable? = null) : Exception("StrongBox is unavailable", cause)
 
     /**
-     * Generates an EC P-256 SIGN key for SHA-256, origin GENERATED (never imported), optionally bound to [attestationChallenge],
+     * Generates an EC SIGN key for the JWS [algorithm] - `ES256` (P-256, SHA-256) or `ES384` (P-384, SHA-384; never
+     * StrongBox, which holds P-256 only) - origin GENERATED (never imported), optionally bound to [attestationChallenge],
      * and returns the [AndroidKeystoreSigner.SecurityLevel] it was confirmed at. [userAuthenticationMethods] (empty for none)
      * and [unlockedDeviceRequired] are enforced by the Keystore itself for every later use of the key.
      *
@@ -35,6 +36,7 @@ interface AndroidKeyStoreBackend {
      */
     fun generate(
         alias: String,
+        algorithm: String,
         attestationChallenge: ByteArray?,
         strongBox: Boolean,
         userAuthenticationMethods: Set<AndroidKeystoreSigner.AuthenticationMethod> = emptySet(),
@@ -209,11 +211,8 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
     private fun requireAlias(keyId: String): String = existingAlias(keyId)
         ?: throw KeystoreException("No Android Keystore key $keyId", errorCode = "key_not_found")
 
-    private fun requireEs256(algorithm: String) {
-        if (!algorithm.equals(ES256, ignoreCase = true)) {
-            throw KeystoreException("The Android Keystore signer makes ES256 keys only, not $algorithm", errorCode = "unsupported_algorithm")
-        }
-    }
+    /** The curve of an algorithm this signer makes keys for: ES256 (P-256) or ES384 (P-384). Anything else is refused. */
+    private fun curveFor(algorithm: String): EcCurve = EcCurve.fromJwsAlgorithm(algorithm)
 
     // ---------------------------------------------------------------------------------------------------------------
     // Best effort: StrongBox, else the TEE, never refused on the hardware level. The WIA instance-key flow and the
@@ -221,32 +220,38 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
     // ---------------------------------------------------------------------------------------------------------------
 
     override suspend fun generateKey(algorithm: String): String {
-        requireEs256(algorithm)
-        return generateManaged({ alias(it) }) { bestEffort(null) }
+        val curve = curveFor(algorithm)
+        return generateManaged({ alias(it) }) { bestEffort(curve, null) }
     }
 
     override suspend fun generateAttestedKey(algorithm: String, attestationChallenge: ByteArray): String {
-        requireEs256(algorithm)
+        val curve = curveFor(algorithm)
         require(attestationChallenge.isNotEmpty()) { "an attestation challenge is required" }
         // Hardware key generation (StrongBox, attestation provisioning) can block for seconds: never on the caller's (main) dispatcher.
-        return generateManaged({ alias(it) }) { bestEffort(attestationChallenge) }
+        return generateManaged({ alias(it) }) { bestEffort(curve, attestationChallenge) }
     }
 
     /**
      * Makes a key bound to [challenge] (or none), asking for StrongBox first and falling back to a NEW alias in the TEE if
      * the device has none - never refused on the resulting hardware level, unlike [createKey]. [unlockedDeviceRequired] is
      * left at the Keystore's own default (not required) to preserve the instance-key flow's original behavior exactly:
-     * a key made here is never policy-gated on the phone being unlocked.
+     * a key made here is never policy-gated on the phone being unlocked. StrongBox holds P-256 only, so a P-384 key goes
+     * straight to the TEE.
      */
-    private fun bestEffort(challenge: ByteArray?): String {
+    private fun bestEffort(curve: EcCurve, challenge: ByteArray?): String {
+        if (curve != EcCurve.P256) {
+            val tee = newAlias()
+            backend.generate(alias(tee), curve.jwsAlgorithm, challenge, strongBox = false, unlockedDeviceRequired = false)
+            return tee
+        }
         val keyId = newAlias()
         try {
-            backend.generate(alias(keyId), challenge, strongBox = true, unlockedDeviceRequired = false)
+            backend.generate(alias(keyId), curve.jwsAlgorithm, challenge, strongBox = true, unlockedDeviceRequired = false)
         } catch (e: AndroidKeyStoreBackend.StrongBoxUnavailable) {
             // No StrongBox: the TEE, on a NEW alias (a half-made StrongBox key must not be reused).
             backend.delete(alias(keyId))
             val tee = newAlias()
-            backend.generate(alias(tee), challenge, strongBox = false, unlockedDeviceRequired = false)
+            backend.generate(alias(tee), curve.jwsAlgorithm, challenge, strongBox = false, unlockedDeviceRequired = false)
             return tee
         }
         return keyId
@@ -295,7 +300,7 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
     private fun makeKey(alias: String, policy: KeyPolicy, methods: Set<AuthenticationMethod>): SecurityLevel {
         if (policy.hardware == HardwareRequirement.STRONGBOX) {
             return try {
-                backend.generate(alias, null, strongBox = true, userAuthenticationMethods = methods, unlockedDeviceRequired = policy.unlockedDeviceRequired)
+                backend.generate(alias, EcCurve.P256.jwsAlgorithm, null, strongBox = true, userAuthenticationMethods = methods, unlockedDeviceRequired = policy.unlockedDeviceRequired)
             } catch (e: AndroidKeyStoreBackend.StrongBoxUnavailable) {
                 throw KeystoreException("This phone has no StrongBox", e, errorCode = "strongbox_unavailable")
             }
@@ -303,14 +308,14 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
             // surfaces from createKey as key_generation_failed, with its message.
         }
         try {
-            return backend.generate(alias, null, strongBox = true, userAuthenticationMethods = methods, unlockedDeviceRequired = policy.unlockedDeviceRequired)
+            return backend.generate(alias, EcCurve.P256.jwsAlgorithm, null, strongBox = true, userAuthenticationMethods = methods, unlockedDeviceRequired = policy.unlockedDeviceRequired)
         } catch (e: Exception) {
             // No StrongBox (StrongBoxUnavailable), or StrongBox refusing the key (some phones throw a plain
             // exception rather than StrongBoxUnavailable): the TEE, where a real failure surfaces.
             Timber.i("StrongBox did not make the key (%s); making it in the TEE", e.javaClass.simpleName)
             runCatching { backend.delete(alias) }
         }
-        return backend.generate(alias, null, strongBox = false, userAuthenticationMethods = methods, unlockedDeviceRequired = policy.unlockedDeviceRequired)
+        return backend.generate(alias, EcCurve.P256.jwsAlgorithm, null, strongBox = false, userAuthenticationMethods = methods, unlockedDeviceRequired = policy.unlockedDeviceRequired)
     }
 
     /**
@@ -507,8 +512,6 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
          * confirmed against TS12 v1.0.1 3.6.
          */
         const val POSSESSION_METHOD: String = "key_in_local_native_wscd"
-
-        private const val ES256 = "ES256"
 
         /**
          * What a bare key id made by [newAlias]'s default looks like (a UUID), used by [listKeys] to tell this

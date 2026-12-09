@@ -580,6 +580,7 @@ class UniFFISigner(
 
     private fun String.toFfiAlgorithm(): FfiAlgorithm = when (this.uppercase()) {
         "ES256" -> FfiAlgorithm.ES256
+        "ES384" -> FfiAlgorithm.ES384
         "EDDSA", "ED25519" -> FfiAlgorithm.ED_DSA
         // The manager's own name for it (`Algorithm::as_str`), since there
         // is no JOSE `alg` for a BLS12-381 Schnorr key. Blind BBS key
@@ -591,6 +592,7 @@ class UniFFISigner(
 
     private fun FfiAlgorithm.toSdkAlgorithm(): String = when (this) {
         FfiAlgorithm.ES256 -> "ES256"
+        FfiAlgorithm.ES384 -> "ES384"
         FfiAlgorithm.ED_DSA -> "EdDSA"
         FfiAlgorithm.BLS12381_G1_SCHNORR -> BLS12381_G1_SCHNORR_NAME
     }
@@ -655,6 +657,7 @@ class UniFFISigner(
             pluginId = pluginId,
             contextId = contextId,
             factorKind = factorKind.toFfiFactorKind(),
+            algorithm = algorithm.toFfiAlgorithm(),
         )
 
     private fun ActivateLifecycleRequest.toFfiRequest(): FfiActivateLifecycleRequest =
@@ -667,6 +670,7 @@ class UniFFISigner(
         FfiRotateLifecycleRequest(
             pluginId = pluginId,
             contextId = contextId,
+            algorithm = algorithm.toFfiAlgorithm(),
         )
 
     private fun DestroyLifecycleRequest.toFfiRequest(): FfiDestroyLifecycleRequest =

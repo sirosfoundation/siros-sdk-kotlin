@@ -56,7 +56,7 @@ class AndroidKeyAttestationCaptureTest {
         runCatching { backend.delete(alias) }
         val challenge = MessageDigest.getInstance("SHA-256").digest(("siros-instance-key-v1" + c).toByteArray(Charsets.UTF_8))
         try {
-            backend.generate(alias, challenge, strongBox)
+            backend.generate(alias, "ES256", challenge, strongBox)
         } catch (e: AndroidKeyStoreBackend.StrongBoxUnavailable) {
             return false
         }
