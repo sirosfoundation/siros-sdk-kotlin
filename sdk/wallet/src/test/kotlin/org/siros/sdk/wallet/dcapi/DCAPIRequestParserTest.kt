@@ -63,6 +63,49 @@ class DCAPIRequestParserTest {
         assertEquals(ecKey.keyID, result.keyMaterial?.jwk?.get("kid")?.toString()?.trim('"'))
     }
 
+    private fun signedRequest(header: JWSHeader, key: com.nimbusds.jose.jwk.ECKey): String {
+        val claims = JWTClaimsSet.Builder()
+            .claim("client_id", "x509_san_dns:verifier.example.com")
+            .claim("response_mode", "dc_api.jwt")
+            .claim("nonce", "test-nonce")
+            .build()
+        val jwt = SignedJWT(header, claims).apply { sign(ECDSASigner(key)) }.serialize()
+        return """{"requests":[{"protocol":"openid4vp-v1-signed","data":{"request":"$jwt"}}]}"""
+    }
+
+    @Test
+    fun `an ES384 request signed with a P-384 key is verified`() {
+        val ecKey = ECKeyGenerator(Curve.P_384).generate()
+        val raw = signedRequest(JWSHeader.Builder(JWSAlgorithm.ES384).jwk(ecKey.toPublicJWK()).build(), ecKey)
+
+        val result = DCAPIRequestParser.parse(raw)
+
+        assertEquals("x509_san_dns:verifier.example.com", result.clientId)
+        assertEquals("test-nonce", result.nonce)
+        assertEquals("P-384", result.keyMaterial?.jwk?.get("crv")?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun `an ES384 signature is refused under another P-384 key`() {
+        val signing = ECKeyGenerator(Curve.P_384).generate()
+        val other = ECKeyGenerator(Curve.P_384).generate()
+        val raw = signedRequest(JWSHeader.Builder(JWSAlgorithm.ES384).jwk(other.toPublicJWK()).build(), signing)
+
+        assertThrows(DCAPIRequestException::class.java) { DCAPIRequestParser.parse(raw) }
+    }
+
+    @Test
+    fun `an ES384 signature relabelled as ES256 is refused`() {
+        val ecKey = ECKeyGenerator(Curve.P_384).generate()
+        val signed = signedRequest(JWSHeader.Builder(JWSAlgorithm.ES384).jwk(ecKey.toPublicJWK()).build(), ecKey)
+        val jwt = Regex("\"request\":\"([^\"]+)\"").find(signed)!!.groupValues[1]
+        val (_, payload, signature) = jwt.split('.')
+        val es256Header = JWSHeader.Builder(JWSAlgorithm.ES256).jwk(ecKey.toPublicJWK()).build().toBase64URL()
+        val relabelled = """{"requests":[{"protocol":"openid4vp-v1-signed","data":{"request":"$es256Header.$payload.$signature"}}]}"""
+
+        assertThrows(DCAPIRequestException::class.java) { DCAPIRequestParser.parse(relabelled) }
+    }
+
     @Test
     fun `state is null when absent from the request`() {
         val rawRequestJson = """
