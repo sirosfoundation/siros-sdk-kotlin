@@ -651,7 +651,7 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
 internal interface UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -666,7 +666,7 @@ internal interface UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod4 : co
     fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod5 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod6 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -1320,7 +1320,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_constructor_ffiwscdmanager_new() and 0xFFFF) != 9101) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_generate() and 0xFFFF) != 64646) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_generate() and 0xFFFF) != 1229) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_certificate_chain() and 0xFFFF) != 25141) {
@@ -1335,7 +1335,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_user_authentication_methods() and 0xFFFF) != 17440) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_sign() and 0xFFFF) != 31288) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_sign() and 0xFFFF) != 36059) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_aliases() and 0xFFFF) != 18614) {
@@ -3680,6 +3680,11 @@ data class FfiRegisterLifecycleRequest (
     var `contextId`: kotlin.String
     , 
     var `factorKind`: FfiFactorKind
+    , 
+    /**
+     * Algorithm of the key the context is registered with.
+     */
+    var `algorithm`: FfiAlgorithm
     
 ){
     
@@ -3699,19 +3704,22 @@ public object FfiConverterTypeFfiRegisterLifecycleRequest: FfiConverterRustBuffe
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterTypeFfiFactorKind.read(buf),
+            FfiConverterTypeFfiAlgorithm.read(buf),
         )
     }
 
     override fun allocationSize(value: FfiRegisterLifecycleRequest) = (
             FfiConverterString.allocationSize(value.`pluginId`) +
             FfiConverterString.allocationSize(value.`contextId`) +
-            FfiConverterTypeFfiFactorKind.allocationSize(value.`factorKind`)
+            FfiConverterTypeFfiFactorKind.allocationSize(value.`factorKind`) +
+            FfiConverterTypeFfiAlgorithm.allocationSize(value.`algorithm`)
     )
 
     override fun write(value: FfiRegisterLifecycleRequest, buf: ByteBuffer) {
             FfiConverterString.write(value.`pluginId`, buf)
             FfiConverterString.write(value.`contextId`, buf)
             FfiConverterTypeFfiFactorKind.write(value.`factorKind`, buf)
+            FfiConverterTypeFfiAlgorithm.write(value.`algorithm`, buf)
     }
 }
 
@@ -3759,6 +3767,11 @@ data class FfiRotateLifecycleRequest (
     var `pluginId`: kotlin.String
     , 
     var `contextId`: kotlin.String
+    , 
+    /**
+     * Algorithm of the replacement key.
+     */
+    var `algorithm`: FfiAlgorithm
     
 ){
     
@@ -3777,17 +3790,20 @@ public object FfiConverterTypeFfiRotateLifecycleRequest: FfiConverterRustBuffer<
         return FfiRotateLifecycleRequest(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterTypeFfiAlgorithm.read(buf),
         )
     }
 
     override fun allocationSize(value: FfiRotateLifecycleRequest) = (
             FfiConverterString.allocationSize(value.`pluginId`) +
-            FfiConverterString.allocationSize(value.`contextId`)
+            FfiConverterString.allocationSize(value.`contextId`) +
+            FfiConverterTypeFfiAlgorithm.allocationSize(value.`algorithm`)
     )
 
     override fun write(value: FfiRotateLifecycleRequest, buf: ByteBuffer) {
             FfiConverterString.write(value.`pluginId`, buf)
             FfiConverterString.write(value.`contextId`, buf)
+            FfiConverterTypeFfiAlgorithm.write(value.`algorithm`, buf)
     }
 }
 
@@ -4045,12 +4061,17 @@ public object FfiConverterTypeFfiSignature: FfiConverterRustBuffer<FfiSignature>
 
 
 data class FfiWscdConfig (
-    var `defaultPlugin`: kotlin.String,
-    /// The softkey plugin's OWN durable backing file
-    /// (`plugins.softkey.keys_file`): every generated key is durable
-    /// BEFORE generate_key returns (the security invariant,
-    /// 2026-11-15). Empty/unset: the historic volatile softkey.
-    var `softkeyKeysFile`: kotlin.String = ""
+    var `defaultPlugin`: kotlin.String
+    , 
+    /**
+     * The softkey plugin's OWN durable backing file
+     * (`plugins.softkey.keys_file`): every generated key is durable
+     * BEFORE generate_key returns (the security invariant,
+     * 2026-11-15). Empty/unset: the historic volatile softkey
+     * (hosts that own durability themselves through export/import).
+     */
+    var `softkeyKeysFile`: kotlin.String
+    
 ){
     
 
@@ -4088,6 +4109,11 @@ public object FfiConverterTypeFfiWscdConfig: FfiConverterRustBuffer<FfiWscdConfi
 enum class FfiAlgorithm {
     
     ES256,
+    /**
+     * ECDSA P-384 / SHA-384 (COSE -35). Served by `softkey` and
+     * `android-keystore` (TEE only); every other plugin refuses it.
+     */
+    ES384,
     ED_DSA,
     /**
      * See [`InternalAlgorithm::Bls12381G1Schnorr`] — BBS key binding,
@@ -5280,7 +5306,11 @@ public object FfiConverterTypeFfiWscdError : FfiConverterRustBuffer<FfiWscdExcep
  */
 public interface FfiAndroidKeystoreCallback {
     
-    fun `generate`(`alias`: kotlin.String, `attestationChallenge`: kotlin.ByteArray?, `strongBox`: kotlin.Boolean, `userAuthenticationMethods`: List<kotlin.String>, `unlockedDeviceRequired`: kotlin.Boolean): FfiAndroidKeystoreSecurityLevel
+    /**
+     * `algorithm` is `ES256` (secp256r1, SHA-256) or `ES384` (secp384r1,
+     * SHA-384); `strong_box` is never set for `ES384`.
+     */
+    fun `generate`(`alias`: kotlin.String, `algorithm`: FfiAlgorithm, `attestationChallenge`: kotlin.ByteArray?, `strongBox`: kotlin.Boolean, `userAuthenticationMethods`: List<kotlin.String>, `unlockedDeviceRequired`: kotlin.Boolean): FfiAndroidKeystoreSecurityLevel
     
     fun `certificateChain`(`alias`: kotlin.String): List<kotlin.ByteArray>
     
@@ -5293,7 +5323,11 @@ public interface FfiAndroidKeystoreCallback {
     
     fun `userAuthenticationMethods`(`alias`: kotlin.String): List<kotlin.String>
     
-    fun `sign`(`alias`: kotlin.String, `data`: kotlin.ByteArray): kotlin.ByteArray
+    /**
+     * Signs with `alias`'s key using `algorithm`'s digest (the algorithm
+     * the key was generated for); raw `r || s`.
+     */
+    fun `sign`(`alias`: kotlin.String, `algorithm`: FfiAlgorithm, `data`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `aliases`(): List<kotlin.String>
     
@@ -5307,11 +5341,12 @@ public interface FfiAndroidKeystoreCallback {
 // Put the implementation in an object so we don't pollute the top-level namespace
 internal object uniffiCallbackInterfaceFfiAndroidKeystoreCallback {
     internal object `generate`: UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod0 {
-        override fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+        override fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeFfiAndroidKeystoreCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`generate`(
                     FfiConverterString.lift(`alias`),
+                    FfiConverterTypeFfiAlgorithm.lift(`algorithm`),
                     FfiConverterOptionalByteArray.lift(`attestationChallenge`),
                     FfiConverterBoolean.lift(`strongBox`),
                     FfiConverterSequenceString.lift(`userAuthenticationMethods`),
@@ -5396,11 +5431,12 @@ internal object uniffiCallbackInterfaceFfiAndroidKeystoreCallback {
         }
     }
     internal object `sign`: UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod5 {
-        override fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+        override fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeFfiAndroidKeystoreCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`sign`(
                     FfiConverterString.lift(`alias`),
+                    FfiConverterTypeFfiAlgorithm.lift(`algorithm`),
                     FfiConverterByteArray.lift(`data`),
                 )
             }

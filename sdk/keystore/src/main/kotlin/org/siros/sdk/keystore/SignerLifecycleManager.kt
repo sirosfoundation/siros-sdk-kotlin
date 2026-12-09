@@ -46,10 +46,12 @@ data class LifecycleStatus(
     val updatedAt: Long,
 )
 
+/** [algorithm] is the JWS `alg` of the key the context is registered with (`ES256`, `ES384`, ...). */
 data class RegisterLifecycleRequest(
     val pluginId: String,
     val contextId: String,
     val factorKind: FactorKind,
+    val algorithm: String,
 )
 
 data class ActivateLifecycleRequest(
@@ -57,9 +59,11 @@ data class ActivateLifecycleRequest(
     val contextId: String,
 )
 
+/** [algorithm] is the JWS `alg` of the replacement key. */
 data class RotateLifecycleRequest(
     val pluginId: String,
     val contextId: String,
+    val algorithm: String,
 )
 
 data class DestroyLifecycleRequest(

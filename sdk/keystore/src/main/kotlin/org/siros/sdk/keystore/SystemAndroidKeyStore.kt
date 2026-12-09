@@ -20,17 +20,23 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
 
     override fun generate(
         alias: String,
+        algorithm: String,
         attestationChallenge: ByteArray?,
         strongBox: Boolean,
         userAuthenticationMethods: Set<AndroidKeystoreSigner.AuthenticationMethod>,
         unlockedDeviceRequired: Boolean,
     ): AndroidKeystoreSigner.SecurityLevel {
+        val curve = EcCurve.fromJwsAlgorithm(algorithm)
         val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setAlgorithmParameterSpec(ECGenParameterSpec(curve.jcaCurve))
+            .setDigests(keystoreDigest(curve))
             .setUnlockedDeviceRequired(unlockedDeviceRequired)
         if (attestationChallenge != null) builder.setAttestationChallenge(attestationChallenge)
-        if (strongBox) builder.setIsStrongBoxBacked(true)
+        if (strongBox) {
+            // StrongBox holds P-256 keys only.
+            require(curve == EcCurve.P256) { "StrongBox cannot hold a ${curve.jwkCrv} key" }
+            builder.setIsStrongBoxBacked(true)
+        }
         if (userAuthenticationMethods.isNotEmpty()) {
             builder.setUserAuthenticationRequired(true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -114,5 +120,11 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
 
     private companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+
+        /** The Keystore digest of ECDSA on [curve]: SHA-256 for P-256, SHA-384 for P-384. */
+        fun keystoreDigest(curve: EcCurve): String = when (curve) {
+            EcCurve.P256 -> KeyProperties.DIGEST_SHA256
+            EcCurve.P384 -> KeyProperties.DIGEST_SHA384
+        }
     }
 }

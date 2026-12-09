@@ -4,6 +4,7 @@ package org.siros.sdk.keystore
 import com.nimbusds.jose.jwk.JWK
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
+import uniffi.siros_wscd_manager.FfiAlgorithm
 import uniffi.siros_wscd_manager.FfiAndroidKeystoreCallback
 import uniffi.siros_wscd_manager.FfiAndroidKeystoreSecurityLevel
 import uniffi.siros_wscd_manager.FfiWscdException
@@ -44,6 +45,7 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
 
     override fun generate(
         alias: String,
+        algorithm: FfiAlgorithm,
         attestationChallenge: ByteArray?,
         strongBox: Boolean,
         userAuthenticationMethods: List<String>,
@@ -56,13 +58,18 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         // the only requested method here is one this bridge does not
         // recognize - an unenforceable policy must never silently succeed as
         // an unauthenticated key.
+        val curve = algorithm.toCurve()
+        // StrongBox holds P-256 keys only; the plugin never asks for it with ES384.
+        if (strongBox && curve != EcCurve.P256) {
+            throw FfiWscdException.Plugin("StrongBox cannot hold a ${curve.jwkCrv} key")
+        }
         val methods = userAuthenticationMethods.map {
             it.toAuthenticationMethodOrNull()
                 ?: throw FfiWscdException.Plugin("Unsupported Android Keystore authentication method requested: '$it'")
         }.toSet()
         return wrapPlatformExceptions("generate $alias") {
             try {
-                backend.generate(alias, attestationChallenge, strongBox, methods, unlockedDeviceRequired).toFfi()
+                backend.generate(alias, curve.jwsAlgorithm, attestationChallenge, strongBox, methods, unlockedDeviceRequired).toFfi()
             } catch (e: AndroidKeyStoreBackend.StrongBoxUnavailable) {
                 throw FfiWscdException.StrongBoxUnavailable("StrongBox is unavailable on this device")
             }
@@ -105,7 +112,14 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
      * call - see this class's own doc comment and
      * [AndroidKeystoreCallback]'s Rust-side one for why.
      */
-    override fun sign(alias: String, data: ByteArray): ByteArray {
+    override fun sign(alias: String, algorithm: FfiAlgorithm, data: ByteArray): ByteArray {
+        // The digest follows the key's curve; a key on another curve than the
+        // algorithm asked for is refused rather than answered with a signature
+        // the caller does not expect.
+        val curve = wrapPlatformExceptions("publicKey $alias") { EcCurve.of(backend.publicKey(alias)) }
+        if (curve != algorithm.toCurve()) {
+            throw FfiWscdException.Plugin("Android Keystore key $alias is ${curve.jwkCrv}, not a $algorithm key")
+        }
         val methods = wrapPlatformExceptions("userAuthenticationMethods $alias") { backend.userAuthenticationMethods(alias) }
         val signature = wrapPlatformExceptions("could not start a signature with $alias") { backend.newSignature(alias) }
         if (methods.isNotEmpty()) {
@@ -125,7 +139,6 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
             signature.update(data)
             signature.sign()
         }
-        val curve = wrapPlatformExceptions("publicKey $alias") { EcCurve.of(backend.publicKey(alias)) }
         return EcdsaSignatures.derToRawLowS(der, curve)
     }
 
@@ -177,5 +190,13 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         "biometric" -> AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC
         "device_credential" -> AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
         else -> null
+    }
+
+    /** The curve of an algorithm the Android Keystore plugin asks for: ES256 or ES384. Anything else is refused. */
+    private fun FfiAlgorithm.toCurve(): EcCurve = when (this) {
+        FfiAlgorithm.ES256 -> EcCurve.P256
+        FfiAlgorithm.ES384 -> EcCurve.P384
+        FfiAlgorithm.ED_DSA, FfiAlgorithm.BLS12381_G1_SCHNORR ->
+            throw FfiWscdException.Plugin("The Android Keystore makes no $this keys")
     }
 }

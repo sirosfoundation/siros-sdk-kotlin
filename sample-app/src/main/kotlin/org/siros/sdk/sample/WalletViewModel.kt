@@ -3058,6 +3058,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 pluginId = pluginId,
                 contextId = contextId,
                 factorKind = factorKind,
+                algorithm = "ES256",
             ),
         )
         _lifecycleState.value = regOutcome.state
@@ -3671,6 +3672,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                     RotateLifecycleRequest(
                         pluginId = activePluginId,
                         contextId = ctxId,
+                        algorithm = "ES256",
                     ),
                 )
                 _lifecycleState.value = outcome.state
