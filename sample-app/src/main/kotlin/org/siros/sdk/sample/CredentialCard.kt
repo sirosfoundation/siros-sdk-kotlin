@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1510,6 +1512,56 @@ fun CredentialStack(
                             credentialStatus = credentialStatuses[entry.credential.id],
                             copiesReusable = copiesReusable,
                         )
+                    }
+                }
+            }
+
+            // The long-press action overlay: while a card is lifted (the
+            // long-press's own state), a Renew/Delete row rides under the
+            // hover — the LIVE-card entry points that the exhausted card's
+            // own face has and a live card otherwise lacks entirely (its
+            // only other affordances: the tap, which the Credential-details
+            // Diagnostics toggle gates in release builds, and the drag, which
+            // reorders). Tap an action: the confirmation/flow fires as from
+            // any other surface, and the lift drops. Drag instead: the
+            // reorder proceeds exactly as before — the overlay never
+            // intercepts the drag (the buttons sit below the hover, the
+            // finger stays on the card).
+            if (lifted != null && byId[lifted] != null) {
+                val liftedEntry = byId[lifted]!!
+                val overlayY = with(LocalDensity.current) {
+                    (hoverY() + cardHeightPx + 16.dp.toPx()).toDp()
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(y = overlayY)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                ) {
+                    FilledTonalButton(onClick = {
+                        onLiftedBatchIdChange(null)
+                        onRenewCredential(liftedEntry.credential)
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.credential_renew))
+                    }
+                    FilledTonalButton(onClick = {
+                        onLiftedBatchIdChange(null)
+                        onDeleteCredential(liftedEntry.credential)
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.credential_detail_delete))
                     }
                 }
             }
