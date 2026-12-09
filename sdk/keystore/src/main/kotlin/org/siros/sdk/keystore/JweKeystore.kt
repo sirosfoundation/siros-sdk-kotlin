@@ -125,6 +125,13 @@ class JweKeystore(
     // under a different [didKeyVersion] would silently re-identify a key
     // that credentials are already bound to.
     private var keyDids: MutableMap<String, String> = mutableMapOf()
+
+    /**
+     * The usable keypairs of the container this keystore was unlocked from, by
+     * their `keypair` object, as [usableKeypair] found them at unlock. Export
+     * reuses this instead of re-validating (a signature per key) every time.
+     */
+    private val loadedUsableKeypairs: MutableMap<kotlinx.serialization.json.JsonObject, ECKey> = mutableMapOf()
     private var credentials: MutableMap<Long, String> = mutableMapOf()
     private var presentationRecords: MutableMap<Long, String> = mutableMapOf()
     @Volatile private var mainKey: SecretKey? = null
@@ -365,6 +372,7 @@ class JweKeystore(
                     continue
                 }
                 keys[kid] = keyWithId
+                loadedUsableKeypairs[keypairObj] = keyWithId
                 (keypairObj["did"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
                     ?.let { keyDids[kid] = it }
             }
@@ -538,6 +546,7 @@ class JweKeystore(
 
     override fun lock() {
         keys.clear()
+        loadedUsableKeypairs.clear()
         credentials.clear()
         credentialMetadata.clear()
         presentationRecords.clear()
@@ -1529,7 +1538,7 @@ class JweKeystore(
      * back as they were, in their original order, plus the kids of those that are live keys.
      *
      * An entry is carried verbatim when it is not a keypair this build signs with (not an object,
-     * legacy shape, or not usable per [usableKeypair]) or when it is one and the in-memory key is
+     * legacy shape, or not usable per [usableKeypair] at unlock) or when it is one and the in-memory key is
      * still the one it holds (so unknown members, at the entry and at the `keypair` level, survive).
      * An entry whose kid now maps to a different key is dropped: the key built from memory replaces it.
      */
@@ -1543,7 +1552,7 @@ class JweKeystore(
         for (entry in original) {
             val kp = (entry as? kotlinx.serialization.json.JsonObject)?.get("keypair") as? kotlinx.serialization.json.JsonObject
             val kid = (kp?.get("kid") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-            val parsed = if (kid != null && kp != null) usableKeypair(kid, kp) else null
+            val parsed = if (kid != null && kp != null) loadedUsableKeypairs[kp] else null
             when {
                 parsed == null -> out.add(entry) // not readable here: verbatim
                 keys[kid!!] == parsed -> { out.add(entry); kids.add(kid) }
