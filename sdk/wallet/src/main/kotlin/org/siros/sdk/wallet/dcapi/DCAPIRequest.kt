@@ -196,7 +196,15 @@ object DCAPIRequestParser {
             )
         }
 
-        if (!signedJwt.verify(verifier)) {
+        // Nimbus throws (rather than answering false) when the header's alg
+        // does not fit the key, e.g. ES256 over a P-384 key: that is a
+        // verification failure like any other, reported as one.
+        val verified = try {
+            signedJwt.verify(verifier)
+        } catch (e: com.nimbusds.jose.JOSEException) {
+            throw DCAPIRequestException("DC API signed request JWS signature verification failed: ${e.message}")
+        }
+        if (!verified) {
             throw DCAPIRequestException("DC API signed request JWS signature verification failed")
         }
 

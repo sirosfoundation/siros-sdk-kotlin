@@ -128,6 +128,58 @@ class TokenStatusListTest {
         )
     }
 
+    // ── ES384 (P-384) issuer keys ───────────────────────────────────
+
+    private val p384IssuerKey: com.nimbusds.jose.jwk.ECKey by lazy {
+        com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_384).generate()
+    }
+
+    /** An ES384 Status List Token whose one-bit list marks index 1 (0b0000_0010). */
+    private fun es384StatusListToken(): String {
+        val lst = Base64.getUrlEncoder().withoutPadding().encodeToString(deflate(byteArrayOf(0x02), nowrap = false))
+        val claims = com.nimbusds.jwt.JWTClaimsSet.Builder()
+            .issuer("https://issuer.example")
+            .claim("status_list", mapOf("bits" to 1, "lst" to lst))
+            .build()
+        val header = com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.ES384)
+            .type(com.nimbusds.jose.JOSEObjectType("statuslist+jwt"))
+            .build()
+        return com.nimbusds.jwt.SignedJWT(header, claims)
+            .also { it.sign(com.nimbusds.jose.crypto.ECDSASigner(p384IssuerKey)) }
+            .serialize()
+    }
+
+    private fun resolveWith(token: String, key: com.nimbusds.jose.jwk.JWK, index: Int = 1) = kotlinx.coroutines.runBlocking {
+        TokenStatusListClient(
+            httpGet = { _, _ -> token },
+            resolveIssuerKey = { _, _ -> key },
+        ).resolve(TokenStatusList.Reference(index, "https://x.example/es384"))
+    }
+
+    @Test
+    fun `an ES384 Status List Token signed with a P-384 issuer key is read`() {
+        val token = es384StatusListToken()
+        assertEquals(96, Base64.getUrlDecoder().decode(token.split('.')[2]).size)
+
+        assertEquals(TokenStatusList.Resolution.Found(1), resolveWith(token, p384IssuerKey.toPublicJWK()))
+        assertEquals(TokenStatusList.Resolution.Found(0), resolveWith(token, p384IssuerKey.toPublicJWK(), index = 0))
+    }
+
+    @Test
+    fun `an ES384 Status List Token is refused under a P-256 issuer key`() {
+        val resolution = resolveWith(es384StatusListToken(), issuerKey.toPublicJWK())
+        assertTrue(resolution.toString(), resolution is TokenStatusList.Resolution.Unavailable)
+    }
+
+    @Test
+    fun `an ES384 signature relabelled as ES256 is refused`() {
+        val (_, payload, signature) = es384StatusListToken().split('.')
+        val es256Header = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"alg":"ES256","typ":"statuslist+jwt"}""".toByteArray())
+        val resolution = resolveWith("$es256Header.$payload.$signature", p384IssuerKey.toPublicJWK())
+        assertTrue(resolution.toString(), resolution is TokenStatusList.Resolution.Unavailable)
+    }
+
     private fun claims(json: String) = Json.parseToJsonElement(json) as JsonObject
 
     /** The issuer key these tests sign their Status List Tokens with. */
