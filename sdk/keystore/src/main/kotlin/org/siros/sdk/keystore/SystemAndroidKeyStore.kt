@@ -71,7 +71,8 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
 
     override fun newSignature(alias: String): Signature {
         val key = store().getKey(alias, null) as PrivateKey
-        return Signature.getInstance(SHA256_WITH_ECDSA).apply { initSign(key) }
+        // The digest follows the key's curve (SHA-384 for P-384), never a fixed SHA-256.
+        return Signature.getInstance(EcCurve.of(publicKey(alias)).jcaSignature).apply { initSign(key) }
     }
 
     override fun aliases(): List<String> = store().aliases().toList()
@@ -113,6 +114,5 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
 
     private companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val SHA256_WITH_ECDSA = "SHA256withECDSA"
     }
 }

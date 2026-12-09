@@ -340,10 +340,10 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
     // ---------------------------------------------------------------------------------------------------------------
 
     /**
-     * ECDSA P-256 over SHA-256 of [data], in the key's hardware. A key that requires user authentication (made by
+     * ECDSA over [data] with the key's own curve and digest, in the key's hardware. A key that requires user authentication (made by
      * [createKey] with [UserAuthentication.EveryUse]) asks the [authenticator] first, for this signature alone.
      *
-     * @return the raw 64-byte `r || s`, `s` in low form.
+     * @return the raw `r || s` (64 bytes for P-256), `s` in low form.
      * @throws KeystoreException `key_not_found`, `user_authentication_required` (no authenticator), the authenticator's
      *   failure, or `signing_failed` (including a key used while the phone is locked).
      */
@@ -379,17 +379,18 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
     }
 
     private fun finish(keyId: String, signature: Signature, data: ByteArray): ByteArray {
+        val curve = EcCurve.of(backend.publicKey(requireAlias(keyId)))
         val der = try {
             signature.update(data)
             signature.sign()
         } catch (e: Exception) {
             throw KeystoreException("The Android Keystore could not sign with $keyId (${e.javaClass.simpleName})", e, errorCode = "signing_failed")
         }
-        return EcdsaSignatures.derToRawLowS(der)
+        return EcdsaSignatures.derToRawLowS(der, curve)
     }
 
     /**
-     * This signer's keys (ES256), under its own [aliasPrefix] only, PLUS - only for the default [aliasPrefix] - any key
+     * This signer's keys, each with the algorithm of its own curve, under its own [aliasPrefix] only, PLUS - only for the default [aliasPrefix] - any key
      * still held under #312's original scheme (bare `"siros-ak-"` + UUID alias, no separate prefix/id split; see
      * [existingAlias]'s doc comment). A custom-prefixed signer never sees those: the "two signers never see each
      * other's keys" guarantee stays intact for anyone who deliberately scopes a signer instance.
@@ -402,8 +403,12 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
         val all = backend.aliases()
         val current = all.filter { it.startsWith(aliasPrefix) }.map { it.removePrefix(aliasPrefix) }.filter { KEY_ID.matches(it) }
         val legacy = if (aliasPrefix == DEFAULT_ALIAS_PREFIX) all.filter { LEGACY_KEY_ID.matches(it) } else emptyList()
-        (current + legacy).map { SignerKeyInfo(keyId = it, algorithm = ES256) }
+        current.map { SignerKeyInfo(keyId = it, algorithm = algorithmOf(alias(it))) } +
+            legacy.map { SignerKeyInfo(keyId = it, algorithm = algorithmOf(it)) }
     }
+
+    /** The JWS algorithm of the key under [alias], read from its public key's curve. */
+    private fun algorithmOf(alias: String): String = EcCurve.of(backend.publicKey(alias)).jwsAlgorithm
 
     /** Deletes the key; deleting a key that does not exist does nothing. */
     override suspend fun deleteKey(keyId: String): Unit = withContext(Dispatchers.IO) { backend.delete(existingAlias(keyId) ?: alias(keyId)) }

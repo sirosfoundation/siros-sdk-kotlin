@@ -78,11 +78,11 @@ class AndroidKeystoreSignerTest {
         val data = "DeviceAuthentication".toByteArray()
         val raw = signer.sign(keyId, data)
         assertEquals(64, raw.size)
-        assertTrue(BigInteger(1, raw.copyOfRange(32, 64)) <= EcdsaSignatures.P256_ORDER.shiftRight(1))
+        assertTrue(BigInteger(1, raw.copyOfRange(32, 64)) <= EcCurve.P256.order.shiftRight(1))
         val ok = Signature.getInstance("SHA256withECDSA").run {
             initVerify(publicKey(signer.exportPublicKey(keyId)))
             update(data)
-            verify(EcdsaSignatures.rawToDer(raw))
+            verify(EcdsaSignatures.rawToDer(raw, EcCurve.P256))
         }
         assertTrue(ok)
     }

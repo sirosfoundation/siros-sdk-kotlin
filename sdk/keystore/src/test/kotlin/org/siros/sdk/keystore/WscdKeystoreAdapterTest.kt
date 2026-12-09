@@ -278,6 +278,56 @@ class WscdKeystoreAdapterTest {
     }
 
     @Test
+    fun unlockRestoresEachKeyWithTheAlgorithmOfItsOwnCurve() = runTest {
+        val p256 = com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256)
+            .keyID("softkey-256").generate().toJSONString()
+        val p384 = com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_384)
+            .keyID("softkey-384").generate().toJSONString()
+        val signer = mockk<Signer>(relaxed = true)
+        coEvery { signer.exportPrivateKeypairs() } returns listOf(
+            ExportedPrivateKeypair(keyId = "softkey-256", algorithm = "ES256", privateJwk = p256),
+            ExportedPrivateKeypair(keyId = "softkey-384", algorithm = "ES384", privateJwk = p384),
+        )
+        val adapter = WscdKeystoreAdapter(signer)
+        adapter.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+        val exported = adapter.exportEncryptedContainer()
+        adapter.lock()
+
+        adapter.unlock(fakePrfOutput, exported, hkdfSalt, hkdfInfo)
+
+        coVerify(exactly = 1) {
+            signer.importPrivateKeypairs(match { restored ->
+                restored.associate { it.keyId to it.algorithm } == mapOf("softkey-256" to "ES256", "softkey-384" to "ES384")
+            })
+        }
+    }
+
+    @Test
+    fun signJwsSignature_refusesAnAlgorithmThatDoesNotMatchTheKey() = runTest {
+        val signer = createMockSigner() // test-key-1 is ES256
+        val adapter = WscdKeystoreAdapter(signer)
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+
+        assertEquals(null, adapter.signJwsSignature("test-key-1", "a.b".toByteArray(), "ES384"))
+        assertEquals(null, adapter.signJwsSignature("no-such-key", "a.b".toByteArray(), "ES256"))
+        coVerify(exactly = 0) { signer.sign(any(), any()) }
+
+        assertEquals(64, adapter.signJwsSignature("test-key-1", "a.b".toByteArray(), "ES256")!!.size)
+    }
+
+    @Test
+    fun signJwsSignature_signsWithAnEs384Key() = runTest {
+        val signer = createMockSigner()
+        coEvery { signer.listKeys() } returns listOf(SignerKeyInfo("k384", "ES384"))
+        coEvery { signer.sign("k384", any()) } returns ByteArray(96)
+        val adapter = WscdKeystoreAdapter(signer)
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+
+        assertEquals(96, adapter.signJwsSignature("k384", "a.b".toByteArray(), "ES384")!!.size)
+        assertEquals(null, adapter.signJwsSignature("k384", "a.b".toByteArray(), "ES256"))
+    }
+
+    @Test
     fun deletingAnExportableSignersKeyIsNotResurrectedByTheNextUnlock() = runTest {
         val keyJwk = com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256)
             .keyID("softkey-1").generate().toJSONString()

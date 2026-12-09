@@ -259,8 +259,10 @@ class WscdKeystoreAdapter private constructor(
         // parsed out of privatedata's own S.keypairs. Must happen before any
         // signer.generateKey() call in this session, since some plugins'
         // import replaces their whole registration.
+        // Each keypair is restored with the algorithm of its own curve.
         val restorable = credentialsKeystore.exportKeypairJwks().map { (kid, jwk) ->
-            ExportedPrivateKeypair(keyId = kid, algorithm = "ES256", privateJwk = jwk)
+            val algorithm = EcCurve.of(com.nimbusds.jose.jwk.ECKey.parse(jwk)).jwsAlgorithm
+            ExportedPrivateKeypair(keyId = kid, algorithm = algorithm, privateJwk = jwk)
         }
         if (restorable.isNotEmpty()) {
             signer.importPrivateKeypairs(restorable)
@@ -360,6 +362,17 @@ class WscdKeystoreAdapter private constructor(
         // credentials request was already underway.
         return try {
             checkUnlocked()
+            // The engine built the header naming [algorithm]. A key that signs
+            // with another algorithm is refused: its signature would not match
+            // the header the engine already wrote.
+            val keyAlgorithm = signer.listKeys().firstOrNull { it.keyId == keyId }?.algorithm
+                ?: throw KeystoreException("Key not found: $keyId", errorCode = "key_not_found")
+            if (jwsAlgorithm(keyAlgorithm) != jwsAlgorithm(algorithm)) {
+                throw KeystoreException(
+                    "Key $keyId signs $keyAlgorithm, not the requested $algorithm",
+                    errorCode = "unsupported_algorithm",
+                )
+            }
             signer.sign(keyId, signingInput)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -933,9 +946,10 @@ class WscdKeystoreAdapter private constructor(
             null
         }
 
-        val header = JWSHeader.Builder(JWSAlgorithm.ES256)
+        val signingJwk = com.nimbusds.jose.jwk.JWK.parse(signingKey.publicKeyJWK.toString())
+        val header = JWSHeader.Builder(jwsAlgorithmOfJwk(signingJwk))
             .type(com.nimbusds.jose.JOSEObjectType("key-attestation+jwt"))
-            .jwk(com.nimbusds.jose.jwk.JWK.parse(signingKey.publicKeyJWK.toString()))
+            .jwk(signingJwk)
             .build()
 
         val claimsBuilder = JWTClaimsSet.Builder()
@@ -1095,12 +1109,25 @@ class WscdKeystoreAdapter private constructor(
         return assuranceScheme.labelForKeyStorageType(raw)
     }
 
+    /**
+     * The JWS `alg` for a signer's key algorithm name (a JOSE `alg` or a JWK
+     * `crv`). A name this keystore cannot sign JWS with is refused, never
+     * passed through as an `alg` the signature does not use.
+     */
     private fun jwsAlgorithm(algorithm: String): JWSAlgorithm {
         return when (algorithm.uppercase()) {
-            "ES256", "P-256" -> JWSAlgorithm.ES256
             "EDDSA", "ED25519" -> JWSAlgorithm.EdDSA
-            else -> JWSAlgorithm.parse(algorithm)
+            else -> EcCurve.entries.firstOrNull {
+                it.jwsAlgorithm.equals(algorithm, ignoreCase = true) || it.jwkCrv.equals(algorithm, ignoreCase = true)
+            }?.jws ?: throw KeystoreException("Unsupported signing algorithm $algorithm", errorCode = "unsupported_algorithm")
         }
+    }
+
+    /** The JWS `alg` of a public JWK, from its curve. */
+    private fun jwsAlgorithmOfJwk(jwk: com.nimbusds.jose.jwk.JWK): JWSAlgorithm = when (jwk) {
+        is com.nimbusds.jose.jwk.ECKey -> EcCurve.of(jwk).jws
+        is com.nimbusds.jose.jwk.OctetKeyPair -> jwsAlgorithm(jwk.curve.name)
+        else -> throw KeystoreException("Unsupported key type ${jwk.keyType}", errorCode = "unsupported_algorithm")
     }
 
     /**
