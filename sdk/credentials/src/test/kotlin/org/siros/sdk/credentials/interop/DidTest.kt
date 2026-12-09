@@ -6,8 +6,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
@@ -102,6 +104,64 @@ class DidTest {
                 "crv":"P-256","kty":"EC"}""",
         ) as JsonObject
         assertEquals(createDidJwk(p256Jwk), createDidJwk(reordered))
+    }
+
+    /** The canonical JWK a `did:jwk` encodes. */
+    private fun encodedJwkOf(did: String): String =
+        String(Base64.getUrlDecoder().decode(did.removePrefix("did:jwk:")), Charsets.UTF_8)
+
+    @Test
+    fun `an AKP key is refused rather than given every other AKP key's DID`() {
+        // No member set is defined for AKP here yet, and canonicalizing it
+        // down to {"kty":"AKP"} used to hand every ML-DSA key the same DID,
+        // did:jwk:eyJrdHkiOiJBS1AifQ - an identity collision no verifier
+        // could see through (#479). AKP joins when ML-DSA support lands, over
+        // RFC 9964 §6's members alg, kty, pub; until then the only honest
+        // answer is a refusal.
+        val mldsaJwk =
+            """{"kty":"AKP","alg":"ML-DSA-65","pub":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "kid":"some thumbprint","ext":true}"""
+        assertThrows(IllegalStateException::class.java) { createDidJwk(mldsaJwk) }
+    }
+
+    @Test
+    fun `any other key type without a member set is refused too, kty or no kty`() {
+        // The rule is about the member set, not about AKP specifically: a
+        // kty this SDK cannot canonicalize must refuse rather than degrade to
+        // a kty-only DID that collides with every other key of that type.
+        assertThrows(IllegalStateException::class.java) {
+            createDidJwk("""{"kty":"NEWKTY","p":"aa","q":"bb"}""")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            createDidJwk("""{"x":"aa"}""")
+        }
+    }
+
+    @Test
+    fun `OKP, RSA and oct keys keep their own thumbprint members`() {
+        // The refusal is only for key types with no defined set; the four
+        // this SDK knows still produce DIDs that identify the key.
+        val okp = createDidJwk("""{"kty":"OKP","crv":"Ed25519","x":"okp-x","use":"sig"}""")
+        assertEquals("""{"crv":"Ed25519","kty":"OKP","x":"okp-x"}""", encodedJwkOf(okp))
+
+        val rsa = createDidJwk("""{"kty":"RSA","e":"AQAB","n":"rsa-n","key_ops":["verify"]}""")
+        assertEquals("""{"e":"AQAB","kty":"RSA","n":"rsa-n"}""", encodedJwkOf(rsa))
+
+        val oct = createDidJwk("""{"kty":"oct","k":"oct-k","alg":"HS256"}""")
+        assertEquals("""{"k":"oct-k","kty":"oct"}""", encodedJwkOf(oct))
+    }
+
+    @Test
+    fun `two different EC keys produce two different DIDs`() {
+        // The mapping from key to DID is one-to-one; that is the whole point
+        // of the member sets, and what the kty-only fallback destroyed for
+        // unknown key types (#479).
+        val otherEc = Json.parseToJsonElement(
+            """{"kty":"EC","crv":"P-256",
+                "x":"Mn0A6V4nOt0XPsW0EiSq6cUJCsc8B7nGxqDwV-InUAs",
+                "y":"K4S9d3cLfvvrsc4p5lJB8t6ffcBi2DD4bvpWBfY5TAs"}""",
+        ) as JsonObject
+        assertNotEquals(createDidJwk(p256Jwk), createDidJwk(otherEc))
     }
 
     @Test
