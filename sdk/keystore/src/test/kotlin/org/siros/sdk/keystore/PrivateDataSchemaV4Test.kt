@@ -222,60 +222,6 @@ class PrivateDataSchemaV4Test {
         assertEquals(expectedState(id), decrypt(unlocked(inputsOf(id)["plaintextState"]!!.jsonObject).exportEncryptedContainer()))
     }
 
-    // privatedata-spec 3.1 §6 (sirosfoundation/privatedata-spec#15): the keypairs of its vectors
-    // keypair-mixed-alg-001 and keypair-alg-mismatch-001, inlined until that PR lands in the vector file.
-
-    private val mixedAlgKeypairs = Json.parseToJsonElement(
-        """[{"kid":"kp-es256","keypair":{"kid":"kp-es256","did":"did:key:z6MkhaXgBZDvotzL8V6YfRLDJwZyWW9RjYstV5mAfsUkLCQg","alg":"ES256","publicKey":{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"},"privateKey":{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","d":"jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI"}}},{"kid":"kp-es384","keypair":{"kid":"kp-es384","did":"did:jwk:eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IkprNFQwWGxFUnZtQ0lIWDhXaHp6UEtKRDFoZTMzME9tMlYzZTByQXEzWktZMnZwNk1MWVp3dlJVbWhSempuY2MiLCJ5IjoiLTZGU1JsdDJKVFQ5S1VmUHNvak56dEFMOV9ZSDFQT3RobEhoN1g5eGxMekJhVnNkb0liZEJsM1l3SEdIcjFETSJ9","alg":"ES384","publicKey":{"kty":"EC","crv":"P-384","x":"Jk4T0XlERvmCIHX8WhzzPKJD1he330Om2V3e0rAq3ZKY2vp6MLYZwvRUmhRzjncc","y":"-6FSRlt2JTT9KUfPsojNztAL9_YH1POthlHh7X9xlLzBaVsdoIbdBl3YwHGHr1DM"},"privateKey":{"kty":"EC","crv":"P-384","x":"Jk4T0XlERvmCIHX8WhzzPKJD1he330Om2V3e0rAq3ZKY2vp6MLYZwvRUmhRzjncc","y":"-6FSRlt2JTT9KUfPsojNztAL9_YH1POthlHh7X9xlLzBaVsdoIbdBl3YwHGHr1DM","d":"ZlKgRJq8U9gQwKvx8AIEGzM4a2orISqXB5Zj_NCWV8VG1UbgKbxLq8LM8F9NbleY"}}}]""",
-    ).jsonArray
-
-    private val algMismatchKeypairs = Json.parseToJsonElement(
-        """[{"kid":"kp-mismatch","keypair":{"kid":"kp-mismatch","did":"did:key:z6MkhaXgBZDvotzL8V6YfRLDJwZyWW9RjYstV5mAfsUkLCQg","alg":"ES384","publicKey":{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"},"privateKey":{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","d":"jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI"}}}]""",
-    ).jsonArray
-
-    @Test
-    fun mixedAlgorithmKeypairs_areEachUsedUnderTheirOwnAlg_andRewrittenUnchanged() = runTest {
-        val p = plaintext(extraS = mapOf("keypairs" to mixedAlgKeypairs))
-        val k = unlocked(p)
-
-        assertEquals(mapOf("kp-es256" to "ES256", "kp-es384" to "ES384"), k.listKeys().associate { it.keyId to it.algorithm })
-        assertEquals(64, k.signJwsSignature("kp-es256", "a.b".toByteArray(), "ES256").size)
-        assertEquals(96, k.signJwsSignature("kp-es384", "a.b".toByteArray(), "ES384").size)
-        assertEquals(state(p)["keypairs"], state(decrypt(k.exportEncryptedContainer()))["keypairs"])
-    }
-
-    @Test
-    fun aKeypairWhoseAlgDoesNotMatchItsKey_isNotUsed_andIsPreservedVerbatim() = runTest {
-        val p = plaintext(extraS = mapOf("keypairs" to algMismatchKeypairs))
-        val k = unlocked(p)
-
-        assertEquals(emptyList<KeyInfo>(), k.listKeys())
-        assertEquals(state(p)["keypairs"], state(decrypt(k.exportEncryptedContainer()))["keypairs"])
-    }
-
-    @Test
-    fun usableKeypair_refusesWhatSection6Refuses() {
-        val good = mixedAlgKeypairs[1].jsonObject["keypair"]!!.jsonObject
-        val ks = JweKeystore()
-        assertNotNull(ks.usableKeypair("k", good))
-        fun with(f: MutableMap<String, JsonElement>.() -> Unit) = JsonObject(good.toMutableMap().apply(f))
-        fun jwk(member: String, f: MutableMap<String, JsonElement>.() -> Unit) = with {
-            put(member, JsonObject(good[member]!!.jsonObject.toMutableMap().apply(f)))
-        }
-        val es256D = mixedAlgKeypairs[0].jsonObject["keypair"]!!.jsonObject["privateKey"]!!.jsonObject["d"]!!
-        val refused = listOf(
-            with { remove("alg") },
-            with { put("alg", JsonPrimitive("ES512")) },
-            with { put("alg", JsonPrimitive("ES256")) },
-            with { put("alg", JsonPrimitive(384)) },
-            with { remove("publicKey") },
-            jwk("privateKey") { remove("d") },
-            jwk("publicKey") { put("x", good["publicKey"]!!.jsonObject["y"]!!) },
-            jwk("privateKey") { put("d", JsonPrimitive("AAAA" + es256D.jsonPrimitive.content.take(60))) },
-        )
-        for (kp in refused) assertNull(kp.toString(), ks.usableKeypair("k", kp))
-    }
-
     @Test
     fun aKeypairAddedThisSessionIsAppendedAfterCarriedEntries() = runTest {
         val p = inputsOf("keypair-unknown-entry-001")["plaintextState"]!!.jsonObject
