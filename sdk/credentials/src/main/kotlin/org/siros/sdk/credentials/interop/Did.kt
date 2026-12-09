@@ -237,6 +237,13 @@ class DidResolver(
  * `key_ops`) and any private key material are stripped, and members are
  * emitted in a fixed order.
  *
+ * A key type this SDK has no required-member set for is refused rather than
+ * canonicalized down to its `kty` alone, which would hand every key of that
+ * type the same DID (#479).
+ *
+ * @throws IllegalStateException for a `kty` with no defined required-member
+ *   set here - the same idiom [parseDidDocument] uses for a document with no
+ *   id. Callers that can fail already wrap this in `runCatching`.
  * @see <a href="https://github.com/quartzjer/did-jwk/blob/main/spec.md">did:jwk</a>
  */
 fun createDidJwk(publicKeyJwk: JsonObject): String {
@@ -347,22 +354,38 @@ fun parseDidDocument(root: JsonObject): DidDocument {
  * key without them, or one wallet's `did:jwk` stops matching another's for the
  * same key pair. Private members never reach a DID at all.
  *
+ * A key type with no defined required-member set is refused rather than
+ * degraded: keeping only `kty` would make the mapping many-to-one - every
+ * AKP (ML-DSA) key collapsed onto `did:jwk:eyJrdHkiOiJBS1AifQ`, an identity
+ * collision no verifier could see through (#479).
+ *
  * The order is lexicographic, which is not an arbitrary choice either: it is
  * both RFC 7638's canonicalization and what wallet-frontend ends up emitting
  * (it stringifies a WebCrypto `exportKey("jwk")` result, which comes back
  * alphabetically ordered, with `ext`/`key_ops` destructured away). The same
  * key has to produce the same DID on every client that reads the shared
  * `privatedata` container, so this has to match rather than merely be stable.
+ *
+ * @throws IllegalStateException for a `kty` this SDK has no member set for,
+ *   matching [parseDidDocument]'s failure for an invalid input.
  */
 internal fun canonicalPublicJwk(jwk: JsonObject): JsonObject {
-    val required = when ((jwk["kty"] as? JsonPrimitive)?.contentOrNull) {
+    val kty = (jwk["kty"] as? JsonPrimitive)?.contentOrNull
+    val required = when (kty) {
         "EC" -> listOf("crv", "kty", "x", "y")
         "OKP" -> listOf("crv", "kty", "x")
         "RSA" -> listOf("e", "kty", "n")
         "oct" -> listOf("k", "kty")
-        // An unknown key type has no defined required set; keeping only what
-        // is certainly part of every JWK is safer than guessing a wider one.
-        else -> listOf("kty")
+        // TODO(#479): add "AKP" -> listOf("alg", "kty", "pub") when ML-DSA
+        // support lands. RFC 9964 §6 defines the AKP thumbprint's members as
+        // alg, kty, pub (that lexicographic order) - AKP cannot borrow
+        // another kty's set. Until ML-DSA is here to test against, AKP must
+        // hit the refusal below rather than collapse every ML-DSA key onto
+        // one DID.
+        else -> error(
+            "unsupported JWK key type '$kty'" +
+                " - no required-member set is defined for it, so its did:jwk would not identify the key (#479)",
+        )
     }
     return buildJsonObject {
         for (member in required) {
