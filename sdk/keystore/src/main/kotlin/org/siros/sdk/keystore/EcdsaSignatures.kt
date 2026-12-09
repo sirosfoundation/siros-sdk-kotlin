@@ -91,21 +91,25 @@ internal object EcdsaSignatures {
         if (der.size < 8 || der[0] != 0x30.toByte()) bad()
         val seqLen = der[1].toInt() and 0xFF
         if (seqLen >= 0x80 || seqLen != der.size - 2) bad()
-        var pos = 2
-        fun integer(): BigInteger {
-            if (pos + 2 > der.size || der[pos] != 0x02.toByte()) bad()
-            val len = der[pos + 1].toInt() and 0xFF
-            if (len == 0 || len > curve.scalarBytes + 1 || pos + 2 + len > der.size) bad()
-            val bytes = der.copyOfRange(pos + 2, pos + 2 + len)
-            if (bytes[0].toInt() and 0x80 != 0) bad() // negative
-            if (bytes.size > 1 && bytes[0] == 0.toByte() && bytes[1].toInt() and 0x80 == 0) bad() // not minimal (DER)
-            pos += 2 + len
-            return BigInteger(1, bytes)
-        }
-        val r = integer()
-        val s = integer()
-        if (pos != der.size) bad()
+        val (r, afterR) = readDerInteger(der, 2, curve) ?: bad()
+        val (s, end) = readDerInteger(der, afterR, curve) ?: bad()
+        if (end != der.size) bad()
         if (r.signum() == 0 || s.signum() == 0 || r >= curve.order || s >= curve.order) bad()
         return r to s
+    }
+
+    /**
+     * The non-negative, minimally encoded DER `INTEGER` at [pos], at most one byte wider than the curve's scalar, and
+     * the position after it; null when there is none.
+     */
+    private fun readDerInteger(der: ByteArray, pos: Int, curve: EcCurve): Pair<BigInteger, Int>? {
+        if (pos + 2 > der.size || der[pos] != 0x02.toByte()) return null
+        val len = der[pos + 1].toInt() and 0xFF
+        if (len == 0 || len > curve.scalarBytes + 1 || pos + 2 + len > der.size) return null
+        val bytes = der.copyOfRange(pos + 2, pos + 2 + len)
+        val negative = bytes[0].toInt() and 0x80 != 0
+        val notMinimal = bytes.size > 1 && bytes[0] == 0.toByte() && bytes[1].toInt() and 0x80 == 0
+        if (negative || notMinimal) return null
+        return BigInteger(1, bytes) to pos + 2 + len
     }
 }

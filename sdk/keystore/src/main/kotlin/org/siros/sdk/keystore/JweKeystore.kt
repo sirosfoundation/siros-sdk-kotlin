@@ -37,6 +37,8 @@ import java.util.UUID
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
+private const val NO_CONTAINER_METADATA = "No container metadata"
+
 /**
  * A durable OID4VCI renewal candidate for one credential batch - see
  * privatedata-spec SPEC.md §6.2 "S.credentialRefreshTokens". [dpopJwk] MUST
@@ -1097,7 +1099,7 @@ class JweKeystore(
         hkdfInfo: ByteArray,
     ): PreparedPrfKey = mutex.withLock {
         requireUnlocked()
-        val meta = containerMetadata ?: throw KeystoreException("No container metadata")
+        val meta = containerMetadata ?: throw KeystoreException(NO_CONTAINER_METADATA)
         val mainKeyInfo = meta.mainKey ?: throw KeystoreException("Container missing mainKey")
         val prfKey = EncryptedContainer.derivePrfKey(prfOutput, hkdfSalt, hkdfInfo)
         val encapsulation = EncryptedContainer.wrapMainKey(prfKey, mainKey!!, mainKeyInfo)
@@ -1116,7 +1118,7 @@ class JweKeystore(
 
     override suspend fun commitPrfKey(prepared: PreparedPrfKey) = mutex.withLock {
         requireUnlocked()
-        val meta = containerMetadata ?: throw KeystoreException("No container metadata")
+        val meta = containerMetadata ?: throw KeystoreException(NO_CONTAINER_METADATA)
         if (meta.prfKeys.none { it.credentialId.contentEquals(prepared.entry.credentialId) }) {
             containerMetadata = meta.copy(prfKeys = meta.prfKeys + prepared.entry)
         }
@@ -1158,7 +1160,7 @@ class JweKeystore(
         emittedOpaqueRemovals.addAll(pendingOpaqueRemovals); pendingOpaqueRemovals.clear()
 
         // Build the full container with the updated JWE
-        val meta = containerMetadata ?: throw KeystoreException("No container metadata")
+        val meta = containerMetadata ?: throw KeystoreException(NO_CONTAINER_METADATA)
         val updatedContainer = meta.copy(jwe = jweString)
         containerMetadata = updatedContainer
 
@@ -1552,10 +1554,10 @@ class JweKeystore(
         for (entry in original) {
             val kp = (entry as? kotlinx.serialization.json.JsonObject)?.get("keypair") as? kotlinx.serialization.json.JsonObject
             val kid = (kp?.get("kid") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-            val parsed = if (kid != null && kp != null) loadedUsableKeypairs[kp] else null
+            val parsed = kp?.let { loadedUsableKeypairs[it] }
             when {
-                parsed == null -> out.add(entry) // not readable here: verbatim
-                keys[kid!!] == parsed -> { out.add(entry); kids.add(kid) }
+                kid == null || parsed == null -> out.add(entry) // not readable here: verbatim
+                keys[kid] == parsed -> { out.add(entry); kids.add(kid) }
                 else -> {} // replaced by a different in-memory key
             }
         }
