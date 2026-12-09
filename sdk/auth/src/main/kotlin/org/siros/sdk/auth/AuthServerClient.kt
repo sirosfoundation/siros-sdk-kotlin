@@ -339,7 +339,33 @@ class AuthServerClient(
 
         val url = "$baseUrl$path"
         Timber.d("AS request: POST $url (tenant=$tenantId)")
-        return httpClient.newCall(requestBuilder.build()).execute().use { response ->
+        // One retry on the transport-level failure. THE INVARIANT: every
+        // POST this client makes to the AS is idempotent — the token mints
+        // issue a fresh token per call and the login steps are replayed by
+        // their callers anyway — so a retry can never duplicate a side
+        // effect. The transport failures (DNS, TCP connect, the TLS
+        // handshake — the *.fly.dev resolution flake being the live case)
+        // almost always mean the request never reached the server at all;
+        // the POST-send timeouts are covered by the idempotency above. The
+        // AS's own HTTP error codes (the 4xx/5xx responses) are NOT retried:
+        // the server answered, and a retry would just draw the same refusal
+        // (the session-dead family must surface immediately — the
+        // handleAsTokenFailure contract).
+        return runCatching {
+            httpClient.newCall(requestBuilder.build()).execute()
+        }.recoverCatching { first ->
+            if (first !is java.io.IOException) throw first
+            Timber.w(first, "AS request transport failure (retrying once): POST $url")
+            Thread.sleep(250)
+            try {
+                httpClient.newCall(requestBuilder.build()).execute()
+            } catch (second: java.io.IOException) {
+                // The second transport failure surfaces — the raw evidence
+                // for the flow's error, never swallowed.
+                first.addSuppressed(second)
+                throw first
+            }
+        }.getOrThrow().use { response ->
             val responseBody = response.body?.string()
                 ?: throw AuthException("Empty response from $path")
 
