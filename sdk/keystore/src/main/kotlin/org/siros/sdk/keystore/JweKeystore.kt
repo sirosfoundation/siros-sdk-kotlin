@@ -355,18 +355,18 @@ class JweKeystore(
                 val entryObj = entry as? kotlinx.serialization.json.JsonObject ?: continue
                 val keypairObj = entryObj["keypair"] as? kotlinx.serialization.json.JsonObject ?: continue
                 val kid = keypairObj["kid"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: continue
-                val privateKeyJwk = keypairObj["privateKey"] as? kotlinx.serialization.json.JsonObject ?: continue
 
-                try {
-                    val ecKey = ECKey.parse(privateKeyJwk.toString())
-                    // Ensure the key has the correct kid set
-                    val keyWithId = ECKey.Builder(ecKey).keyID(kid).build()
-                    keys[kid] = keyWithId
-                    (keypairObj["did"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-                        ?.let { keyDids[kid] = it }
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to parse keypair $kid")
+                // privatedata-spec §6 (3.1): only a keypair whose `alg` this
+                // build implements and matches its key is used for signing;
+                // any other entry is preserved verbatim on export.
+                val keyWithId = usableKeypair(kid, keypairObj)
+                if (keyWithId == null) {
+                    Timber.w("Keypair $kid is not usable for signing (alg missing, unsupported or not matching its key); preserved")
+                    continue
                 }
+                keys[kid] = keyWithId
+                (keypairObj["did"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                    ?.let { keyDids[kid] = it }
             }
         }
 
@@ -1490,11 +1490,46 @@ class JweKeystore(
     }
 
     /**
+     * The key of a privatedata `S.keypairs[].keypair` (privatedata-spec §6, 3.1), or null when this
+     * build must not sign with it: `alg` missing or not an [EcCurve] algorithm, `privateKey` not a
+     * private key on that algorithm's curve, `publicKey` not the same public key, or `d` not the
+     * private key of that point. The algorithm is the entry's own `alg`, never a default or the key size.
+     */
+    internal fun usableKeypair(kid: String, keypair: kotlinx.serialization.json.JsonObject): ECKey? {
+        val alg = (keypair["alg"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }?.content ?: return null
+        val curve = EcCurve.entries.firstOrNull { it.jwsAlgorithm == alg } ?: return null
+        val priv = keypair["privateKey"] as? kotlinx.serialization.json.JsonObject ?: return null
+        val pub = keypair["publicKey"] as? kotlinx.serialization.json.JsonObject ?: return null
+        val key = runCatching { ECKey.parse(priv.toString()) }.getOrNull() ?: return null
+        val publicKey = runCatching { ECKey.parse(pub.toString()) }.getOrNull() ?: return null
+        if (!key.isPrivate || publicKey.isPrivate) return null
+        if (key.curve != curve.nimbusCurve || publicKey.curve != curve.nimbusCurve) return null
+        if (key.x != publicKey.x || key.y != publicKey.y) return null
+        // `d` must be the private key of that point: a pairwise sign/verify.
+        val probe = "privatedata keypair check".toByteArray()
+        val consistent = runCatching {
+            val signature = java.security.Signature.getInstance(curve.jcaSignature).run {
+                initSign(key.toECPrivateKey())
+                update(probe)
+                sign()
+            }
+            java.security.Signature.getInstance(curve.jcaSignature).run {
+                initVerify(publicKey.toECPublicKey())
+                update(probe)
+                verify(signature)
+            }
+        }.getOrDefault(false)
+        if (!consistent) return null
+        return ECKey.Builder(key).keyID(kid).build()
+    }
+
+    /**
      * The `S.keypairs[]` entries of the container this keystore was unlocked from, to be written
      * back as they were, in their original order, plus the kids of those that are live keys.
      *
-     * An entry is carried verbatim when it is not a keypair this build reads (not an object, no
-     * parseable `keypair.privateKey`, legacy shape) or when it is one and the in-memory key is
+     * An entry is carried verbatim when it is not a keypair this build signs with (not an object,
+     * legacy shape, or not usable per [usableKeypair]) or when it is one and the in-memory key is
      * still the one it holds (so unknown members, at the entry and at the `keypair` level, survive).
      * An entry whose kid now maps to a different key is dropped: the key built from memory replaces it.
      */
@@ -1508,10 +1543,7 @@ class JweKeystore(
         for (entry in original) {
             val kp = (entry as? kotlinx.serialization.json.JsonObject)?.get("keypair") as? kotlinx.serialization.json.JsonObject
             val kid = (kp?.get("kid") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-            val priv = kp?.get("privateKey") as? kotlinx.serialization.json.JsonObject
-            val parsed = if (kid != null && priv != null) {
-                try { ECKey.Builder(ECKey.parse(priv.toString())).keyID(kid).build() } catch (_: Exception) { null }
-            } else null
+            val parsed = if (kid != null && kp != null) usableKeypair(kid, kp) else null
             when {
                 parsed == null -> out.add(entry) // not readable here: verbatim
                 keys[kid!!] == parsed -> { out.add(entry); kids.add(kid) }
