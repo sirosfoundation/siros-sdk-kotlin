@@ -4396,7 +4396,12 @@ data class SigningKeyParams (
      * rule: each credential in a batch binds to its own key —
      * SDJWT-10.1). Default false.
      */
-    var `fresh`: kotlin.Boolean
+    var `fresh`: kotlin.Boolean, 
+    /**
+     * The JWS algorithm the key signs with: `ES256` (P-256) or `ES384` (P-384). A host
+     * without a key of this algorithm refuses; it never answers a key of another.
+     */
+    var `algorithm`: kotlin.String
 ) {
     
     companion object
@@ -4412,6 +4417,7 @@ public object FfiConverterTypeSigningKeyParams: FfiConverterRustBuffer<SigningKe
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -4419,7 +4425,8 @@ public object FfiConverterTypeSigningKeyParams: FfiConverterRustBuffer<SigningKe
             FfiConverterString.allocationSize(value.`flowId`) +
             FfiConverterOptionalString.allocationSize(value.`credentialConfigurationId`) +
             FfiConverterOptionalString.allocationSize(value.`keyId`) +
-            FfiConverterBoolean.allocationSize(value.`fresh`)
+            FfiConverterBoolean.allocationSize(value.`fresh`) +
+            FfiConverterString.allocationSize(value.`algorithm`)
     )
 
     override fun write(value: SigningKeyParams, buf: ByteBuffer) {
@@ -4427,6 +4434,7 @@ public object FfiConverterTypeSigningKeyParams: FfiConverterRustBuffer<SigningKe
             FfiConverterOptionalString.write(value.`credentialConfigurationId`, buf)
             FfiConverterOptionalString.write(value.`keyId`, buf)
             FfiConverterBoolean.write(value.`fresh`, buf)
+            FfiConverterString.write(value.`algorithm`, buf)
     }
 }
 

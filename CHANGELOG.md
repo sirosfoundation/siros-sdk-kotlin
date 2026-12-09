@@ -5,6 +5,18 @@ All notable changes to the SIROS SDK for Android will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-09
+
+### Changed
+
+- **The wallet core is bumped to 0.18.0 — the algorithm-agility engine wave**:
+  - **The generic types** (`feat(codec)!`): the core's signature and public-key types carry their algorithm — `SigningKeyParams` gains the `algorithm` member (the JWS algorithm the key signs with: `ES256`/P-256 or `ES384`/P-384; a host without a key of the asked algorithm refuses, never answers another). A fields-only FFI change — the public signature surface is unchanged, and the vendored UniFFI bindings regenerate from the v0.18.0 release's `bindings.zip` (the #396 rule: the AAR version and the bindings move together). The pin jumps from 0.16.0 directly (v0.17.0 carried no FFI change).
+  - **The negotiation** (`feat(engine)!`): the key algorithm is chosen from what the peer advertises — never an unlisted algorithm, never a silent fallback (`proof_signing_alg_values_supported` / `crv_values_supported` per wmp-openid4x §3.1.5).
+  - **The circuit catalog's algorithms**: the catalog's top-level `issuerAlg`/`deviceAlg` are read as fully-specified RFC 9864 identifiers; mixed pairs are refused with the entry named.
+  - **The headless side**: siros-wscd-manager 0.15.0 — keys sign in their own algorithm; the engine-conformance runner skips and reports vectors whose requires it cannot meet.
+- **ES384 end to end through the keystore** (#475, #477): ES384 (P-384) software holder keys alongside the ES256 hardware keys, and the wscd-manager 0.15.0 ES384 API through the Android Keystore callback bridge.
+- **The long-press action overlay** (#473): Renew + Delete ride the lifted card in the sample app — the delete affordance the release builds were missing.
+
 ## [0.28.0] - 2026-12-07
 
 ### Changed
