@@ -11,6 +11,7 @@ import org.siros.sdk.credentials.interop.HolderBinding
 import org.siros.sdk.credentials.interop.InteropProfile
 import org.siros.sdk.credentials.interop.createDidJwk
 import org.siros.sdk.credentials.interop.didJwkKeyId
+import org.siros.sdk.credentials.interop.jwkThumbprint
 import org.siros.sdk.credentials.interop.resolveDidJwk
 import timber.log.Timber
 import java.security.MessageDigest
@@ -244,6 +245,9 @@ class WscdKeystoreAdapter private constructor(
         candidatePluginIds: List<String>,
     ): GeneratedKeyWithPlugin = requireWscdManager().generateKeyForLevel(requiredLevel, candidatePluginIds)
 
+    override fun supportedKeyForms(pluginId: String): List<KeyForm> =
+        requireWscdManager().supportedKeyForms(pluginId)
+
     override val isUnlocked: Boolean get() = credentialsKeystore.isUnlocked
 
     override suspend fun unlock(
@@ -259,10 +263,25 @@ class WscdKeystoreAdapter private constructor(
         // parsed out of privatedata's own S.keypairs. Must happen before any
         // signer.generateKey() call in this session, since some plugins'
         // import replaces their whole registration.
-        // Each keypair is restored with the algorithm of its own curve.
-        val restorable = credentialsKeystore.exportKeypairJwks().map { (kid, jwk) ->
-            val algorithm = EcCurve.of(com.nimbusds.jose.jwk.ECKey.parse(jwk)).jwsAlgorithm
-            ExportedPrivateKeypair(keyId = kid, algorithm = algorithm, privateJwk = jwk)
+        // Each keypair is restored with the algorithm of its own key form
+        // (#480): ES256/ES384 for EC2 keys, Ed25519 for the OKP keys the
+        // softkey plugin serves - so an OKP keypair folded into the
+        // container survives a restart instead of failing an EC-only
+        // curve lookup at this exact spot. A keypair of a form or algorithm
+        // the WSCD vocabulary cannot name (an AKP key, an unknown curve)
+        // stays in the container - the keystore layer still stores and
+        // identifies it - and is skipped for the signer, whose import
+        // would otherwise refuse the whole batch.
+        val restorable = credentialsKeystore.exportKeypairJwks().mapNotNull { (kid, jwk) ->
+            val keypair = runCatching { StoredKeypair.parse(jwk) }.getOrNull()
+                ?: return@mapNotNull null
+            // The names the wscd-manager FFI itself carries
+            // (FfiAlgorithm); anything else cannot cross into it.
+            if (WSCD_ALGORITHM_NAMES.none { it.equals(keypair.algorithmName, ignoreCase = true) }) {
+                Timber.w("Keypair $kid is a ${keypair.algorithmName} key the WSCD signer cannot hold; it stays in the container")
+                return@mapNotNull null
+            }
+            ExportedPrivateKeypair(keyId = kid, algorithm = keypair.algorithmName, privateJwk = jwk)
         }
         if (restorable.isNotEmpty()) {
             signer.importPrivateKeypairs(restorable)
@@ -1031,11 +1050,11 @@ class WscdKeystoreAdapter private constructor(
         keys.firstOrNull { it.keyId == wanted }?.let { return it }
 
         return keys.firstOrNull { key ->
+            // The one thumbprint helper (#480), over the exported public
+            // JWK directly - whatever form the signer's key takes, its
+            // kid is the digest of the same member table.
             runCatching {
-                val jwk = com.nimbusds.jose.jwk.JWK.parse(
-                    String(signer.exportPublicKey(key.keyId), Charsets.UTF_8),
-                )
-                jwk.toPublicJWK().computeThumbprint().toString() == wanted
+                jwkThumbprint(String(signer.exportPublicKey(key.keyId), Charsets.UTF_8)) == wanted
             }.getOrDefault(false)
         }
     }

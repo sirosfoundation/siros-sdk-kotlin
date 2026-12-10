@@ -144,6 +144,25 @@ interface WscdManager : SignerLifecycleManager {
      *   it ended up bound to.
      */
     suspend fun generateKeyForLevel(requiredLevel: WscdCertificationLevel, candidatePluginIds: List<String>): GeneratedKeyWithPlugin
+
+    /**
+     * Which key forms the named registered plugin can generate and hold -
+     * the plugin's own side-effect-free report (`supported_key_forms`,
+     * siros-wscd-manager #178), in this SDK's [KeyForm] vocabulary (#480:
+     * the same three forms, fed straight in). A selection policy orders
+     * candidates by it BEFORE generating - hardware first, software
+     * fallback - instead of discovering a plugin's refusal by trial.
+     *
+     * The form is coarser than the algorithm: a plugin listing
+     * [KeyForm.OKP] may still refuse a particular OKP algorithm (`Ed448`
+     * has no implementation), so this narrows candidates, it does not
+     * replace each algorithm's own `unsupported_algorithm` refusal.
+     *
+     * @throws uniffi.siros_wscd_manager.FfiWscdException.NoPlugin when the
+     *   plugin id is not registered - an unregistered id must not resolve
+     *   to a default, it has no report.
+     */
+    fun supportedKeyForms(pluginId: String): List<KeyForm>
 }
 
 /**

@@ -1,8 +1,8 @@
 // Copyright 2026 SIROS Foundation. BSD 2-Clause License.
 package org.siros.sdk.keystore
 
-import com.nimbusds.jose.jwk.JWK
 import kotlinx.coroutines.runBlocking
+import org.siros.sdk.credentials.interop.jwkThumbprint
 import timber.log.Timber
 import uniffi.siros_wscd_manager.FfiAlgorithm
 import uniffi.siros_wscd_manager.FfiAndroidKeystoreCallback
@@ -80,20 +80,22 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         wrapPlatformExceptions("certificateChain $alias") { backend.certificateChain(alias) }
 
     /**
-     * Includes the RFC 7638 JWK thumbprint as `kid`, computed the same way
-     * [KeypairIdentity]'s own thumbprint matching does (`nimbus-jose-jwt`'s
-     * [JWK.computeThumbprint]) - this MUST equal the key id
-     * `AndroidKeystorePlugin::finish_generate_key` (siros-wscd-manager)
-     * independently derives via its own `jwk_thumbprint`, which reads only
-     * the canonical `crv`/`kty`/`x`/`y` members and ignores any `kid`
-     * already present, so embedding the matching thumbprint here is
-     * self-consistent, not circular. Without it, `SirosWallet
-     * .extractProofKeyId` cannot recover which key a proof was made with in
-     * a multi-key wallet - see [EcdsaSignatures.publicJwk]'s doc comment.
+     * Includes the RFC 7638 JWK thumbprint as `kid`, computed by the ONE
+     * thumbprint helper ([jwkThumbprint] - #480) the same way
+     * [KeypairIdentity]'s own thumbprint matching does - this MUST equal
+     * the key id `AndroidKeystorePlugin::finish_generate_key`
+     * (siros-wscd-manager) independently derives via its own
+     * `jwk_thumbprint`, which reads only the canonical `crv`/`kty`/`x`/`y`
+     * members and ignores any `kid` already present, so embedding the
+     * matching thumbprint here is self-consistent, not circular. Without
+     * it, `SirosWallet.extractProofKeyId` cannot recover which key a proof
+     * was made with in a multi-key wallet - see
+     * [EcdsaSignatures.publicJwk]'s doc comment.
      */
     override fun publicKeyJwk(alias: String): String = wrapPlatformExceptions("publicKeyJwk $alias") {
         val key = backend.publicKey(alias)
-        val kid = JWK.parse(EcdsaSignatures.publicJwk(key)).computeThumbprint().toString()
+        val jwk = EcdsaSignatures.publicJwk(key)
+        val kid = jwkThumbprint(jwk)
         EcdsaSignatures.publicJwk(key, kid)
     }
 
@@ -192,11 +194,14 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         else -> null
     }
 
-    /** The curve of an algorithm the Android Keystore plugin asks for: ES256 or ES384. Anything else is refused. */
+    /**
+     * The curve of an algorithm the Android Keystore plugin asks for: ES256 or ES384. Anything else is refused - the OKP variants
+     * (`EdDSA`/`Ed25519`/`Ed448`, siros-wscd-manager #178) included, since the Android Keystore makes EC keys only.
+     */
     private fun FfiAlgorithm.toCurve(): EcCurve = when (this) {
         FfiAlgorithm.ES256 -> EcCurve.P256
         FfiAlgorithm.ES384 -> EcCurve.P384
-        FfiAlgorithm.ED_DSA, FfiAlgorithm.BLS12381_G1_SCHNORR ->
+        FfiAlgorithm.ED_DSA, FfiAlgorithm.ED25519, FfiAlgorithm.ED448, FfiAlgorithm.BLS12381_G1_SCHNORR ->
             throw FfiWscdException.Plugin("The Android Keystore makes no $this keys")
     }
 }

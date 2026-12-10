@@ -45,6 +45,11 @@ internal object EcdsaSignatures {
      * credential proof, and `SirosWallet.extractProofKeyId` reads [kid] back from it to recover the holder key a
      * multi-key mdoc batch was proved with - omitting it loses that binding.
      *
+     * EC2-form by construction: this is the ECDSA-only signer's export, the JWK half of
+     * [EcdsaSignatures] itself. The key-form-generic storage and identity surfaces (OKP, AKP)
+     * live in [StoredKeypair] (#480); the Android Keystore plugin that calls this makes EC
+     * keys only.
+     *
      * [kid] is JSON-escaped (via [buildJsonObject], not raw string interpolation): the key id a custom `newAlias`
      * produces is not guaranteed to be a clean UUID, and an unescaped `"` would corrupt the exported JSON while a
      * `\` could silently change the decoded id and break the proof's key binding.

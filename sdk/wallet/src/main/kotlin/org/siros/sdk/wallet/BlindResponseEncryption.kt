@@ -19,6 +19,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * The wallet's half of "the engine never sees credential contents": the keys and the JWE work that used to run
@@ -103,19 +104,23 @@ internal object AuthorizationResponseEncryption {
      * The RFC 7638 thumbprint (base64url, unpadded, SHA-256) of the verifier's public key. For `direct_post.jwt` this is the ONE source
      * of the mdoc session transcript's thumbprint: the key the response is encrypted to.
      *
+     * Computed by the ONE thumbprint helper ([org.siros.sdk.credentials.interop.jwkThumbprint], #480) - the same member table for every
+     * key type, so an OKP (`X25519`) verifier key thumbs exactly as its EC counterpart does.
+     *
      * @throws IllegalArgumentException when [jwk] is not a usable public JWK.
      */
     fun jwkThumbprint(jwk: JsonObject): String {
-        val parsed = try {
-            JWK.parse(jwk.toString())
-        } catch (e: Exception) {
-            throw IllegalArgumentException("The verifier's encryption key is not a JWK")
+        // The private JWK members (RFC 7518 §6.2.2/§6.3.2, RFC 8037 §2,
+        // RFC 9964 §3): a verifier's published encryption key that
+        // carries any of them is not a public key.
+        val privateMembers = setOf("d", "dp", "dq", "oth", "p", "priv", "q", "qi")
+        if (privateMembers.any { (jwk[it] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull != null }) {
+            throw IllegalArgumentException("The verifier's encryption key must be a public key")
         }
-        require(!parsed.isPrivate) { "The verifier's encryption key must be a public key" }
         return try {
-            parsed.computeThumbprint().toString()
+            org.siros.sdk.credentials.interop.jwkThumbprint(jwk)
         } catch (e: Exception) {
-            throw IllegalArgumentException("The verifier's encryption key has no thumbprint")
+            throw IllegalArgumentException("The verifier's encryption key has no thumbprint", e)
         }
     }
 

@@ -873,7 +873,7 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
-    external fun uniffi_siros_wscd_manager_checksum_func_decode_cose_ec2_public_key(
+    external fun uniffi_siros_wscd_manager_checksum_func_decode_cose_public_key(
     ): Int
     external fun uniffi_siros_wscd_manager_checksum_func_extract_previewsign_signature(
     ): Int
@@ -942,6 +942,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_sign(
     ): Int
     external fun uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_sign_with_factors(
+    ): Int
+    external fun uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_supported_key_forms(
     ): Int
     external fun uniffi_siros_wscd_manager_checksum_constructor_ffiwscdmanager_new(
     ): Int
@@ -1075,6 +1077,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_sign_with_factors(`ptr`: Long,`kid`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,`auth`: Long,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_supported_key_forms(`ptr`: Long,`pluginId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_init_callback_vtable_ffiandroidkeystorecallback(`vtable`: UniffiVTableCallbackInterfaceFfiAndroidKeystoreCallback,
     ): Unit
     external fun uniffi_siros_wscd_manager_fn_init_callback_vtable_ffiauthcallback(`vtable`: UniffiVTableCallbackInterfaceFfiAuthCallback,
@@ -1087,7 +1091,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_siros_wscd_manager_fn_init_callback_vtable_ffisecureenclavecallback(`vtable`: UniffiVTableCallbackInterfaceFfiSecureEnclaveCallback,
     ): Unit
-    external fun uniffi_siros_wscd_manager_fn_func_decode_cose_ec2_public_key(`coseBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_func_decode_cose_public_key(`coseBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_func_extract_previewsign_signature(`authenticatorData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1212,7 +1216,7 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_siros_wscd_manager_checksum_func_decode_cose_ec2_public_key() and 0xFFFF) != 53817) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_func_decode_cose_public_key() and 0xFFFF) != 65327) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_func_extract_previewsign_signature() and 0xFFFF) != 22369) {
@@ -1315,6 +1319,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_sign_with_factors() and 0xFFFF) != 3987) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_supported_key_forms() and 0xFFFF) != 25702) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_constructor_ffiwscdmanager_new() and 0xFFFF) != 9101) {
@@ -2086,6 +2093,19 @@ public interface FfiWscdManagerInterface {
      * unchanged. See [`FfiSignOptions`] for the fresh-authentication flag.
      */
     fun `signWithFactors`(`kid`: kotlin.String, `data`: kotlin.ByteArray, `algorithm`: FfiAlgorithm, `options`: FfiSignOptions, `auth`: FfiAuthCallback, `progress`: FfiProgressCallback): FfiSignOutcome
+    
+    /**
+     * Which key forms the named registered plugin can generate and hold —
+     * the plugin's own side-effect-free report, for a host SDK's
+     * selection policy (hardware first, software fallback) to order
+     * candidates BEFORE generating, instead of discovering a plugin's
+     * refusal by trial. The form is coarser than the algorithm: a
+     * plugin listing [`FfiKeyForm::Okp`] may still refuse a particular
+     * OKP algorithm (`Ed448` has no implementation in this crate), so
+     * this narrows candidates, it does not replace each algorithm's own
+     * `Unsupported` refusal.
+     */
+    fun `supportedKeyForms`(`pluginId`: kotlin.String): List<FfiKeyForm>
     
     companion object
 }
@@ -2921,6 +2941,32 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
     
 
     
+    /**
+     * Which key forms the named registered plugin can generate and hold —
+     * the plugin's own side-effect-free report, for a host SDK's
+     * selection policy (hardware first, software fallback) to order
+     * candidates BEFORE generating, instead of discovering a plugin's
+     * refusal by trial. The form is coarser than the algorithm: a
+     * plugin listing [`FfiKeyForm::Okp`] may still refuse a particular
+     * OKP algorithm (`Ed448` has no implementation in this crate), so
+     * this narrows candidates, it does not replace each algorithm's own
+     * `Unsupported` refusal.
+     */
+    @Throws(FfiWscdException::class)override fun `supportedKeyForms`(`pluginId`: kotlin.String): List<FfiKeyForm> {
+            return FfiConverterSequenceTypeFfiKeyForm.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiWscdException) { _status ->
+    UniffiLib.uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_supported_key_forms(
+        it,
+        
+        FfiConverterString.lower(`pluginId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
 
     
 
@@ -3346,44 +3392,6 @@ public object FfiConverterTypeFfiDestructionOutcome: FfiConverterRustBuffer<FfiD
             FfiConverterString.write(value.`contextId`, buf)
             FfiConverterTypeFfiLifecycleState.write(value.`state`, buf)
             FfiConverterBoolean.write(value.`remotePerformed`, buf)
-    }
-}
-
-
-
-data class FfiEcPublicKey (
-    var `x`: kotlin.ByteArray
-    , 
-    var `y`: kotlin.ByteArray
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeFfiEcPublicKey: FfiConverterRustBuffer<FfiEcPublicKey> {
-    override fun read(buf: ByteBuffer): FfiEcPublicKey {
-        return FfiEcPublicKey(
-            FfiConverterByteArray.read(buf),
-            FfiConverterByteArray.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: FfiEcPublicKey) = (
-            FfiConverterByteArray.allocationSize(value.`x`) +
-            FfiConverterByteArray.allocationSize(value.`y`)
-    )
-
-    override fun write(value: FfiEcPublicKey, buf: ByteBuffer) {
-            FfiConverterByteArray.write(value.`x`, buf)
-            FfiConverterByteArray.write(value.`y`, buf)
     }
 }
 
@@ -4114,7 +4122,21 @@ enum class FfiAlgorithm {
      * `android-keystore` (TEE only); every other plugin refuses it.
      */
     ES384,
+    /**
+     * Legacy polymorphic EdDSA — has always meant Ed25519 here; see
+     * [`InternalAlgorithm::EdDSA`]. Prefer `Ed25519`.
+     */
     ED_DSA,
+    /**
+     * Ed25519, fully specified (RFC 8037 §3.1). Served by `softkey`.
+     */
+    ED25519,
+    /**
+     * Ed448 (RFC 8037 §3.1, `crv` `Ed448`). No plugin serves it yet:
+     * every one refuses it with `Unsupported` rather than making an
+     * Ed25519 key for it.
+     */
+    ED448,
     /**
      * See [`InternalAlgorithm::Bls12381G1Schnorr`] — BBS key binding,
      * COSE -65609. Only the `fido2` plugin can serve this, and only on
@@ -4516,6 +4538,60 @@ public object FfiConverterTypeFfiFactorKind: FfiConverterRustBuffer<FfiFactorKin
     override fun allocationSize(value: FfiFactorKind) = 4UL
 
     override fun write(value: FfiFactorKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * The JWK/COSE key *form* of a public key — see
+ * [`crate::types::KeyForm`]. This is the vocabulary plugins report
+ * (see `supported_key_forms` on [`FfiWscdManager`]) so a host SDK can
+ * order plugins — hardware first, software fallback — before
+ * generating, instead of discovering refusals by trial.
+ */
+
+enum class FfiKeyForm {
+    
+    /**
+     * Two-coordinate EC point — JWK `kty` `EC` (RFC 7518 §6.2),
+     * COSE_Key kty 2 (RFC 9053 §7.1).
+     */
+    EC2,
+    /**
+     * Octet key pair — JWK `kty` `OKP` (`crv`, `x`; RFC 8037 §2),
+     * COSE_Key kty 1 (RFC 9053 §7.2).
+     */
+    OKP,
+    /**
+     * Algorithm key pair — JWK `kty` `AKP` (`alg`, `pub` REQUIRED;
+     * RFC 9964 §3), COSE_Key kty 7 with `pub` at label -1.
+     */
+    AKP;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiKeyForm: FfiConverterRustBuffer<FfiKeyForm> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiKeyForm.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiKeyForm) = 4UL
+
+    override fun write(value: FfiKeyForm, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -4945,6 +5021,168 @@ public object FfiConverterTypeFfiPinFailure : FfiConverterRustBuffer<FfiPinFailu
             }
             is FfiPinFailure.NotSet -> {
                 buf.putInt(8)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * A public key in whichever of the three key forms it takes — the FFI
+ * counterpart of [`crate::preview_sign_protocol::CosePublicKey`] and the
+ * same three forms [`FfiKeyForm`] names.
+ *
+ * **Design: a tagged enum of the key forms, not serialized JWK bytes.**
+ * The alternative — a single `String`/bytes carrying a serialized JWK —
+ * would make every host SDK parse JSON a second time to learn which
+ * members the key even has, and would let a malformed JWK cross the
+ * boundary only to fail (or worse, be mis-read) later. The tagged enum
+ * is a typed pattern match in Kotlin (sealed class) and Swift (enum
+ * with associated values), cannot name a form it doesn't have, and its
+ * variant fields ARE the JWK/COSE members under their registered names
+ * (`crv`, `x`, `y`, `alg`, `pub`), so a host that wants the JWK rebuilds
+ * it without any mapping table. One type then carries every key form
+ * this crate's algorithm vocabulary names — EC2 today, OKP for
+ * Ed25519/Ed448 (RFC 8037 §2, §3.1), AKP for the ML-DSA parameter sets
+ * (RFC 9964 §3) — instead of growing a new record per form the way the
+ * old x/y-only [`FfiEcPublicKey`] (replaced by this type,
+ * siros-wscd-manager#176) would have.
+ */
+sealed class FfiPublicKey {
+    
+    /**
+     * A two-coordinate EC point — COSE_Key kty 2 (RFC 9053 §7.1), JWK
+     * `kty` `EC`. `crv` is the JWK curve name (`"P-256"`, `"P-384"`,
+     * `"BLS12381G1"`).
+     */
+    data class Ec2(
+        val `crv`: kotlin.String, 
+        val `x`: kotlin.ByteArray, 
+        val `y`: kotlin.ByteArray) : FfiPublicKey()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * An octet key pair — COSE_Key kty 1 (RFC 9053 §7.2), JWK `kty`
+     * `OKP` (RFC 8037 §2: the curve is a REQUIRED member — an Ed448 key
+     * is `crv` `"Ed448"`, never a bare `x`). `x` is the public key
+     * octet string.
+     */
+    data class Okp(
+        val `crv`: kotlin.String, 
+        val `x`: kotlin.ByteArray) : FfiPublicKey()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * An algorithm key pair — COSE_Key kty 7, JWK `kty` `AKP` (RFC 9964
+     * §3). `alg` is the JOSE algorithm name (`"ML-DSA-44"`, `"ML-DSA-65"`,
+     * `"ML-DSA-87"`; RFC 9964 §8.1.1) and `pub` the raw public key
+     * bytes — the two must travel together because `pub`'s meaning is
+     * fixed only by `alg` (RFC 9964 §7.4).
+     */
+    data class Akp(
+        val `alg`: kotlin.String, 
+        val `pub`: kotlin.ByteArray) : FfiPublicKey()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPublicKey : FfiConverterRustBuffer<FfiPublicKey>{
+    override fun read(buf: ByteBuffer): FfiPublicKey {
+        return when(buf.getInt()) {
+            1 -> FfiPublicKey.Ec2(
+                FfiConverterString.read(buf),
+                FfiConverterByteArray.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            2 -> FfiPublicKey.Okp(
+                FfiConverterString.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            3 -> FfiPublicKey.Akp(
+                FfiConverterString.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: FfiPublicKey): ULong = when(value) {
+        is FfiPublicKey.Ec2 -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`crv`)
+                + FfiConverterByteArray.allocationSize(value.`x`)
+                + FfiConverterByteArray.allocationSize(value.`y`)
+            )
+        }
+        is FfiPublicKey.Okp -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`crv`)
+                + FfiConverterByteArray.allocationSize(value.`x`)
+            )
+        }
+        is FfiPublicKey.Akp -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`alg`)
+                + FfiConverterByteArray.allocationSize(value.`pub`)
+            )
+        }
+    }
+
+    override fun write(value: FfiPublicKey, buf: ByteBuffer) {
+        when(value) {
+            is FfiPublicKey.Ec2 -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`crv`, buf)
+                FfiConverterByteArray.write(value.`x`, buf)
+                FfiConverterByteArray.write(value.`y`, buf)
+                Unit
+            }
+            is FfiPublicKey.Okp -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`crv`, buf)
+                FfiConverterByteArray.write(value.`x`, buf)
+                Unit
+            }
+            is FfiPublicKey.Akp -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`alg`, buf)
+                FfiConverterByteArray.write(value.`pub`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -6277,6 +6515,34 @@ public object FfiConverterSequenceTypeFfiKeyInfo: FfiConverterRustBuffer<List<Ff
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiKeyForm: FfiConverterRustBuffer<List<FfiKeyForm>> {
+    override fun read(buf: ByteBuffer): List<FfiKeyForm> {
+        val len = buf.getInt()
+        return List<FfiKeyForm>(len) {
+            FfiConverterTypeFfiKeyForm.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiKeyForm>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiKeyForm.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiKeyForm>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiKeyForm.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterMapStringBoolean: FfiConverterRustBuffer<Map<kotlin.String, kotlin.Boolean>> {
     override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.Boolean> {
         val len = buf.getInt()
@@ -6310,14 +6576,17 @@ public object FfiConverterMapStringBoolean: FfiConverterRustBuffer<Map<kotlin.St
     }
 }
         /**
-         * Decode an EC2 COSE_Key (kty=2) into its (x, y) coordinates. Exposed to
-         * native SDKs so a [`FfiCtap2Transport`] implementation can reuse this
-         * crate's COSE parsing instead of shipping its own.
+         * Decode a COSE_Key into a [`FfiPublicKey`], whichever key form it
+         * names — EC2 (kty 2), OKP (kty 1) or AKP (kty 7). Exposed to native
+         * SDKs so a [`FfiCtap2Transport`] implementation (or any host that
+         * just held a COSE_Key) can reuse this crate's COSE parsing instead of
+         * shipping its own; a `kty`, `crv` or `alg` this crate cannot name is
+         * refused, never decoded as a different form.
          */
-    @Throws(FfiWscdException::class) fun `decodeCoseEc2PublicKey`(`coseBytes`: kotlin.ByteArray): FfiEcPublicKey {
-            return FfiConverterTypeFfiEcPublicKey.lift(
+    @Throws(FfiWscdException::class) fun `decodeCosePublicKey`(`coseBytes`: kotlin.ByteArray): FfiPublicKey {
+            return FfiConverterTypeFfiPublicKey.lift(
     uniffiRustCallWithError(FfiWscdException) { _status ->
-    UniffiLib.uniffi_siros_wscd_manager_fn_func_decode_cose_ec2_public_key(
+    UniffiLib.uniffi_siros_wscd_manager_fn_func_decode_cose_public_key(
     
         
         FfiConverterByteArray.lower(`coseBytes`),_status)

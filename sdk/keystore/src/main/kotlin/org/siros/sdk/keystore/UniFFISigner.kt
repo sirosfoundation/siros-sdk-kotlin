@@ -51,6 +51,24 @@ import uniffi.siros_wscd_manager.FfiWscdManager
 internal const val BLS12381_G1_SCHNORR_NAME: String = "EcsdsaBls12381Bp1Sha256Sec1"
 
 /**
+ * Every algorithm name the wscd-manager FFI itself carries
+ * (`Algorithm::as_str`, siros-wscd-manager #178's vocabulary - note the
+ * fully-specified Ed25519/Ed448 beside the legacy EdDSA alias). A keypair
+ * stored under any other name (an AKP key's `ML-DSA-*`) cannot cross
+ * into a WSCD signer: its import would refuse the whole batch, so
+ * [WscdKeystoreAdapter] skips it and the keypair stays in the container,
+ * where the keystore layer still stores and identifies it (#480).
+ */
+internal val WSCD_ALGORITHM_NAMES: Set<String> = setOf(
+    "ES256",
+    "ES384",
+    "EdDSA",
+    "Ed25519",
+    "Ed448",
+    BLS12381_G1_SCHNORR_NAME,
+)
+
+/**
  * [UniFFISigner] wraps the Rust `siros-wscd-manager` UniFFI bindings
  * into the SDK's [Signer] interface.
  *
@@ -220,6 +238,15 @@ class UniFFISigner(
     }
 
     override fun exportFido2State(): ByteArray = ffi.exportFido2State()
+
+    /**
+     * Which key forms the named registered plugin can generate and hold -
+     * the plugin's own side-effect-free report, mapped into this SDK's
+     * [KeyForm] vocabulary (the FFI's `FfiKeyForm` and [KeyForm] are the
+     * same three forms by construction, siros-wscd-manager #178).
+     */
+    override fun supportedKeyForms(pluginId: String): List<KeyForm> =
+        ffi.supportedKeyForms(pluginId).map { KeyForm.of(it) }
 
     override suspend fun describeFido2Authenticator(): Fido2AuthenticatorInfo = withContext(Dispatchers.IO) {
         ffi.describeAuthenticator("fido2").toSdk()
@@ -581,7 +608,17 @@ class UniFFISigner(
     private fun String.toFfiAlgorithm(): FfiAlgorithm = when (this.uppercase()) {
         "ES256" -> FfiAlgorithm.ES256
         "ES384" -> FfiAlgorithm.ES384
-        "EDDSA", "ED25519" -> FfiAlgorithm.ED_DSA
+        // The legacy polymorphic alias and the fully-specified name both
+        // name an Ed25519 key (wmp-core §5.4a: `EdDSA` is legacy,
+        // `Ed25519` is what new deployments SHOULD send) - stored records
+        // naming either keep loading, and both cross as the key shape
+        // they are.
+        "EDDSA" -> FfiAlgorithm.ED_DSA
+        "ED25519" -> FfiAlgorithm.ED25519
+        // RFC 8037 §3.1's other OKP variant, `crv` `Ed448` - no plugin
+        // serves it yet, so generating one is the manager's own
+        // `Unsupported` refusal, never an Ed25519 key made for it.
+        "ED448" -> FfiAlgorithm.ED448
         // The manager's own name for it (`Algorithm::as_str`), since there
         // is no JOSE `alg` for a BLS12-381 Schnorr key. Blind BBS key
         // binding, COSE -65609; only the fido2 plugin serves it, and only on
@@ -594,6 +631,12 @@ class UniFFISigner(
         FfiAlgorithm.ES256 -> "ES256"
         FfiAlgorithm.ES384 -> "ES384"
         FfiAlgorithm.ED_DSA -> "EdDSA"
+        // The fully-specified names (wmp-core §5.4a; siros-wscd-manager
+        // #178), the same strings [StoredKeypair.algorithmName] gives a
+        // key of that form - so a key's algorithm reads the same coming
+        // back from the WSCD as it did going in (#480).
+        FfiAlgorithm.ED25519 -> "Ed25519"
+        FfiAlgorithm.ED448 -> "Ed448"
         FfiAlgorithm.BLS12381_G1_SCHNORR -> BLS12381_G1_SCHNORR_NAME
     }
 
