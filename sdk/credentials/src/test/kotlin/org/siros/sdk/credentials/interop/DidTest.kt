@@ -22,6 +22,21 @@ class DidTest {
             "y":"_KcyLj9vWMptnmKtm46GqDz8wf74I5LKgrl2GzH3nSE"}""",
     ) as JsonObject
 
+    /**
+     * RFC 9964 §A.1's ML-DSA-44 JWK (Figure 3), verbatim: the all-zeros
+     * seed under `priv`, and the published `kid`
+     * `T4xl70S7MT6Zeq6r9V9fPJGVn76wfnXJ21-gyo0Gu6o` - which IS the
+     * key's RFC 7638 thumbprint (§6), the value the thumbprint tests
+     * pin. Published vectors only; never a value from a local run.
+     */
+    internal val mldsa44Jwk = Json.parseToJsonElement(
+        """
+        {"kid":"T4xl70S7MT6Zeq6r9V9fPJGVn76wfnXJ21-gyo0Gu6o","kty":"AKP","alg":"ML-DSA-44",
+        "pub":"unH59k4RuutY-pxvu24U5h8YZD2rSVtHU5qRZsoBmBMcRPgmu9VuNOVdteXi1zNIXjnqJg_GAAxepLqA00Vc3lO0bzRIKu39VFD8Lhuk8l0V-cFEJC-zm7UihxiQMMUEmOFxe3x1ixkKZ0jqmqP3rKryx8tSbtcXyfea64QhT6XNje2SoMP6FViBDxLHBQo2dwjRls0k5a-XSQSu2OTOiHLoaWsLe8pQ5FLNfTDqmkrawDEdZyxr3oSWJAsHQxRjcIiVzZuvwxYy1zl2STiP2vy_fTBaPemkleynQzqPg7oPCyXEE8bjnJbrfWkbNNN8438e6tHPIX4l7zTuzz98YPhLjt_d6EBdT4MldsYe-Y4KLyjaGHcAlTkk9oa5RhRwW89T0z_t1DSO3dvfKLUGXh8gd1BD6Fz5MfgpF5NjoafnQEqDjsAAhrCXY4b-Y3yYJEdX4_dp3dRGdHG_rWcPmgX4JG7lCnser4f8QGnDriqiAzJYEXeS8LzUngg_0bx0lqv_KcyU5IaLISFO0xZSU5mmEPvdSoDnyAcV8pV44qhLtAvd29n0ehG259oRihtljTWeiu9V60a1N2tbZVl5mEqSK-6_xZvNYA1TCdzNctvweH24unV7U3wer9XA9Q6kvJWDVJ4oKaQsKMrCSMlteBJMRxWbGK7ddUq6F7GdQw-3j2M-qdJvVKm9UPjY9rc1lPgol25-oJxTu7nxGlbJUH-4m5pevAN6NyZ6lfhbjWTKlxkrEKZvQXs_Yf6cpXEwpI_ZJeriq1UC1XHIpRkDwdOY9MH3an4RdDl2r9vGl_IwlKPNdh_5aF3jLgn7PCit1FNJAwC8fIncAXgAlgcXIpRXdfJk4bBiO89GGccSyDh2EgXYdpG3XvNgGWy7npuSoNTE7WIyblAk13UQuO4sdCbMIuriCdyfE73mvwj15xgb07RZRQtFGlFTmnFcIdZ90zDrWXDbANntv7KCKwNvoTuv64bY3HiGbj-NQ-U9eMylWVpvr4hrXcES8c9K3PqHWADZC0iIOvlzFv4VBoc_wVflcOrL_SIoaNFCNBAZZq-2v5lAgpJTqVOtqJ_HVraoSfcKy5g45p-qULunXj6Jwq21fobQiKubBKKOZwcJFyJD7F4ACKXOrz-HIvSHMCWW_9dVrRuCpJw0s0aVFbRqopDNhu446nqb4_EDYQM1tTHMozPd_jKxRRD0sH75X8ZoToxFSpLBDbtdWcenxj-zBf6IGWfZnmaetjKEBYJWC7QDQx1A91pJVJCEgieCkoIfTqkeQuePpIyu48g2FG3P1zjRF-kumhUTfSjo5qS0YiZQy0E1BMs6M11EvuxXRsHClLHoy5nLYI2Sj4zjVjYyxSHyPRPGGo9hwB34yWxzYNtPPGiqXS_dNCpi_zRZwRY4lCGrQ-hYTEWIK1Dm5OlttvC4_eiQ1dv63NiGkLRJ5kJA3bICN0fzCDY-MBqnd1cWn8YVBijVkgtaoascjL9EywDgJdeHnXK0eeOvUxHHhXJVkNqcibn8O4RQdpVU60TSA-uiu675ytIjcBHC6kTv8A8pmkj_4oypPd-F92YIJC741swkYQoeIHj8rE-ThcMUkF7KqC5VORbZTRp8HsZSqgiJcIPaouuxd1-8Rxrid3fXkE6p8bkrysPYoxWEJgh7ZFsRCPDWX-yTeJwFN0PKFP1j0F6YtlLfK5wv-c4F8ZQHA_-yc_gODicy7KmWDZgbTP07e7gEWzw4MFRrndjbDQ",
+        "priv":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
+        """,
+    ) as JsonObject
+
     // ── did:jwk ─────────────────────────────────────────────────────
 
     @Test
@@ -111,17 +126,43 @@ class DidTest {
         String(Base64.getUrlDecoder().decode(did.removePrefix("did:jwk:")), Charsets.UTF_8)
 
     @Test
-    fun `an AKP key is refused rather than given every other AKP key's DID`() {
-        // No member set is defined for AKP here yet, and canonicalizing it
-        // down to {"kty":"AKP"} used to hand every ML-DSA key the same DID,
-        // did:jwk:eyJrdHkiOiJBS1AifQ - an identity collision no verifier
-        // could see through (#479). AKP joins when ML-DSA support lands, over
-        // RFC 9964 §6's members alg, kty, pub; until then the only honest
-        // answer is a refusal.
-        val mldsaJwk =
-            """{"kty":"AKP","alg":"ML-DSA-65","pub":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-                "kid":"some thumbprint","ext":true}"""
-        assertThrows(IllegalStateException::class.java) { createDidJwk(mldsaJwk) }
+    fun `an AKP key gets the DID of its own alg, kty and pub members`() {
+        // RFC 9964 §A.1's ML-DSA-44 worked example - the same key the
+        // thumbprint tests pin the published kid of. AKP's member set is
+        // alg, kty, pub (RFC 9964 §6, that lexicographic order - `alg`
+        // leads because an AKP public key is raw bytes whose meaning
+        // only the algorithm fixes), resolving the #479-era refusal: a
+        // set exists now, so the DID identifies the key instead of
+        // colliding every ML-DSA key onto did:jwk:eyJrdHkiOiJBS1AifQ.
+        val mldsa44 = createDidJwk(mldsa44Jwk)
+        assertEquals(
+            """{"alg":"ML-DSA-44","kty":"AKP","pub":"${mldsa44Jwk["pub"]!!.jsonPrimitive.content}"}""",
+            encodedJwkOf(mldsa44),
+        )
+        // Bookkeeping and private members never reach the identifier.
+        val noisy = Json.parseToJsonElement(
+            """{"kty":"AKP","alg":"ML-DSA-44","pub":"${mldsa44Jwk["pub"]!!.jsonPrimitive.content}",
+                "kid":"some thumbprint","ext":true,"priv":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}""",
+        ) as JsonObject
+        assertEquals(mldsa44, createDidJwk(noisy))
+    }
+
+    @Test
+    fun `an AKP key missing a member is refused rather than given a degraded DID`() {
+        // RFC 9964 §3: `alg` and `pub` are both REQUIRED. A canonical
+        // form over the members that remain would not identify a key -
+        // the same one-to-one rule that refuses unknown key types.
+        assertThrows(IllegalStateException::class.java) {
+            createDidJwk("""{"kty":"AKP","pub":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}""")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            createDidJwk("""{"kty":"AKP","alg":"ML-DSA-44"}""")
+        }
+        // A member of a known set that is not a string (a JWK member is
+        // text; a number here is malformed input) is refused too.
+        assertThrows(IllegalStateException::class.java) {
+            createDidJwk("""{"kty":"AKP","alg":"ML-DSA-44","pub":42}""")
+        }
     }
 
     @Test

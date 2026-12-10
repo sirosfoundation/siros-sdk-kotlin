@@ -269,6 +269,10 @@ object EncryptedContainer {
     }
 
     private fun exportEcPrivateKeyJwk(privateKey: ECPrivateKey, publicKey: ECPublicKey): ByteArray {
+        // EC2-form by construction (#480): this is the ECDH keypair that
+        // wraps the main key inside the container itself, and the
+        // wallet-frontend format fixes it at P-256 - not a holder signing
+        // key, which is where OKP/AKP key pairs enter (StoredKeypair).
         val x = b64Url.encodeToString(padOrTrim(publicKey.w.affineX.toByteArray().let { padOrTrim(it, 32) }, 32))
         val y = b64Url.encodeToString(padOrTrim(publicKey.w.affineY.toByteArray().let { padOrTrim(it, 32) }, 32))
         val d = b64Url.encodeToString(padOrTrim(privateKey.s.toByteArray().let { padOrTrim(it, 32) }, 32))

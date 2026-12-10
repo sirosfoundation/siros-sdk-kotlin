@@ -348,16 +348,22 @@ fun parseDidDocument(root: JsonObject): DidDocument {
  * order, so that the same key always yields the same `did:jwk`.
  *
  * The members kept are exactly RFC 7638's required ones for the key type -
- * the same set a JWK thumbprint is computed over. That is what makes the
- * mapping one-to-one: a key that also carries `alg`, `use`, `kid` or WebCrypto
- * bookkeeping (`ext`, `key_ops`) must not get a different DID from the same
- * key without them, or one wallet's `did:jwk` stops matching another's for the
- * same key pair. Private members never reach a DID at all.
+ * the same set a JWK thumbprint is computed over, from the ONE member table
+ * this module keeps ([RFC7638_REQUIRED_MEMBERS]): EC, RSA and `oct` per
+ * RFC 7638 §3.2, OKP per RFC 8037 §2, AKP per RFC 9964 §6. That is what
+ * makes the mapping one-to-one: a key that also carries `alg`, `use`, `kid`
+ * or WebCrypto bookkeeping (`ext`, `key_ops`) must not get a different DID
+ * from the same key without them, or one wallet's `did:jwk` stops matching
+ * another's for the same key pair. Private members never reach a DID at all.
  *
  * A key type with no defined required-member set is refused rather than
  * degraded: keeping only `kty` would make the mapping many-to-one - every
- * AKP (ML-DSA) key collapsed onto `did:jwk:eyJrdHkiOiJBS1AifQ`, an identity
- * collision no verifier could see through (#479).
+ * key of an unknown type collapsed onto one DID, an identity collision no
+ * verifier could see through (#479). A key of a KNOWN type that is missing
+ * one of its members is refused too: a `did:jwk` over the members that
+ * remain would not identify a key either, and the AKP set in particular is
+ * meaningless without `alg` and `pub` (RFC 9964 §3 - both REQUIRED, the
+ * public key's meaning fixed only by the algorithm).
  *
  * The order is lexicographic, which is not an arbitrary choice either: it is
  * both RFC 7638's canonicalization and what wallet-frontend ends up emitting
@@ -367,29 +373,24 @@ fun parseDidDocument(root: JsonObject): DidDocument {
  * `privatedata` container, so this has to match rather than merely be stable.
  *
  * @throws IllegalStateException for a `kty` this SDK has no member set for,
- *   matching [parseDidDocument]'s failure for an invalid input.
+ *   or a member of a known set that is absent or not a string - matching
+ *   [parseDidDocument]'s failure for an invalid input.
  */
 internal fun canonicalPublicJwk(jwk: JsonObject): JsonObject {
     val kty = (jwk["kty"] as? JsonPrimitive)?.contentOrNull
-    val required = when (kty) {
-        "EC" -> listOf("crv", "kty", "x", "y")
-        "OKP" -> listOf("crv", "kty", "x")
-        "RSA" -> listOf("e", "kty", "n")
-        "oct" -> listOf("k", "kty")
-        // TODO(#479): add "AKP" -> listOf("alg", "kty", "pub") when ML-DSA
-        // support lands. RFC 9964 §6 defines the AKP thumbprint's members as
-        // alg, kty, pub (that lexicographic order) - AKP cannot borrow
-        // another kty's set. Until ML-DSA is here to test against, AKP must
-        // hit the refusal below rather than collapse every ML-DSA key onto
-        // one DID.
-        else -> error(
+    val required = RFC7638_REQUIRED_MEMBERS[kty]
+        ?: error(
             "unsupported JWK key type '$kty'" +
                 " - no required-member set is defined for it, so its did:jwk would not identify the key (#479)",
         )
-    }
     return buildJsonObject {
         for (member in required) {
-            jwk[member]?.let { put(member, it) }
+            val value = (jwk[member] as? JsonPrimitive)?.takeIf { it.isString }
+                ?: error(
+                    "the $kty JWK has no '$member' member - a did:jwk over the members" +
+                        " that remain would not identify the key",
+                )
+            put(member, value)
         }
     }
 }

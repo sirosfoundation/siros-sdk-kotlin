@@ -5033,7 +5033,7 @@ class SirosWallet private constructor(
         } else {
             null
         }
-        val encryptionThumbprint = encryptionJwk?.computeThumbprint()?.toString()
+        val encryptionThumbprint = encryptionJwk?.let { org.siros.sdk.credentials.interop.jwkThumbprint(it) }
 
         // Per OpenID4VP 1.0 (#response_parameters), vp_token's value for each
         // DCQL query id MUST be a JSON array of one or more Presentations -

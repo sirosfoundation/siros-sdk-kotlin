@@ -13,6 +13,10 @@ import org.siros.sdk.credentials.KeystoreException
  * names, and the group order. This is the module's single dispatch point for curve-specific values. Every key carries
  * its curve, and code asks the key for it ([of]), never assumes P-256.
  *
+ * This table is deliberately EC2-form-specific (JWK `kty` `EC`): the OTHER key forms' vocabularies - OKP
+ * (Ed25519/Ed448) and AKP (ML-DSA) - live in [KeyForm]/[StoredKeypair] (#480), which name them by
+ * `crv`/`alg` rather than by a curve's group order.
+ *
  * An algorithm or curve not listed here is refused with `unsupported_algorithm`, never mapped to a default.
  */
 internal enum class EcCurve(

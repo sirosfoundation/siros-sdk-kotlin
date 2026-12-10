@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import org.siros.sdk.credentials.interop.InteropProfile
 import org.siros.sdk.credentials.interop.createDidJwk
 import org.siros.sdk.credentials.interop.DidRelationship
+import org.siros.sdk.credentials.interop.jwkThumbprint
 import org.siros.sdk.credentials.interop.resolveDidJwk
 import org.siros.sdk.credentials.interop.didJwkKeyId
 import timber.log.Timber
@@ -115,17 +116,27 @@ fun deriveKeypairIdentity(
  * `deviceKeyInfo.deviceKey`, and an SD-JWT `cnf.jwk`. Without the fallback, a
  * wallet configured for `did:jwk` could not present the mdoc credentials it
  * already holds, which is exactly the regression this guards.
+ *
+ * The thumbprint is the one helper ([jwkThumbprint]), whatever the key form:
+ * an OKP or AKP `cnf.jwk` names its key as exactly as an EC one (#480).
  */
+fun keypairMatchesKid(storedKid: String, publicJwk: JsonObject, kid: String): Boolean {
+    if (storedKid == kid) return true
+    val thumbprint = runCatching { jwkThumbprint(publicJwk) }.getOrNull()
+    return matchesThumbprint(thumbprint, kid)
+}
+
+/** [keypairMatchesKid] over a JWK given as a JSON string. */
 fun keypairMatchesKid(storedKid: String, publicJwkJson: String, kid: String): Boolean {
     if (storedKid == kid) return true
-    val thumbprint = runCatching { JWK.parse(publicJwkJson).computeThumbprint().toString() }.getOrNull()
+    val thumbprint = runCatching { jwkThumbprint(publicJwkJson) }.getOrNull()
     return matchesThumbprint(thumbprint, kid)
 }
 
 /** [keypairMatchesKid] for a key already parsed into a Nimbus [JWK]. */
 fun keypairMatchesKid(storedKid: String, publicKey: JWK, kid: String): Boolean {
     if (storedKid == kid) return true
-    val thumbprint = runCatching { publicKey.toPublicJWK().computeThumbprint().toString() }.getOrNull()
+    val thumbprint = runCatching { jwkThumbprint(publicKey) }.getOrNull()
     return matchesThumbprint(thumbprint, kid)
 }
 
@@ -159,7 +170,10 @@ fun thumbprintOfDidJwk(kid: String): String? {
     val key = resolveDidJwk(did).documentOrNull
         ?.findPublicKey(kid = didJwkKeyId(did), relationship = DidRelationship.AUTHENTICATION)
         ?: return null
-    return runCatching { JWK.parse(key.toString()).computeThumbprint().toString() }.getOrNull()
+    // The one helper, whatever the embedded key's form (#480) - an AKP
+    // did:jwk names its key by the same alg/kty/pub thumbprint every
+    // other side computes.
+    return runCatching { jwkThumbprint(key) }.getOrNull()
 }
 
 /**
@@ -172,7 +186,7 @@ fun thumbprintOfDidJwk(kid: String): String? {
  */
 fun resolveCnfKid(cnf: JsonObject?): String? =
     org.siros.sdk.credentials.interop.resolveCnfKid(cnf) { jwk ->
-        JWK.parse(jwk.toString()).computeThumbprint().toString()
+        jwkThumbprint(jwk)
     }
 
 /** [resolveCnfKid] over a credential payload, which may or may not carry a `cnf`. */

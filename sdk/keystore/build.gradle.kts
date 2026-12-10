@@ -46,7 +46,15 @@ dependencies {
     // The AAR is built by `make aar` in the siros-wscd-manager crate.
     // For local development, publish to mavenLocal:
     //   cd siros-wscd-manager && make aar && make publish-local
-    implementation("org.siros:siros-wscd-manager:0.15.0")
+    // 0.15.1 (2026-12-09): the generic FFI public key — `FfiPublicKey`
+    // (Ec2/Okp/Akp, replacing the x/y-only FfiEcPublicKey), the
+    // `FfiKeyForm` vocabulary with `supportedKeyForms(pluginId)`,
+    // `decodeCosePublicKey` over any key form, and the fully-specified
+    // Ed25519/Ed448 FfiAlgorithm variants (siros-wscd-manager #178) —
+    // the FFI key-form vocabulary #480's key abstraction is fed by.
+    // 0.15.0 (2026-12-09): ES384 software holder keys + the Android
+    // Keystore callback bridge's ES384 API (siros-wscd-manager #172).
+    implementation("org.siros:siros-wscd-manager:0.15.1")
     // JNA is required by UniFFI-generated Kotlin bindings.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Circuits fetched from go-zk-circuits (see ZkCircuitClient, sdk/credentials)
