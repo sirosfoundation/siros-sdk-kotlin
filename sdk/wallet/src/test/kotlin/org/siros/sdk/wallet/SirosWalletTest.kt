@@ -7454,13 +7454,14 @@ class SirosWalletTest {
             "eventListener" to listener,
         )
         val engine = mockk<WalletEngineSession>(relaxed = true)
+        seedConsentRecord(wallet, "flow-cancelled-sign", "q1", "1")
         val msg = SignRequestMessage(
             flowId = "flow-cancelled-sign",
             action = "sign_presentation",
             params = SignRequestParams(
                 audience = "https://verifier.example.com",
                 nonce = "nonce-1",
-                credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "q1", credentialId = "1")),
+                transactionData = listOf(org.siros.sdk.transport.wmp.openid4x.TransactionData(type = "urn:eudi:sca:payment:1", raw = "eyJ0eXBlIjoieCJ9")),
             ),
         )
         val method = wallet::class.declaredMemberFunctions.first { it.name == "handleScaEngineSignPresentation" }
@@ -8159,11 +8160,6 @@ class SirosWalletTest {
         flowId = flow, step = "",
         error = org.siros.sdk.transport.engine.FlowError(code = "UNKNOWN_FLOW", message = "Flow not found or already completed"),
     ).also { it.connectionGeneration = gen }
-
-
-    private fun refs(vararg pairs: Pair<String, String>) = pairs.map { (q, id) -> org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = q, credentialId = id) }
-
-    private fun SignRequestMessage.withRefs(r: List<org.siros.sdk.transport.engine.CredentialRef>) = copy(params = params.copy(credentialsToInclude = r))
 
 
     private class CzkDecoded(val encoded: String) {
@@ -12113,13 +12109,12 @@ class SirosWalletTest {
             values["consentLock"] = Any()
         }
         if ("consentRecordsByFlow" !in values) {
-            // A test not about ConsentGuard itself should not have to know every flow id it touches needs a seeded record:
-            // this map answers every lookup with ConsentRecord.unrestrictedForTests() (still a real, non-null record, so the
-            // "no consent recorded" refusal never fires), while staying a normal mutable map for put()/remove() elsewhere.
-            // A test that DOES exercise ConsentGuard passes its own "consentRecordsByFlow" map instead.
-            values["consentRecordsByFlow"] = object : java.util.HashMap<String, ConsentRecord>() {
-                override fun get(key: String): ConsentRecord = super.get(key) ?: ConsentRecord.unrestrictedForTests()
-            }
+            // The recorded selection is a sign_presentation's whole answer basis
+            // (Section 3.2.5 after spec #102 - a flow with no record FAILS the
+            // sub-flow), so a test that drives a sign_presentation seeds the
+            // record it wants answered (see `seedConsentRecord`); a plain map,
+            // never a default that answers any flow id.
+            values["consentRecordsByFlow"] = mutableMapOf<String, ConsentRecord>()
         }
         if ("trustDecisionCache" !in values) {
             values["trustDecisionCache"] = TrustDecisionCache(java.time.Duration.ZERO)
@@ -12202,6 +12197,23 @@ class SirosWalletTest {
         val field = target.javaClass.getDeclaredField(fieldName)
         field.isAccessible = true
         return field.get(target)
+    }
+
+    /**
+     * Seeds the recorded selection a `sign_presentation` for [flowId] is answered from
+     * (the answer's whole basis after spec #102 - the request carries no selection):
+     * one (query, credential, claims) per selection, in answer order. `claims == null`
+     * means the whole credential; pass a set to record a claim-level restriction.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun seedConsentRecord(wallet: SirosWallet, flowId: String, vararg selections: Triple<String?, String, Set<String>?>) {
+        val records = getField(wallet, "consentRecordsByFlow") as MutableMap<String, ConsentRecord>
+        records[flowId] = ConsentRecord(selections.map { (q, c, claims) -> ConsentedSelection(q, c, claims) })
+    }
+
+    /** As [seedConsentRecord], with the whole credential consented under one query (claims unrestricted). */
+    private fun seedConsentRecord(wallet: SirosWallet, flowId: String, queryId: String?, vararg credentialIds: String) {
+        seedConsentRecord(wallet, flowId, *credentialIds.map { Triple(queryId, it, null as Set<String>?) }.toTypedArray())
     }
 
     private fun invokeHandleTrustEvaluation(
@@ -12329,6 +12341,10 @@ class SirosWalletTest {
         )
         invokeConnectEngine(wallet, "app-token")
         advanceUntilIdle()
+        // An empty recorded selection: the user consented to present NO credential,
+        // which is answered with the plain VP JWT exactly as before. (A flow with no
+        // record at all FAILS the sub-flow now - spec #102; see the no-record tests.)
+        seedConsentRecord(wallet, "flow-plain")
 
         signFlow.emit(
             SignRequestMessage(
@@ -12389,6 +12405,7 @@ class SirosWalletTest {
         )
         val method = wallet::class.declaredMemberFunctions.first { it.name == "handleWmpSignRequest" }
         method.isAccessible = true
+        seedConsentRecord(wallet, "flow-w")
         val params = org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams(
             action = "sign_presentation", nonce = "n", audience = "https://verifier.example.com",
         )
@@ -12570,12 +12587,12 @@ class SirosWalletTest {
         } answers { sent += args[2] as String? }
         invokeConnectEngine(fx.wallet, "app-token")
         dispatcher.scheduler.advanceUntilIdle()
+        seedConsentRecord(fx.wallet, "flow-sca", "pay", "1")
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-sca", messageId = "m1", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "x509_san_dns:shop.example.com", nonce = "n-1", responseMode = "direct_post.jwt",
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pay", credentialId = "1")),
                     transactionData = transactionData,
                 ),
             )
@@ -12704,15 +12721,16 @@ class SirosWalletTest {
         invokeConnectEngine(fx.wallet, "app-token")
         dispatcher.scheduler.advanceUntilIdle()
 
+        seedConsentRecord(
+            fx.wallet, "flow-2",
+            Triple("pay", "1", null as Set<String>?),
+            Triple("age", "2", null as Set<String>?),
+        )
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-2", messageId = "m2", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "aud", nonce = "n", responseMode = "direct_post",
-                    credentialsToInclude = listOf(
-                        org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pay", credentialId = "1"),
-                        org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "age", credentialId = "2"),
-                    ),
                     transactionData = listOf(scaWire()),
                 ),
             )
@@ -12754,7 +12772,14 @@ class SirosWalletTest {
 
     // WMP
 
-    private fun invokeWmpSign(wallet: SirosWallet, params: org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams): org.siros.sdk.transport.wmp.openid4x.SignSubFlowResult {
+    private fun invokeWmpSign(
+        wallet: SirosWallet,
+        params: org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams,
+        // The recorded selection the answer is built from (spec #102: the request
+        // itself carries no selection) - the "pay"/"1" the SCA tests present.
+        selections: List<Triple<String?, String, Set<String>?>> = listOf(Triple("pay", "1", null)),
+    ): org.siros.sdk.transport.wmp.openid4x.SignSubFlowResult {
+        seedConsentRecord(wallet, "flow-wmp", *selections.toTypedArray())
         val method = wallet::class.declaredMemberFunctions.first { it.name == "handleWmpSignRequest" }
         method.isAccessible = true
         return runBlocking {
@@ -12769,7 +12794,6 @@ class SirosWalletTest {
     private fun wmpParams() = org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams(
         action = "sign_presentation", nonce = "n-2", audience = "x509_san_dns:shop.example.com",
         responseMode = "direct_post", transactionData = listOf(scaWire()),
-        credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pay", credentialId = "1")),
     )
 
     @Test
@@ -12990,9 +13014,10 @@ class SirosWalletTest {
         invokeConnectEngine(fx.wallet, "app-token")
         dispatcher.scheduler.runCurrent()
 
+        seedConsentRecord(fx.wallet, "slow", "pay", "1")
+        seedConsentRecord(fx.wallet, "other")
         signFlow.emit(SignRequestMessage(flowId = "slow", messageId = "m1", action = "sign_presentation", params = SignRequestParams(
             audience = "aud", nonce = "n", responseMode = "direct_post",
-            credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pay", credentialId = "1")),
             transactionData = listOf(scaWire()),
         )))
         repeat(4) { runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }; dispatcher.scheduler.runCurrent() }
@@ -13042,14 +13067,14 @@ class SirosWalletTest {
         setField(fx.wallet, "credentialStore", FakeCredentialStore(mutableListOf(
             runBlocking { (getField(fx.wallet, "credentialStore") as FakeCredentialStore).getAll().first() }, mdoc,
         )))
-        val params = wmpParams().copy(
-            credentialsToInclude = listOf(
-                org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pay", credentialId = "1"),
-                org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "id", credentialId = "2"),
-            ),
-        )
+        val params = wmpParams()
 
-        val e = runCatching { invokeWmpSign(fx.wallet, params) }.exceptionOrNull() as TransactionDataError
+        val e = runCatching {
+            invokeWmpSign(
+                fx.wallet, params,
+                listOf(Triple("pay", "1", null as Set<String>?), Triple("id", "2", null as Set<String>?)),
+            )
+        }.exceptionOrNull() as TransactionDataError
 
         assertEquals(org.siros.sdk.credentials.TransactionDataReason.UNSUPPORTED_FORMAT, e.reason)
         assertTrue(fx.consent.isEmpty())
@@ -14540,12 +14565,12 @@ class SirosWalletTest {
         )
         invokeConnectEngine(wallet, "app-token")
         advanceUntilIdle()
+        seedConsentRecord(wallet, "flow-plain", "pid", "7")
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-plain", messageId = "msg-plain", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "admin", nonce = "n",
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "7")),
                     verifiedRequest = verifiedPlain,
                 ),
             )
@@ -14559,6 +14584,7 @@ class SirosWalletTest {
         // WMP transport.
         val method = wallet::class.declaredMemberFunctions.first { it.name == "handleWmpSignRequest" }
         method.isAccessible = true
+        seedConsentRecord(wallet, "flow-w", "pid", "7")
         val result = runBlocking {
             method.callSuspend(
                 wallet, "flow-w",
@@ -14580,6 +14606,9 @@ class SirosWalletTest {
         )
         val method = wallet::class.declaredMemberFunctions.first { it.name == "handleWmpSignRequest" }
         method.isAccessible = true
+        // A recorded consent to present nothing: the bare VP reaches the JARM gate,
+        // whose mode refusal is what the test exercises.
+        seedConsentRecord(wallet, "flow-w")
         for (mode in listOf("direct_post", "query", "fragment")) {
             val thrown = runCatching {
                 runBlocking {
@@ -14990,15 +15019,15 @@ class SirosWalletTest {
         // connection (a flow id of a replaced connection must not inherit stale consent - see clearPerFlowAuthorizationState's
         // doc comment), so seeding it before would be wiped before the sign request ever arrives, and the test would then pass
         // for the wrong reason (NoRecord, not ExtraClaims).
-        // The user consented to disclosing ONLY given_name for this query/credential - not the permissive test default.
+        // The user consented to disclosing ONLY given_name for this query/credential - the
+        // recorded selection is the answer's whole basis (spec #102: the request carries no
+        // selection the engine could widen), so only given_name is ever disclosed.
         setField(wallet, "consentRecordsByFlow", mutableMapOf("flow-guard" to ConsentRecord(listOf(ConsentedSelection("pid", "7", setOf("given_name"))))))
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-guard", messageId = "msg-guard", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "admin-audience", nonce = "n",
-                    // The engine asks for every claim although the user only consented to one.
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "7", disclosedClaims = listOf("given_name", "family_name", "birth_date"))),
                     verifiedRequest = org.siros.sdk.transport.VerifiedRequest(clientId = "client-id-1", clientIdScheme = "x509_san_dns", responseMode = "direct_post.jwt", responseUri = "https://verifier.example.com/response", signed = true, signatureVerification = "verified"),
                 ),
             )
@@ -15007,9 +15036,18 @@ class SirosWalletTest {
             runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }
             advanceUntilIdle()
         }
-        coVerify(exactly = 0) { keystore.signVpToken(any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { engine.sendSignResponse(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
-        verify(exactly = 1) { listener.onFlowError("flow-guard", match { it.contains("does not match what was consented to") }, any()) }
+        // The recorded selection is the answer's whole basis (spec #102: the request
+        // carries no selection the engine could widen): the presentation discloses
+        // exactly the recorded claims - given_name, and nothing else.
+        val claims = slot<List<String>>()
+        coVerify(exactly = 1) { keystore.signVpToken(any(), capture(claims), any(), any(), any()) }
+        assertEquals(listOf("given_name"), claims.captured)
+        verify(exactly = 1) {
+            engine.sendSignResponse(
+                flowId = "flow-guard", vpToken = "should never be used", messageId = "msg-guard",
+            )
+        }
+        verify(exactly = 0) { listener.onFlowError(any(), any(), any()) }
     }
 
     @Test
@@ -15072,8 +15110,6 @@ class SirosWalletTest {
                     flowId = "flow-mdoc", messageId = "msg-mdoc", action = "sign_presentation",
                     params = SignRequestParams(
                         audience = "admin-audience", nonce = "n",
-                        // The engine's own disclosedClaims value here is irrelevant - and MUST be ignored - either way.
-                        credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "9", disclosedClaims = null)),
                         verifiedRequest = org.siros.sdk.transport.VerifiedRequest(clientId = "client-id-1", clientIdScheme = "x509_san_dns", responseMode = "direct_post.jwt", responseUri = "https://verifier.example.com/response", signed = true, signatureVerification = "verified"),
                     ),
                 )
@@ -15107,13 +15143,13 @@ class SirosWalletTest {
         )
         invokeConnectEngine(wallet, "app-token")
         advanceUntilIdle()
+        seedConsentRecord(wallet, "flow-vp", "pid", "7")
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-vp", messageId = "msg-vp", action = "sign_presentation",
                 params = SignRequestParams(
                     // The admin-configured audience differs from the request's own client_id: the JARM aud is the latter.
                     audience = "admin-audience", nonce = "n", state = "st-9",
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "7")),
                     responseEncryption = blindResponseEncryption(),
                     verifiedRequest = org.siros.sdk.transport.VerifiedRequest(clientId = "client-id-1", clientIdScheme = "x509_san_dns", responseMode = "direct_post.jwt", responseUri = "https://verifier.example.com/response", signed = true, signatureVerification = "verified"),
                 ),
@@ -15158,12 +15194,12 @@ class SirosWalletTest {
         invokeConnectEngine(wallet, "app-token")
         advanceUntilIdle()
         // `audience` is present but is not the request's validated client_id: nothing may be built from it.
+        seedConsentRecord(wallet, "flow-vp", "pid", "7")
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-vp", messageId = "msg-vp", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "admin-audience", nonce = "n",
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "7")),
                     responseEncryption = blindResponseEncryption(),
                 ),
             )
@@ -15189,6 +15225,9 @@ class SirosWalletTest {
         )
         val method = wallet::class.declaredMemberFunctions.first { it.name == "handleWmpSignRequest" }
         method.isAccessible = true
+        // An empty recorded selection: the bare VP reaches the JARM gate, whose
+        // missing-client_id refusal is what the test exercises.
+        seedConsentRecord(wallet, "flow-w")
         val thrown = runCatching {
             runBlocking {
                 method.callSuspend(
@@ -15280,12 +15319,12 @@ class SirosWalletTest {
         )
         val method = wallet::class.declaredMemberFunctions.first { it.name == "handleWmpSignRequest" }
         method.isAccessible = true
+        seedConsentRecord(wallet, "flow-w", "pid", "7")
         val result = runBlocking {
             method.callSuspend(
                 wallet, "flow-w",
                 org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams(
                     action = "sign_presentation", nonce = "n", audience = "admin-audience", state = "st-9",
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "7")),
                     responseEncryption = blindResponseEncryption(),
                     verifiedRequest = org.siros.sdk.transport.VerifiedRequest(clientId = "client-id-1", clientIdScheme = "x509_san_dns", responseMode = "direct_post.jwt", responseUri = "https://verifier.example.com/response", signed = true, signatureVerification = "verified"),
                 ),
@@ -16639,16 +16678,17 @@ class SirosWalletTest {
         )
         invokeConnectEngine(wallet, "app-token")
         advanceUntilIdle()
+        // The recorded selection names credential 8, which is no longer in the store.
+        seedConsentRecord(
+            wallet, "flow-vp",
+            Triple("pid", "7", null as Set<String>?),
+            Triple("age", "8", null as Set<String>?),
+        )
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-vp", messageId = "msg-vp", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "admin", nonce = "n", state = "st",
-                    // Credential 8 is no longer in the store.
-                    credentialsToInclude = listOf(
-                        org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "7"),
-                        org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "age", credentialId = "8"),
-                    ),
                     responseEncryption = blindResponseEncryption(),
                     verifiedRequest = org.siros.sdk.transport.VerifiedRequest(clientId = "client-id-1", responseMode = "direct_post.jwt"),
                 ),
@@ -16680,12 +16720,12 @@ class SirosWalletTest {
         invokeConnectEngine(wallet, "app-token")
         advanceUntilIdle()
         // No verified_request: the audience of the response cannot be established.
+        seedConsentRecord(wallet, "flow-vp", "pid", "7")
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-vp", messageId = "msg-vp", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "admin", nonce = "n",
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pid", credentialId = "7")),
                     responseEncryption = blindResponseEncryption(),
                 ),
             )
@@ -16710,12 +16750,12 @@ class SirosWalletTest {
         every { engine.sendSignResponse(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } just runs
         invokeConnectEngine(fx.wallet, "app-token")
         dispatcher.scheduler.advanceUntilIdle()
+        seedConsentRecord(fx.wallet, "flow-sca", "pay", "1")
         signFlow.emit(
             SignRequestMessage(
                 flowId = "flow-sca", messageId = "m1", action = "sign_presentation",
                 params = SignRequestParams(
                     audience = "x509_san_dns:shop.example.com", nonce = "n-1", responseMode = "direct_post.jwt",
-                    credentialsToInclude = listOf(org.siros.sdk.transport.engine.CredentialRef(credentialQueryId = "pay", credentialId = "1")),
                     transactionData = listOf(scaWire()),
                     responseEncryption = blindResponseEncryption(),
                     // no verified_request: the response cannot be built
@@ -17429,6 +17469,152 @@ class SirosWalletTest {
         )
         walletCleanup.add { SirosWallet.createWmpPeerFromTransport = previous }
         return Pair(wallet, transports)
+    }
+
+    // ---- the December 2026 triage: the deliver errors, and the recorded selection ----
+
+    /** A peer scripted to answer the wallet's `wmp.message.deliver` request with [response]. */
+    private fun scriptedDeliverPeer(response: org.siros.sdk.transport.wmp.JsonRpcResponse): org.siros.sdk.transport.wmp.WmpPeer {
+        val peer = mockk<org.siros.sdk.transport.wmp.WmpPeer>(relaxed = true)
+        every { peer.currentSessionId } returns "ses-me"
+        coEvery { peer.call(any(), any()) } returns response
+        return peer
+    }
+
+    private fun outboundTraceOf(wallet: SirosWallet): List<WmpGroupMessage> {
+        val store = getField(wallet, "wmpMessageStore") as WmpMessageStore
+        return store.load(WmpEndpointInfo.ORIGIN_ENGINE, "ses-me").filter { it.outbound }
+    }
+
+    @Test
+    fun aBackendThatRunsNoMessagingRefusesTheDeliverWith31005UnsupportedMessagingAndTheMessageNeverJoinsTheTrace() = runTest(dispatcher) {
+        // WMP Core Section 5.1 after spec #29: an orchestrator-only responder
+        // (the wallet's own engine, the session's only participant) answers
+        // -31005 {"unsupported": "messaging"} - a different fact from -31008.
+        val wallet = typedAskWallet(
+            peer = scriptedDeliverPeer(
+                org.siros.sdk.transport.wmp.JsonRpcResponse(
+                    error = org.siros.sdk.transport.wmp.JsonRpcError(
+                        code = org.siros.sdk.transport.wmp.WmpErrorCodes.CAPABILITY_NOT_SUPPORTED,
+                        message = "Capability not supported",
+                        data = buildJsonObject { put("unsupported", "messaging") },
+                    ),
+                )
+            ),
+        )
+
+        val e = runCatching { runBlocking { wallet.sendMessage(to = "ses-peer", text = "hi") } }.exceptionOrNull()
+
+        val refused = e as? WalletException ?: throw AssertionError("expected a WalletException, got $e")
+        assertEquals("wmp_messaging_unsupported", refused.errorCode)
+        assertTrue("a refused message never joins the conversation", outboundTraceOf(wallet).isEmpty())
+    }
+
+    @Test
+    fun aBackendThatNegotiatedMessagingButHasNoRecipientRefusesTheDeliverWith31008() = runTest(dispatcher) {
+        val wallet = typedAskWallet(
+            peer = scriptedDeliverPeer(
+                org.siros.sdk.transport.wmp.JsonRpcResponse(
+                    error = org.siros.sdk.transport.wmp.JsonRpcError(
+                        code = org.siros.sdk.transport.wmp.WmpErrorCodes.PARTICIPANT_NOT_FOUND,
+                        message = "Participant not found",
+                    ),
+                )
+            ),
+        )
+
+        val e = runCatching { runBlocking { wallet.sendMessage(to = "ses-peer", text = "hi") } }.exceptionOrNull()
+
+        val refused = e as? WalletException ?: throw AssertionError("expected a WalletException, got $e")
+        assertEquals("wmp_participant_not_found", refused.errorCode)
+        assertTrue(outboundTraceOf(wallet).isEmpty())
+    }
+
+    @Test
+    fun aDeliveredMessageJoinsTheTraceOnce() = runTest(dispatcher) {
+        val wallet = typedAskWallet(
+            peer = scriptedDeliverPeer(org.siros.sdk.transport.wmp.JsonRpcResponse(result = buildJsonObject { })),
+        )
+
+        runBlocking { wallet.sendMessage(to = "ses-peer", text = "hi") }
+
+        val out = outboundTraceOf(wallet)
+        assertEquals(1, out.size)
+        assertEquals("hi", out.single().text)
+        assertTrue(out.single().outbound)
+    }
+
+    @Test
+    fun aWmpSignPresentationForAFlowWithNoRecordedSelectionFailsTheSubFlowNotRejectsIt() = runTest(dispatcher) {
+        // WMP OpenID4x profile Section 3.2.5 after spec #102: a sign_presentation
+        // carries no selection, so the wallet answers from the selection it
+        // recorded for the flow - and a flow with NO record FAILS the sub-flow
+        // (a wmp.flow.error, never a `rejected` refusal the verifier would read
+        // as the user declining something they were never asked).
+        val keystore = mockk<KeystoreManager>(relaxed = true)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "keystore" to keystore,
+            "lastTrustResults" to mutableMapOf<String, TrustResult>(),
+        )
+        val method = wallet::class.declaredMemberFunctions.first { it.name == "handleWmpSignRequest" }
+        method.isAccessible = true
+
+        val thrown = runCatching {
+            runBlocking {
+                method.callSuspend(
+                    wallet, "flow-norecord",
+                    org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams(
+                        action = "sign_presentation", nonce = "n", audience = "https://verifier.example.com",
+                    ),
+                )
+            }
+        }.exceptionOrNull()
+
+        val failure = unwrapped(thrown ?: throw AssertionError("the sub-flow must fail"))
+        // The profile maps a plain WalletException to a wmp.flow.error; a
+        // SignRefusedException (never thrown here) is what it maps to `rejected`.
+        assertTrue("a plain failure, never a SignRefusedException", failure is WalletException)
+        assertTrue(failure.message.orEmpty().contains("No select_credentials was recorded"))
+        coVerify(exactly = 0) { keystore.signVpToken(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { keystore.signPresentation(any(), any(), any()) }
+    }
+
+    @Test
+    fun aLegacySignPresentationForAFlowWithNoRecordedSelectionAnswersTheEngineAndFails() = runTest(dispatcher) {
+        val signFlow = MutableSharedFlow<SignRequestMessage>()
+        val engine = mockEngineConstructor(signRequests = signFlow)
+        every { engine.sendSignResponse(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "keystore" to mockk<KeystoreManager>(relaxed = true),
+            "eventListener" to listener,
+            "credentialStore" to FakeCredentialStore(mutableListOf()),
+            "lastTrustResults" to mutableMapOf<String, TrustResult>(),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+        )
+        invokeConnectEngine(wallet, "app-token")
+        advanceUntilIdle()
+
+        signFlow.emit(
+            SignRequestMessage(
+                flowId = "flow-norecord", messageId = "msg-norecord", action = "sign_presentation",
+                params = SignRequestParams(audience = "https://verifier.example.com", nonce = "n"),
+            )
+        )
+        repeat(5) {
+            runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }
+            advanceUntilIdle()
+        }
+
+        // The engine's request is answered (never left to time out), the answer
+        // names no credential or claim, and the flow is reported as failed.
+        val error = slot<String>()
+        verify(exactly = 1) { engine.sendSignResponse(flowId = "flow-norecord", messageId = "msg-norecord", error = capture(error)) }
+        assertFalse("the answer names no selection detail", error.captured.contains("pid"))
+        verify(exactly = 1) { listener.onFlowError("flow-norecord", any(), any()) }
     }
 
     companion object

@@ -22,7 +22,35 @@ class TransactionSchemaBoundsTest {
     private var savedTimeout = 0L
 
     @Before fun lowerTimeout() { savedTimeout = TransactionSchemas.timeoutMillis; TransactionSchemas.timeoutMillis = 400 }
-    @After fun restoreTimeout() { TransactionSchemas.timeoutMillis = savedTimeout }
+    @After fun restoreTimeout() {
+        TransactionSchemas.timeoutMillis = savedTimeout
+        // This class deliberately leaves schema-validation worker threads
+        // churning: a timeout cannot STOP unbounded work (a catastrophic regex
+        // does not poll for interruption - that is the design under test, the
+        // pool's threads are daemons and a busy pool fails closed). Do not
+        // leak that churn into every LATER test class that shares the pool:
+        // wait until the pool ACCEPTS work again (one free thread is all a
+        // sequential validator needs), or Ts12SchemasTest & co flap on
+        // "Validation is busy" - a load- and order-dependent flake that the
+        // December triage's new tests happened to surface on CI.
+        val drainDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20)
+        while (System.nanoTime() < drainDeadline) {
+            try {
+                TransactionSchemas.validateBuiltIn(
+                    "urn:eudi:sca:payment:1",
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        """{"transaction_id":"t","payee":{"name":"a","id":"b"},"currency":"EUR","amount":1}""",
+                    ),
+                )
+                return
+            } catch (e: TransactionSchemas.UnusableSchema) {
+                // Busy means the pool's threads are still churning; anything
+                // else is not a drain condition and must not be swallowed.
+                if (!e.message.orEmpty().contains("busy")) return
+                Thread.sleep(200)
+            }
+        }
+    }
 
     private val custom = "https://bank.example/trx"
 
@@ -43,10 +71,15 @@ class TransactionSchemaBoundsTest {
     }
 
     // `^(a+)+$` is NOT slow on the JDK's regex engine (it optimises that shape); `^(.*a){25}$` is, on this JVM.
+    // The bomb is calibrated to EXCEED the 400 ms class timeout everywhere but
+    // still terminate in seconds (27 a's ≈ 1.6 s on a desktop, a few more on
+    // CI): the worker thread outlives the caller's timeout by design, and a
+    // longer bomb than that would keep the shared pool busy well into other
+    // test classes (see the @After drain).
     @Test
     fun `a catastrophic regex times out and is refused`() {
         val schema = """{"type":"object","properties":{"a":{"type":"string","pattern":"^(.*a){25}${'$'}"}}}"""
-        assertRefusedQuickly(schema, """{"a":"${"a".repeat(30)}b"}""", TransactionDataReason.METADATA_UNAVAILABLE)
+        assertRefusedQuickly(schema, """{"a":"${"a".repeat(27)}b"}""", TransactionDataReason.METADATA_UNAVAILABLE)
     }
 
     @Test

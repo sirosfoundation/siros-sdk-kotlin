@@ -5940,9 +5940,10 @@ class SirosWallet private constructor(
     
 
     /**
-     * What this wallet itself reported consenting to for a flow, exactly as sent in the `consent` flow action - see
-     * [ConsentGuard]'s doc comment for why `sign_presentation`'s `credentials_to_include` must be checked against this rather
-     * than trusted as the engine round-trips it. PEEKED (never removed) by a sign handler: more than one `sign_presentation`
+     * The selection this wallet recorded for a flow, keyed on the flow's id (WMP OpenID4x profile Section 3.2.3.1):
+     * what a later `sign_presentation` for the flow is answered FROM (Section 3.2.5 after spec #102 - the request
+     * carries no selection, so this record, never anything the engine relays, is the answer's whole basis; a flow
+     * with no record fails the sub-flow). PEEKED (never removed) by a sign handler: more than one `sign_presentation`
      * can arrive for a flow (a retried request, several queries signed one at a time). Removed only in [clearFlowMatchState].
      */
     private val consentRecordsByFlow = mutableMapOf<String, ConsentRecord>()
@@ -9362,7 +9363,7 @@ class SirosWallet private constructor(
         } finally {
             blindIssuance.drop(flowId)
             // Unlike the legacy transport's flowComplete collector, which already does this: drops what this flow's match
-            // step left (including any recorded consent - see ConsentGuard's doc comment) now that it is done. Checked
+            // step left (including any recorded consent - see ConsentRecord's doc comment) now that it is done. Checked
             // ATOMICALLY with the clear itself, HERE and not when this callback started: the awaits above
             // (rejectDeliveredMetadata among them) can let this peer be replaced meanwhile, and a replacement peer may
             // already have reused flowId (issue #345's finding #3); a bare liveness check followed by a separate clear
@@ -9556,7 +9557,7 @@ class SirosWallet private constructor(
                 },
                 onMatchRequest = { flowId, payload ->
                     // Same liveness gate as onSignRequest, and for the same reason: handleWmpMatchRequest now records
-                    // consent (see ConsentGuard's doc comment) - an old peer's buffered/in-flight callback must not be able
+                    // the flow's selection (see ConsentRecord's doc comment) - an old peer's buffered/in-flight callback must not be able
                     // to recreate a consent record for a flow id after teardown has already cleared it.
                     requireLive()
                     wmpMatchTicketIssueHook?.invoke()
@@ -10033,12 +10034,17 @@ class SirosWallet private constructor(
     }
 
     /**
-     * The `presentation` ask: the wallet's own selections come back, and the wallet
-     * builds and signs the VP token for them - the SAME sign_presentation path the
-     * go-wmp dialect drives (audience validation, the TS12 transaction-data
-     * pipeline, the consent record), reached through a synthesized
+     * The `presentation` ask: the wallet builds and signs the VP token for the
+     * flow's RECORDED selection - the SAME sign_presentation path the go-wmp
+     * dialect drives (audience validation, the TS12 transaction-data
+     * pipeline, the recorded consent), reached through a synthesized
      * [org.siros.sdk.transport.wmp.openid4x.SignSubFlowParams] so the two dialects
-     * share one implementation. The result rides `vp_token`; a
+     * share one implementation. The ask's `selections` relay of the wallet's
+     * own match answer is NOT the answer's basis (profile Section 3.2.5
+     * after spec #102: a sign_presentation carries no selection; the wallet
+     * answers from the selection it recorded for [parentFlowId], which
+     * [handleWmpMatchRequest] wrote) - it is read by nothing here.
+     * The result rides `vp_token`; a
      * [org.siros.sdk.transport.wmp.openid4x.SignRefusedException] or a
      * [org.siros.sdk.credentials.TransactionDataError] propagates for the profile to
      * turn into the structured refusal the verifier learns (never a flow error).
@@ -10053,21 +10059,6 @@ class SirosWallet private constructor(
             nonce = params.nonce.orEmpty(),
             audience = params.audience.orEmpty(),
             parentFlowId = parentFlowId,
-            credentialsToInclude = params.selections.map {
-                // The disclosure chain's first link, verbatim: what the
-                // engine's DCQL match asked to disclose for this selection
-                // (found auditing an over-disclosure report - the verifier
-                // received more than the query asked for; each link now logs).
-                Timber.d(
-                    "vp ask: query=%s credential=%s disclosedClaims=%s",
-                    it.credentialQueryId, it.credentialId, it.disclosedClaims,
-                )
-                org.siros.sdk.transport.engine.CredentialRef(
-                    credentialQueryId = it.credentialQueryId,
-                    credentialId = it.credentialId,
-                    disclosedClaims = it.disclosedClaims,
-                )
-            },
             responseUri = params.responseUri,
             verifierJwkThumbprint = params.verifierJwkThumbprint,
             transactionData = params.transactionData.takeIf { it.isNotEmpty() }?.map {
@@ -10915,10 +10906,20 @@ class SirosWallet private constructor(
 
     /**
      * Sends one message to a peer session (issue #77): the
-     * `wmp.message.deliver` notification — the engine writes it into the
+     * `wmp.message.deliver` request — the responder writes it into the
      * recipient's mailbox (its poll answers) and onto its outbox (the SSE
      * stream delivers it live).
      *
+     * @throws WalletException (`wmp_messaging_unsupported`) when the backend
+     *   runs no messaging at all (WMP Core Section 5.1 after spec #29: an
+     *   orchestrator-only responder — the wallet's own engine, with the
+     *   wallet as the session's only participant — answers `-31005` with
+     *   `data` `{"unsupported": "messaging"}`).
+     * @throws WalletException (`wmp_participant_not_found`) when the backend
+     *   negotiated messaging but holds no participant the message can be
+     *   delivered to (`-31008`).
+     * @throws WalletException when the backend refused the deliver for any
+     *   other reason; the message never reached its recipient.
      * @param to The recipient's session id (the session the invitation
      *   bootstrapped on their side).
      * @param text The message text (the plain-body form; the envelope's
@@ -10941,7 +10942,12 @@ class SirosWallet private constructor(
             else -> joinPeers[backend]
                 ?: throw WalletException("The wallet is not connected to the invited backend $backend")
         }
-        peer.send(
+        // A REQUEST (it carries an id), so the responder's answer — a
+        // refusal included — comes back: the deliver errors of WMP Core
+        // Section 5.1 (spec #29) are how the wallet learns the backend takes
+        // no messages at all, or holds no recipient, and both say the
+        // message was not delivered.
+        val response = peer.call(
             org.siros.sdk.transport.wmp.WmpMethods.MESSAGE_DELIVER,
             kotlinx.serialization.json.buildJsonObject {
                 put("wmp", kotlinx.serialization.json.buildJsonObject {
@@ -10956,6 +10962,31 @@ class SirosWallet private constructor(
                 })
             },
         )
+        response.error?.let { error ->
+            // Core Section 5.1, after spec #29: a responder that only
+            // orchestrates flows answers -31005 {"unsupported": "messaging"}
+            // when the session negotiated no messaging (go-wallet-backend
+            // negotiates none), and -31008 when it negotiated messaging but
+            // holds no recipient. Both mean the message was not delivered,
+            // and they are different facts a caller shows differently.
+            when (org.siros.sdk.transport.wmp.WmpDeliverErrors.classify(error)) {
+                org.siros.sdk.transport.wmp.WmpDeliverRefusal.MessagingNotSupported ->
+                    throw WalletException(
+                        "The backend runs no messaging, so the message was not delivered",
+                        errorCode = "wmp_messaging_unsupported",
+                    )
+                org.siros.sdk.transport.wmp.WmpDeliverRefusal.NoRecipient ->
+                    throw WalletException(
+                        "The backend holds no recipient for the message, so it was not delivered",
+                        errorCode = "wmp_participant_not_found",
+                    )
+                else ->
+                    throw WalletException(
+                        "The message was not delivered (${error.message})",
+                        errorCode = "wmp_message_refused",
+                    )
+            }
+        }
         // The outbound half of the trace ([WmpMessageStore] is the inbox AND
         // the outbox — issue #77): the send lands in the store beside the
         // arrivals, tagged [WmpGroupMessage.outbound], so the group's trace
@@ -10963,6 +10994,8 @@ class SirosWallet private constructor(
         // sender's own on that backend (the box the replies land in); the
         // message id is minted locally (the engine assigns none to a send)
         // — a null id would dedup by TEXT and collapse repeated sends.
+        // Only a delivered message joins the trace: a refused one never
+        // happened as far as the conversation is concerned.
         peer.currentSessionId?.let { sessionId ->
             wmpMessageStore.append(
                 WmpGroupMessage(
@@ -11171,7 +11204,7 @@ class SirosWallet private constructor(
                         wmpPresentationResult(
                             params,
                             signScaPresentation(
-                                flowId, params.credentialsToInclude.orEmpty(), params.nonce, params.audience, params.responseMode,
+                                flowId, consentRecordsByFlow[flowId]?.selections, params.nonce, params.audience, params.responseMode,
                                 wire, verifierName, wmpSessionDeclaredTransactionData,
                             ),
                         )
@@ -11180,13 +11213,23 @@ class SirosWallet private constructor(
                         throw e
                     }
                 }
-                // Defence in depth: see ConsentGuard's doc comment. The per-ref
-                // claims below read only what the consent authorized.
-                val refs = params.credentialsToInclude.orEmpty()
-                val consentVerified = ConsentGuard.verify(consentRecordsByFlow[flowId], refs)
-                if (refs.isEmpty()) {
-                    // The empty-selection legacy shape: a bare VP JWT (the
-                    // historic no-credential presentation).
+                // A `sign_presentation` carries NO selection (profile Section
+                // 3.2.5 after spec #102): the answer comes from the selection
+                // THIS wallet recorded for the flow (its `select_credentials`
+                // record, keyed on this parent flow's id), never from anything
+                // the request relays. No record means no consenting
+                // select_credentials ever happened for this flow: the
+                // sub-flow FAILS (the profile says a `wmp.flow.error`, never a
+                // `rejected` refusal - the verifier must not be told the user
+                // declined something they were never asked).
+                val recorded = consentRecordsByFlow[flowId] ?: run {
+                    Timber.w("sign_presentation for flow $flowId has no recorded selection - failing the sub-flow")
+                    reportSignFailure(flowId, "Request not completed")
+                    throw WalletException("No select_credentials was recorded for this flow")
+                }
+                if (recorded.selections.isEmpty()) {
+                    // A recorded consent to present no credential: the bare VP
+                    // JWT (the historic no-credential presentation).
                     val vpToken = keystore.signPresentation(
                         nonce = params.nonce,
                         audience = params.audience,
@@ -11199,27 +11242,26 @@ class SirosWallet private constructor(
                 // path answered with ONE bare JWT attributed via
                 // singleOrNull - the engine's token-count check refused the
                 // mismatch, "1 tokens but 2 credentials selected"). Every
-                // selected credential is presented, one token per
-                // credential, exactly as the legacy transport's
-                // handleSignRequest does; a credential that cannot be
-                // presented refuses the WHOLE presentation loudly - never a
-                // truncated batch.
+                // recorded selection is presented, one token per credential,
+                // exactly as the legacy transport's handleSignRequest does; a
+                // credential that cannot be presented refuses the WHOLE
+                // presentation loudly - never a truncated batch.
                 val allCreds = credentialStore.getAll()
-                val presented = refs.map { ref ->
-                    val cred = allCreds.find { it.id == ref.credentialId.toLongOrNull() }
+                val presented = recorded.selections.map { selection ->
+                    val cred = allCreds.find { it.id == selection.credentialId.toLongOrNull() }
                         ?: throw WalletException(
-                            "The presentation selected credential ${ref.credentialId} which is not in the store - refusing rather than presenting a partial batch",
+                            "The recorded selection names credential ${selection.credentialId} which is not in the store - refusing rather than presenting a partial batch",
                         )
                     // null = whole credential consented, no claim-level
                     // restriction (ConsentedSelection's rule: never defaulted
                     // to an empty list - see the identical legacy comment).
-                    val consentedClaims = consentVerified[ref.credentialQueryId to ref.credentialId]?.toList()
+                    val consentedClaims = selection.claims?.toList()
                     // The disclosure chain's third link: the exact set handed
                     // to the signer (null = DISCLOSE EVERYTHING - the audit
                     // question was whether this matched the DCQL's ask).
                     Timber.d(
                         "vp sign: query=%s credential=%s consentedClaims=%s",
-                        ref.credentialQueryId, ref.credentialId, consentedClaims,
+                        selection.queryId, selection.credentialId, consentedClaims,
                     )
                     val token = if (cred.format == "mso_mdoc") {
                         val credBytes = android.util.Base64.decode(
@@ -11255,7 +11297,7 @@ class SirosWallet private constructor(
                             kid = cred.kid,
                         )
                     }
-                    ref.credentialQueryId to token
+                    selection.queryId to token
                 }
                 wmpPresentationResult(params, presented)
             }
@@ -11295,6 +11337,21 @@ class SirosWallet private constructor(
     }
 
     /**
+     * The selection recorded for [flowId] - what a `sign_presentation` for the
+     * flow is answered from (WMP OpenID4x profile Section 3.2.5 after spec
+     * #102: the request carries no selection, so the wallet answers from its
+     * own `select_credentials` record, never from anything a request relays).
+     *
+     * @throws WalletException when nothing was recorded for the flow: no
+     *   consenting `select_credentials` ever happened for it, so the
+     *   sub-flow fails (the profile's `wmp.flow.error`, never a `rejected`
+     *   refusal).
+     */
+    private fun recordedSelections(flowId: String): List<ConsentedSelection> =
+        consentRecordsByFlow[flowId]?.selections
+            ?: throw WalletException("No select_credentials was recorded for this flow")
+
+    /**
      * The `sign_presentation` of a request carrying `transaction_data`, on the
      * legacy engine and WMP transports: runs the TS12 pipeline, then builds one
      * SD-JWT presentation per selected credential (newline-joined; the
@@ -11306,7 +11363,12 @@ class SirosWallet private constructor(
      */
     private suspend fun signScaPresentation(
         flowId: String,
-        refs: List<org.siros.sdk.transport.engine.CredentialRef>,
+        // The recorded selection - the answer's whole basis (profile Section 3.2.5
+        // after spec #102). NULL when the flow has none: the transaction_data
+        // pipeline's own refusals (disabled, unsupported, a user's decline) still
+        // fire first - they are facts about the REQUEST - and only a request that
+        // survives them fails on the missing record, when its tokens are built.
+        selections: List<ConsentedSelection>?,
         nonce: String,
         audience: String,
         responseMode: String?,
@@ -11314,11 +11376,9 @@ class SirosWallet private constructor(
         verifierName: String?,
         declared: Boolean,
     ): List<Pair<String?, String>> {
-        // Defence in depth: see ConsentGuard's doc comment. Checked for the whole batch before anything is signed; only the
-        // consented claims are ever used below, never a ref's own disclosedClaims.
-        val consentVerified = ConsentGuard.verify(consentRecordsByFlow[flowId], refs)
+        // Only the recorded claims are ever used below, never anything a request relays.
         val all = credentialStore.getAll()
-        val selected = refs.map { ref -> ref to all.find { it.id == ref.credentialId.toLongOrNull() } }
+        val selected = selections.orEmpty().map { sel -> sel to all.find { it.id == sel.credentialId.toLongOrNull() } }
         val verifier = verifierName ?: audience
         if (selected.any { (_, c) -> c != null && c.format != "dc+sd-jwt" && c.format != "vc+sd-jwt" }) {
             transactionCoordinator().refuse(
@@ -11336,27 +11396,32 @@ class SirosWallet private constructor(
             org.siros.sdk.wallet.transaction.TransactionDataRequest(
                 entries = wireEntries(wire, verifier),
                 responseMode = responseMode,
-                credentials = selected.mapNotNull { (ref, c) ->
-                    val q = ref.credentialQueryId
+                credentials = selected.mapNotNull { (sel, c) ->
+                    val q = sel.queryId
                     if (c != null && q != null) q to c else null
                 }.groupBy({ it.first }, { it.second }),
                 verifier = verifier,
                 requestSigned = null,
-                disclosures = selected.mapNotNull { (ref, c) ->
-                    c?.let { org.siros.sdk.wallet.transaction.DisclosureInput(ref.credentialQueryId, it.metadata?.name, consentVerified[ref.credentialQueryId to ref.credentialId]?.toList()) }
+                disclosures = selected.mapNotNull { (sel, c) ->
+                    c?.let { org.siros.sdk.wallet.transaction.DisclosureInput(sel.queryId, it.metadata?.name, sel.claims?.toList()) }
                 },
             ),
             declared = declared,
         )
+        if (selections == null) {
+            // No recorded select_credentials for this flow: the sub-flow fails
+            // (never a `rejected` refusal).
+            throw WalletException("No select_credentials was recorded for this flow")
+        }
         val tokens = mutableListOf<Pair<String?, String>>()
-        for ((ref, cred) in selected) {
+        for ((sel, cred) in selected) {
             val c = cred ?: throw TransactionDataError(
                 org.siros.sdk.credentials.TransactionDataReason.INVALID_ENTRY,
                 "A selected credential is not in the wallet",
             )
-            val binding = plan.bindingFor(ref.credentialQueryId)
-            val consentedClaims = consentVerified[ref.credentialQueryId to ref.credentialId]?.toList()
-            tokens += ref.credentialQueryId to if (binding != null) {
+            val binding = plan.bindingFor(sel.queryId)
+            val consentedClaims = sel.claims?.toList()
+            tokens += sel.queryId to if (binding != null) {
                 signScaVp(c, consentedClaims, nonce, audience, binding, plan)
             } else {
                 keystore.signVpToken(c.raw, consentedClaims, nonce, audience, c.kid)
@@ -11401,9 +11466,14 @@ class SirosWallet private constructor(
             // validateAudience consumes the flow's trust result, so read the verifier's name first.
             val verifierName = lastTrustResults[msg.flowId]?.entityName
             validateAudience(msg.flowId, audience)
+            // The recorded selection is the answer's whole basis (profile
+            // Section 3.2.5 after spec #102); the transaction_data pipeline's
+            // own refusals fire first, a request that survives them fails on
+            // the missing record (see [signScaPresentation]).
+            val selections = consentRecordsByFlow[msg.flowId]?.selections
             val presented = signScaPresentation(
                 flowId = msg.flowId,
-                refs = params.credentialsToInclude.orEmpty(),
+                selections = selections,
                 nonce = params.nonce ?: "",
                 audience = audience,
                 responseMode = params.responseMode,
@@ -11413,7 +11483,7 @@ class SirosWallet private constructor(
             )
             val responseEncryption = params.responseEncryption
             if (responseEncryption != null) {
-                sendEncryptedPresentation(engine, msg, responseEncryption, presented, expected = params.credentialsToInclude.orEmpty().size)
+                sendEncryptedPresentation(engine, msg, responseEncryption, presented, expected = selections?.size ?: 0)
             } else {
                 engine.sendSignResponse(msg.flowId, vpToken = presented.joinToString("\n") { it.second }, messageId = msg.messageId)
             }
@@ -11528,7 +11598,7 @@ class SirosWallet private constructor(
             // was answering that for a real query too.
             Timber.w("WMP match request for flow $flowId carries no dcql_query; offering every stored credential")
             // This IS WMP's consent for this flow: the profile has no separate interactive selection step (see
-            // ConsentGuard's doc comment on why this matters) - whatever is offered here is what a LATER sign_presentation
+            // ConsentRecord's doc comment on why this matters) - whatever is offered here is what a LATER sign_presentation
             // may validly ask to disclose. No query at all: every credential, unrestricted (null, not an empty set).
             // recordIfCurrent re-validates the ticket HERE, not when this function was entered: credentialStore.getAll()
             // above can suspend long enough for this peer to be replaced meanwhile (issue #345's finding #2).
@@ -11995,7 +12065,6 @@ class SirosWallet private constructor(
                             val params = msg.params
                             val nonce = params?.nonce ?: ""
                             val audience = params?.audience ?: ""
-                            val credsToInclude = params?.credentialsToInclude
                             // One source for the mdoc transcript's thumbprint over direct_post.jwt (the key the response goes to); a
                             // mismatch with the engine's own value is answered as an error before anything is signed.
                             val transcriptThumbprintOfRequest = try {
@@ -12011,95 +12080,113 @@ class SirosWallet private constructor(
                             // Validate audience matches trusted verifier identity
                             validateAudience(msg.flowId, audience)
 
-                            val presented: List<Pair<String?, String>> = if (!credsToInclude.isNullOrEmpty()) {
-                                val allCreds = credentialStore.getAll()
-                                val storedMatchResults = pendingMatchResultsByFlow.remove(msg.flowId)
-                                Timber.d(
-                                    "sign_presentation: flow=${msg.flowId} storedMatchResults=" +
-                                        "${storedMatchResults?.map { "${it.queryId}:${it.format}" }}"
-                                )
-                                // Defence in depth: credentials_to_include round-trips from the consent this wallet itself sent
-                                // (handleCredentialSelection) - the engine must not be trusted to echo it back unchanged. Checked
-                                // for the WHOLE batch before anything is signed; only the consented claims are ever used below,
-                                // never ref.disclosedClaims itself (a null/empty value there is not a safe "nothing more").
-                                val consentVerified = ConsentGuard.verify(consentRecordsByFlow[msg.flowId], credsToInclude)
-                                val vpParts = credsToInclude.mapNotNull { ref ->
-                                  val presentedToken: String? = run {
-                                    // ref.credentialId arrives as a string over the WMP wire
-                                    // protocol - see the CredentialMatch construction sites'
-                                    // comments on that separate contract from privatedata-spec.
-                                    val cred = allCreds.find { it.id == ref.credentialId.toLongOrNull() }
-                                    if (cred == null) {
-                                        Timber.w("Credential ...${ref.credentialId.takeLast(4)} not found in store for VP signing")
-                                        return@mapNotNull null
-                                    }
-                                    val matchResult = storedMatchResults?.firstOrNull { r ->
-                                        r.queryId == ref.credentialQueryId || r.candidates.any { it.id == cred.id }
-                                    }
-                                    // null = whole credential consented, no claim-level restriction - must stay null
-                                    // downstream (never defaulted to an empty list: mdoc's signer reads an empty,
-                                    // non-null disclosed-claims list as "disclose nothing", the opposite of null's
-                                    // "disclose everything" - see ConsentedSelection's doc comment).
-                                    val consentedClaims = consentVerified[ref.credentialQueryId to ref.credentialId]?.toList()
+                            // A `sign_presentation` carries NO selection (WMP OpenID4x
+                            // profile Section 3.2.5 after spec #102, whose "one naming,
+                            // everywhere" rule reaches this engine channel too): the
+                            // answer comes from the selection THIS wallet recorded for
+                            // the flow - never from anything the request relays.
+                            // [recordedSelections] fails the request when the flow has
+                            // no record (no consenting select_credentials ever
+                            // happened), never a bare-JWT fallback.
+                            val selections = try {
+                                recordedSelections(msg.flowId)
+                            } catch (e: WalletException) {
+                                // The engine's request must not wait out its timeout: answer it
+                                // before the local failure path runs. The error names no
+                                // credential, claim or token.
+                                engine.sendSignResponse(flowId = msg.flowId, messageId = msg.messageId, error = "The presentation has no recorded selection to answer from")
+                                throw e
+                            }
+                            val presented: List<Pair<String?, String>> = try {
+                                if (selections.isNotEmpty()) {
+                                    val allCreds = credentialStore.getAll()
+                                    val storedMatchResults = pendingMatchResultsByFlow.remove(msg.flowId)
                                     Timber.d(
-                                        "sign_presentation: credentialQueryId=${ref.credentialQueryId} " +
-                                            "credId=${cred.id} matchResult.format=${matchResult?.format} " +
-                                            "disclosedClaims.size=${consentedClaims?.size}"
+                                        "sign_presentation: flow=${msg.flowId} storedMatchResults=" +
+                                            "${storedMatchResults?.map { "${it.queryId}:${it.format}" }}"
                                     )
+                                    selections.map { selection ->
+                                        val cred = allCreds.find { it.id == selection.credentialId.toLongOrNull() }
+                                            ?: throw WalletException(
+                                                // A recorded selection naming a credential that is no
+                                                // longer in the store refuses the WHOLE presentation
+                                                // loudly, never a truncated batch.
+                                                "The recorded selection names a credential which is not in the store - refusing rather than presenting a partial batch",
+                                            )
+                                        val matchResult = storedMatchResults?.firstOrNull { r ->
+                                            r.queryId == selection.queryId || r.candidates.any { it.id == cred.id }
+                                        }
+                                        // null = whole credential consented, no claim-level restriction - must stay null
+                                        // downstream (never defaulted to an empty list: mdoc's signer reads an empty,
+                                        // non-null disclosed-claims list as "disclose nothing", the opposite of null's
+                                        // "disclose everything" - see ConsentedSelection's doc comment).
+                                        val consentedClaims = selection.claims?.toList()
+                                        Timber.d(
+                                            "sign_presentation: credentialQueryId=${selection.queryId} " +
+                                                "credId=${cred.id} matchResult.format=${matchResult?.format} " +
+                                                "disclosedClaims.size=${consentedClaims?.size}"
+                                        )
 
-
-                                    if (matchResult?.format?.equals("mso_mdoc_zk", ignoreCase = true) == true) {
-                                        // A retired proof format (the mdoc ZK path is gone): never
-                                        // answer it with a plain disclosure of the same credential.
-                                        throw WalletException("A mso_mdoc_zk request cannot be answered by this wallet")
+                                        if (matchResult?.format?.equals("mso_mdoc_zk", ignoreCase = true) == true) {
+                                            // A retired proof format (the mdoc ZK path is gone): never
+                                            // answer it with a plain disclosure of the same credential.
+                                            throw WalletException("A mso_mdoc_zk request cannot be answered by this wallet")
+                                        }
+                                        if (cred.format == "mso_mdoc") {
+                                            // mDoc DeviceResponse (ISO 18013-5)
+                                            val credBytes = android.util.Base64.decode(cred.raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+                                            val deviceResponse = keystore.signMdocPresentation(
+                                                credentialBytes = credBytes,
+                                                disclosedClaims = consentedClaims,
+                                                nonce = nonce,
+                                                audience = audience,
+                                                responseUri = params?.responseUri ?: "",
+                                                verifierJwkThumbprint = transcriptThumbprintOfRequest,
+                                                kid = cred.kid,
+                                            )
+                                            selection.queryId to android.util.Base64.encodeToString(deviceResponse, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+                                        } else {
+                                            // SD-JWT VP token with KB-JWT
+                                            selection.queryId to keystore.signVpToken(
+                                                credential = cred.raw,
+                                                disclosedClaims = consentedClaims,
+                                                nonce = nonce,
+                                                audience = audience,
+                                                kid = cred.kid,
+                                            )
+                                        }
                                     }
-                                    if (cred.format == "mso_mdoc") {
-                                        // mDoc DeviceResponse (ISO 18013-5)
-                                        val credBytes = android.util.Base64.decode(cred.raw, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-                                        val deviceResponse = keystore.signMdocPresentation(
-                                            credentialBytes = credBytes,
-                                            disclosedClaims = consentedClaims,
+                                    // For single credential presentations (most common), the token is returned directly.
+                                    // For multiple credentials, the backend assembles the OID4VP-compliant
+                                    // vp_token JSON object (keyed by credential query ID, §8.1) before
+                                    // submission to the verifier (the newline join below).
+                                } else {
+                                    // A recorded consent to present no credential: the legacy plain
+                                    // VP JWT (no credential data).
+                                    listOf(
+                                        null to keystore.signPresentation(
                                             nonce = nonce,
                                             audience = audience,
-                                            responseUri = params?.responseUri ?: "",
-                                            verifierJwkThumbprint = transcriptThumbprintOfRequest,
-                                            kid = cred.kid,
-                                        )
-                                        android.util.Base64.encodeToString(deviceResponse, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-                                    } else {
-                                        // SD-JWT VP token with KB-JWT
-                                        keystore.signVpToken(
-                                            credential = cred.raw,
-                                            disclosedClaims = consentedClaims,
-                                            nonce = nonce,
-                                            audience = audience,
-                                            kid = cred.kid,
-                                        )
-                                    }
-                                  }
-                                  presentedToken?.let { ref.credentialQueryId to it }
+                                            credentialIds = emptyList(),
+                                        ),
+                                    )
                                 }
-                                // For single credential presentations (most common), return the token directly.
-                                // For multiple credentials, join with newline for WMP transport.
-                                // Note: The backend assembles the OID4VP-compliant vp_token JSON
-                                // object (keyed by credential query ID, §8.1) before submission
-                                // to the verifier.
-                                vpParts
-                            } else {
-                                // Fallback: legacy plain VP JWT (no credential data)
-                                listOf(
-                                    null to keystore.signPresentation(
-                                        nonce = nonce,
-                                        audience = audience,
-                                        credentialIds = emptyList(),
-                                    ),
-                                )
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // A presentation that cannot be built (a recorded credential
+                                // gone from the store, a signer's refusal) still ANSWERS the
+                                // engine before the local failure path runs: its request must
+                                // not wait out its timeout. The error names no credential,
+                                // claim or token.
+                                engine.sendSignResponse(flowId = msg.flowId, messageId = msg.messageId, error = "The presentation could not be built")
+                                throw e
                             }
                             Timber.d("Sending VP sign response for flow ${msg.flowId}, messageId=${msg.messageId}")
                             val responseEncryption = params?.responseEncryption
                             if (responseEncryption != null) {
                                 // direct_post.jwt: the engine gets ciphertext only, never the vp_token.
-                                sendEncryptedPresentation(engine, msg, responseEncryption, presented, expected = credsToInclude.orEmpty().size.coerceAtLeast(1))
+                                sendEncryptedPresentation(engine, msg, responseEncryption, presented, expected = selections.size.coerceAtLeast(1))
                             } else {
                                 engine.sendSignResponse(msg.flowId, vpToken = presented.joinToString("\n") { it.second }, messageId = msg.messageId)
                             }
@@ -12367,7 +12454,7 @@ class SirosWallet private constructor(
                     pendingMatchResultsByFlow[msg.flowId] = answeredQueries
 
                     // Recorded in parallel, same as handleCredentialSelection: this IS the real interactive consent for this
-                    // (legacy match_request/match_response) transport - see ConsentGuard's doc comment. Empty/absent
+                    // (legacy match_request/match_response) transport - see ConsentRecord's doc comment. Empty/absent
                     // requestedClaims means the whole credential was consented (no DCQL claims array) - recorded as null, not
                     // an empty set (see ConsentedSelection's doc comment for why mdoc specifically needs that distinction).
                     consentTicket.recordIfCurrent(ConsentRecord(selectedIds.mapNotNull { id ->
@@ -14162,7 +14249,7 @@ class SirosWallet private constructor(
      * engine session OR its WMP peer (logout, a cut-off-driven re-login, `connectEngine`/`connectViaWmp` reconnecting with a
      * new session) while staying alive for reuse. Without this, a flow id from the ended session that happens to be reused
      * by a later one (the backend's flow id namespace is not guaranteed session-scoped) would find a stale [ConsentRecord]
-     * still sitting in [consentRecordsByFlow] and let [ConsentGuard] pass a credential/query pair the CURRENT session's user
+     * still sitting in [consentRecordsByFlow] and have a sign_presentation answer with a credential/query pair the CURRENT session's user
      * never actually consented to. The per-flow connection-generation checks elsewhere guard against a stale MESSAGE
      * arriving late on a replaced socket; they do not guard against this, since a message legitimately tagged with the NEW
      * generation is not stale by that check even if it reuses an old flow id.
@@ -14537,60 +14624,61 @@ class SirosWallet private constructor(
                 // function's opening comment on why the sign step needs the narrowed set, not the full one.
                 pendingMatchResultsByFlow[flowId] = answeredQueries
 
-                // Build consent payload with selected credentials
-                // Must match backend ConsentSelection: credential_query_id, credential_id, disclosed_claims
-                // Recorded in parallel (ConsentedSelection, never mutated afterward): the engine's LATER sign_presentation
-                // round-trips credentials_to_include from exactly this, and a buggy or compromised engine asking to disclose
-                // more than this must be refused rather than trusted - see ConsentGuard's doc comment.
+                // The consent action is `select_credentials`, its payload the
+                // profile's params (WMP OpenID4x Section 3.2.3.1 after spec
+                // #102, whose "one naming, everywhere" rule reaches this
+                // engine channel too): `consent` and `selections` of
+                // `{query_id}` - ONE per consented query, and nothing else. No
+                // credential id, no disclosed_claims: which credential the
+                // user chose never reaches the orchestrator, and the engine
+                // round-trips NOTHING into a later sign_request (the
+                // sign_presentation carries no selection; the wallet answers
+                // from the record written right below).
+                //
+                // Recorded in parallel (ConsentedSelection, never mutated
+                // afterward): the selection THIS wallet answers that later
+                // sign_presentation from - keyed on this flow's id, exactly
+                // as the profile keys it.
                 val consentedSelections = mutableListOf<ConsentedSelection>()
-                val consentPayload = kotlinx.serialization.json.buildJsonObject {
-                    put("selected_credentials", kotlinx.serialization.json.buildJsonArray {
-                        for (id in selectedIds) {
-                            allCreds.find { it.id == id } ?: continue
-                            val matchResult = resolvedMatchResultById[id]
-                            add(kotlinx.serialization.json.buildJsonObject {
-                                matchResult?.queryId?.let {
-                                    put("credential_query_id", kotlinx.serialization.json.JsonPrimitive(it))
-                                }
-                                // Legacy engine JSON-RPC protocol keeps credential_id as a
-                                // string wire contract - stringify at this boundary rather
-                                // than changing an unverified backend field type.
-                                put("credential_id", kotlinx.serialization.json.JsonPrimitive(id.toString()))
-                                // Include disclosed_claims from DCQL match so backend can
-                                // round-trip them into sign_request's credentials_to_include.
-                                // Each entry in requestedClaims is a full DCQL claim PATH
-                                // (e.g. ["eu.europa.ec.eudi.pid.1", "pairwise_pseudonym"] -
-                                // [namespace, elementIdentifier]) - only the last segment is
-                                // the actual disclosable element id. flatten() (the old,
-                                // wrong code here) merged every path segment together,
-                                // including the namespace, into one flat list - harmless for
-                                // the plain (non-ZK) signing path (MdocDeviceResponseBuilder's
-                                // namespace filter just silently ignores an extra string that
-                                // never matches a real elementIdentifier), but the native
-                                // Longfellow ZK prover validates every requested claim
-                                // strictly and throws ("attribute was not found in mdoc:
-                                // eu.europa.ec.eudi.pid.1") - confirmed live. Mirrors
-                                // handleDCAPIRequest's identical, already-correct
-                                // `mapNotNull { it.lastOrNull() }`.
-                                val requestedClaims = matchResult?.requestedClaims
-                                    ?.mapNotNull { it.lastOrNull() }
-                                    ?.distinct()
-                                    ?: emptyList()
-                                // Empty requestedClaims means the whole credential was consented (no DCQL claims array, or a
-                                // non-DCQL match) - recorded as null, not an empty set: see ConsentedSelection's doc comment
-                                // for why the two are not interchangeable downstream (mdoc's signer in particular).
-                                consentedSelections += ConsentedSelection(matchResult?.queryId, id.toString(), requestedClaims.toSet().ifEmpty { null })
-                                put("disclosed_claims", kotlinx.serialization.json.buildJsonArray {
-                                    for (claim in requestedClaims) {
-                                        add(kotlinx.serialization.json.JsonPrimitive(claim))
-                                    }
-                                })
-                            })
-                        }
-                    })
+                for (id in selectedIds) {
+                    allCreds.find { it.id == id } ?: continue
+                    val matchResult = resolvedMatchResultById[id]
+                    // Each entry in requestedClaims is a full DCQL claim PATH
+                    // (e.g. ["eu.europa.ec.eudi.pid.1", "pairwise_pseudonym"] -
+                    // [namespace, elementIdentifier]) - only the last segment is
+                    // the actual disclosable element id. flatten() (the old,
+                    // wrong code here) merged every path segment together,
+                    // including the namespace, into one flat list - harmless for
+                    // the plain (non-ZK) signing path (MdocDeviceResponseBuilder's
+                    // namespace filter just silently ignores an extra string that
+                    // never matches a real elementIdentifier), but the native
+                    // Longfellow ZK prover validates every requested claim
+                    // strictly and throws ("attribute was not found in mdoc:
+                    // eu.europa.ec.eudi.pid.1") - confirmed live. Mirrors
+                    // handleDCAPIRequest's identical, already-correct
+                    // `mapNotNull { it.lastOrNull() }`.
+                    val requestedClaims = matchResult?.requestedClaims
+                        ?.mapNotNull { it.lastOrNull() }
+                        ?.distinct()
+                        ?: emptyList()
+                    // Empty requestedClaims means the whole credential was consented (no DCQL claims array, or a
+                    // non-DCQL match) - recorded as null, not an empty set: see ConsentedSelection's doc comment
+                    // for why the two are not interchangeable downstream (mdoc's signer in particular).
+                    consentedSelections += ConsentedSelection(matchResult?.queryId, id.toString(), requestedClaims.toSet().ifEmpty { null })
                 }
+                // The action names only the queries it answers - the record
+                // keeps the credential picks to the wallet itself. A
+                // selection whose query id is unknown to the wallet's own
+                // match context cannot be named here at all, so it refuses
+                // the action rather than inventing an id.
+                val consentPayload = org.siros.sdk.transport.wmp.openid4x.SelectCredentials.build(
+                    consent = true,
+                    queryIds = consentedSelections.map { selection ->
+                        selection.queryId ?: throw WalletException("A consented selection has no query id to name")
+                    },
+                )
                 consentTicket.recordIfCurrent(ConsentRecord(consentedSelections))
-                engine.sendFlowAction(flowId, "consent", consentPayload)
+                engine.sendFlowAction(flowId, org.siros.sdk.transport.wmp.openid4x.SelectCredentials.ACTION, consentPayload)
             } catch (e: Throwable) {
                 // Not only Exception: a native matcher/prover linkage Error would otherwise kill this coroutine with no log and no
                 // answer, leaving the flow (and the app's spinner) waiting for a reply that never comes.

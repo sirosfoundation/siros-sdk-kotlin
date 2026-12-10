@@ -169,25 +169,103 @@ object WmpMethods {
     const val CREDENTIAL_NOTIFICATION = "wmp.credential.notification"
 }
 
-/** Standard JSON-RPC error codes used by WMP. */
+/**
+ * The error codes of WMP Core Section 3.8 (the table the whole protocol
+ * shares; the names follow wmp-core's own). The JSON-RPC block is the
+ * standard's; the WMP block is the protocol's ONE application range,
+ * -31000 to -31099 (base and `wmp` profile — an implementation MUST NOT
+ * invent codes of its own outside it, as the -32000-series constants here
+ * once did).
+ *
+ * `-31021` is RESERVED (Core Section 3.8: "Not assigned. Reserved; an
+ * implementation MUST NOT use it for another meaning"): no constant is
+ * defined for it here and none may ever be — do not add one.
+ */
 object WmpErrorCodes {
+    // JSON-RPC 2.0 (Core Section 3.8's table starts with the standard's codes).
     const val PARSE_ERROR = -32700
     const val INVALID_REQUEST = -32600
     const val METHOD_NOT_FOUND = -32601
     const val INVALID_PARAMS = -32602
     const val INTERNAL_ERROR = -32603
 
-    // WMP-specific error codes (application range)
-    const val SESSION_ERROR = -32000
-    const val AUTH_REQUIRED = -32001
-    const val AUTH_FAILED = -32002
-    const val FLOW_ERROR = -32010
-    const val FLOW_NOT_FOUND = -32011
-    const val FLOW_CANCELLED = -32012
-    const val CAPABILITY_ERROR = -32020
-    const val RELAY_ERROR = -32030
-    const val ENCRYPTION_ERROR = -32040
-    const val RESOLVE_ERROR = -32050
+    // WMP Core Section 3.8: the -31000 to -31099 range, member for member.
+    // -31021 is deliberately absent: it is reserved and MUST NOT be used.
+
+    /** Referenced session does not exist. */
+    const val SESSION_NOT_FOUND = -31000
+
+    /** Session has expired. */
+    const val SESSION_EXPIRED = -31001
+
+    /** Sender not authorized for this operation. */
+    const val NOT_AUTHORIZED = -31002
+
+    /** Operation requires MLS encryption. */
+    const val ENCRYPTION_REQUIRED = -31003
+
+    /** MLS protocol error (details in `data`). */
+    const val MLS_ERROR = -31004
+
+    /**
+     * Requested capability not available (Core Section 3.8.1): the one error
+     * for "the other side asked for something this session does not offer" —
+     * an unnegotiated capability, an unknown flow type (a start's
+     * `data` is `{"unsupported": "<flow_type>"}`), a deliver to a responder
+     * that negotiated no `messaging` (`data` `{"unsupported": "messaging"}`,
+     * Core Section 5.1) or a relay requirement that cannot be met.
+     */
+    const val CAPABILITY_NOT_SUPPORTED = -31005
+
+    /** Structured flow error (details in `data`; see Core Section 6.2.1). */
+    const val FLOW_ERROR = -31006
+
+    /** Too many requests. */
+    const val RATE_LIMITED = -31007
+
+    /** Referenced participant not in session. */
+    const val PARTICIPANT_NOT_FOUND = -31008
+
+    /** Operation requires evidence generation (evidence profile). */
+    const val EVIDENCE_REQUIRED = -31009
+
+    /** Non-repudiation signature verification failed. */
+    const val SIGNATURE_INVALID = -31010
+
+    /** Trusted timestamp verification failed or self-asserted timestamp outside clock skew tolerance (Core Section 8.5). */
+    const val TIMESTAMP_INVALID = -31011
+
+    /** Identity assertion verification failed (diagnostic `data` in response — Core Section 5.6.2). */
+    const val IDENTITY_ASSERTION_INVALID = -31012
+
+    /** No compatible protocol version (Core Section 2.2). */
+    const val VERSION_NOT_SUPPORTED = -31013
+
+    /** Offline message queue for recipient is full; sender SHOULD retry later. */
+    const val QUEUE_FULL = -31014
+
+    /** Delegate authorization invalid, expired, or not permitted by ERDS policy. */
+    const val DELEGATION_INVALID = -31015
+
+    /** Requested consignment mode not supported by the recipient's ERDS. */
+    const val CONSIGNMENT_MODE_UNSUPPORTED = -31016
+
+    /** Requested recipient assurance level cannot be met. */
+    const val ASSURANCE_LEVEL_UNSUPPORTED = -31017
+
+    /** One or more applicable policies cannot be enforced. */
+    const val POLICY_UNSUPPORTED = -31018
+
+    /** Decrypted plaintext does not match the sender's `plaintext_hash` commitment (Core Section 5.2.1). */
+    const val PLAINTEXT_HASH_MISMATCH = -31019
+
+    /** The issuer of an OID4VCI offer is not registered to issue the credential configurations it offers (OpenID4x Section 3.1.6). */
+    const val ISSUER_NOT_ENTITLED = -31020
+
+    // (-31021 is reserved: not assigned, never defined, never used.)
+
+    /** The MLS group named by `group_id` is unknown to the relay, or the sender is not a member of it (Core Section 3.8.0). */
+    const val GROUP_NOT_FOUND = -31022
 }
 
 // ---------------------------------------------------------------------------

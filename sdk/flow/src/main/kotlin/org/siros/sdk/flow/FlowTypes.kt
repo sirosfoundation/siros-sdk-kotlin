@@ -57,7 +57,11 @@ data class SignParams(
     val count: Int? = null,
     @SerialName("response_uri") val responseUri: String? = null,
     @SerialName("proof_types_supported") val proofTypesSupported: JsonObject? = null,
-    @SerialName("credentials_to_include") val credentialsToInclude: List<JsonObject>? = null,
+    // A `sign_presentation` carries NO selection (WMP OpenID4x profile Section
+    // 3.2.5 after spec #102): the `credentials_to_include` of earlier drafts is
+    // gone, and the wallet answers from the selection IT recorded for the
+    // parent flow. A request that still carries the member is decoded with it
+    // ignored like any other unknown member.
 )
 
 @Serializable

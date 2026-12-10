@@ -559,7 +559,12 @@ data class SignRequestParams(
     @SerialName("proof_type") val proofType: String? = null,
     @SerialName("proof_types_supported") val proofTypesSupported: JsonObject? = null,
     val count: Int? = null,
-    @SerialName("credentials_to_include") val credentialsToInclude: List<CredentialRef>? = null,
+    // A `sign_presentation` carries NO selection (WMP OpenID4x profile Section
+    // 3.2.5 after spec #102, whose "one naming, everywhere" rule reaches this
+    // engine channel too): the `credentials_to_include` of earlier drafts is
+    // gone, the wallet answers from the selection it recorded for the flow
+    // (its own `select_credentials` record), and a request that still carries
+    // the member is decoded with it ignored like any other unknown member.
     @SerialName("response_uri") val responseUri: String? = null,
     @SerialName("verifier_jwk_thumbprint") val verifierJwkThumbprint: String? = null,
     /**

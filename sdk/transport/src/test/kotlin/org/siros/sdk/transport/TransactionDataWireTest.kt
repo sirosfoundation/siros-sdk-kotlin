@@ -81,6 +81,9 @@ class TransactionDataWireTest {
 
     @Test
     fun `WMP sign sub-flow carries response_mode and the entries`() {
+        // The `credentials_to_include` member spec #102 removed may still arrive
+        // from an old peer: it decodes (ignored, never interpreted) and the
+        // rest of the params still reads.
         val params = json.decodeFromString(
             SignSubFlowParams.serializer(),
             """{"action":"sign_presentation","nonce":"n","audience":"a","response_mode":"direct_post.jwt",
@@ -89,7 +92,6 @@ class TransactionDataWireTest {
         )
 
         assertEquals("direct_post.jwt", params.responseMode)
-        assertEquals("q1", params.credentialsToInclude!!.single().credentialQueryId)
         assertEquals("eyJ0eXBlIjoieCJ9", params.transactionData!!.single().raw)
     }
 
@@ -106,7 +108,6 @@ class TransactionDataWireTest {
         assertEquals("direct_post", msg.params.responseMode)
         assertEquals("eyJ0eXBlIjoieCJ9", msg.params.transactionData!!.single().raw)
         assertEquals(listOf("sha-256"), msg.params.transactionData!!.single().transactionDataHashesAlg)
-        assertEquals("q1", msg.params.credentialsToInclude!!.single().credentialQueryId)
     }
 
     @Test

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import org.siros.sdk.transport.wmp.openid4x.OID4FlowTypes
 import timber.log.Timber
 
 /**
@@ -281,7 +282,7 @@ class WmpPeer(
         // was silently dropped, the wallet hung on "contacting verifier").
         // The wallet chose this id itself; nothing about the type needs the
         // response. A start that fails forgets again below.
-        trackFlowType(flowId, flowType)
+        trackFlowType(flowId, flowType, params)
         val response = call(WmpMethods.FLOW_START, reqParams)
         if (response.error != null) {
             // A transport-level retry (OkHttp re-sends a POST whose keep-alive
@@ -431,6 +432,42 @@ class WmpPeer(
             WmpMethods.FLOW_COMPLETE -> {
                 Timber.d("WmpPeer: FLOW_COMPLETE arrived for ${p2FlowId(params)}")
                 val p = decodeParams<FlowCompleteParams>(params)
+                val recordedType = recordedFlowType(p.flowId)
+                // A match flow's result is validated against the match-result
+                // closed set (OpenID4x Section 3.3.2, 3.3.3) — selected by the
+                // flow type RECORDED for this flow id, never by members of the
+                // result (spec #30): a completion of any other type that
+                // happens to carry `satisfiable` is delivered untouched, and a
+                // match completion that omits `satisfiable` is refused like
+                // any other. The wallet itself ANSWERS the engine's match
+                // sub-flows, so this fires for a match flow THIS peer started
+                // (the client role) or one the engine wrongly completes.
+                if (recordedType == OID4FlowTypes.MATCH) {
+                    val violation = try {
+                        org.siros.sdk.transport.wmp.openid4x.MatchFlowResult.validate(
+                            p.result,
+                            matchQueryIdsByFlow.remove(p.flowId),
+                        )
+                        null
+                    } catch (e: org.siros.sdk.transport.wmp.openid4x.MatchResultException) {
+                        e
+                    }
+                    if (violation != null) {
+                        // A non-conforming completion is not delivered: the flow ends as failed, with a
+                        // synthesized wmp.flow.error that carries neither the result nor the violation text.
+                        Timber.w("WmpPeer: refused a non-conforming match result for ${p.flowId} (a member outside the closed set)")
+                        forgetFlowType(p.flowId)
+                        val synthesized = FlowErrorParams(
+                            wmp = p.wmp,
+                            flowId = p.flowId,
+                            code = WmpErrorCodes.INVALID_PARAMS.toString(),
+                            message = "Non-conforming flow result",
+                        )
+                        registry.flowHandler(OID4FlowTypes.MATCH)?.handleError(synthesized)
+                        _flowEvents.emit(FlowEvent.Error(p.flowId, synthesized.code, synthesized.message))
+                        return
+                    }
+                }
                 val handler = registry.flowHandler(lookupFlowType(p.flowId))
                 Timber.d("WmpPeer: FLOW_COMPLETE decoded for ${p.flowId} (type=${lookupFlowType(p.flowId)}, handler=${handler != null})")
                 if (handler != null) {
@@ -454,7 +491,7 @@ class WmpPeer(
                 val p = decodeParams<FlowStartParams>(params)
                 val handler = registry.flowHandler(p.flowType)
                 if (handler != null) {
-                    trackFlowType(p.flowId, p.flowType)
+                    trackFlowType(p.flowId, p.flowType, p.params)
                     val result = try {
                         val r = handler.startFlow(p)
                         Timber.d("WmpPeer: FLOW_START ${p.flowType} flow=${p.flowId} startFlow returned")
@@ -471,12 +508,17 @@ class WmpPeer(
                         session.sendResponse(msg.id, codec.encodeParams(result))
                     }
                 } else if (msg.id != null) {
-                    // WmpErrorCodes.FLOW_NOT_FOUND is the appropriate WMP error code
-                    // when this peer has no handler registered for the requested flow type.
+                    // Core Section 3.8.1 item 2: an unknown flow type is an
+                    // unsupported capability — the receiver MUST NOT answer
+                    // -32602 or -31006, and the `data` names the flow type as
+                    // sent (`{"unsupported": "<flow_type>"}`).
                     session.sendErrorResponse(
                         msg.id,
-                        WmpErrorCodes.FLOW_NOT_FOUND,
-                        "No handler registered for flow type: ${p.flowType}",
+                        WmpErrorCodes.CAPABILITY_NOT_SUPPORTED,
+                        "Capability not supported",
+                        buildJsonObject {
+                            put("unsupported", kotlinx.serialization.json.JsonPrimitive(p.flowType))
+                        },
                     )
                 }
                 _flowEvents.emit(FlowEvent.Started(p.flowId, p.flowType, p.params))
@@ -491,13 +533,19 @@ class WmpPeer(
                         session.sendResponse(msg.id, codec.encodeParams(result))
                     }
                 } else if (msg.id != null) {
-                    // WmpErrorCodes.FLOW_NOT_FOUND is used when this peer has no active handler
-                    // for the given flow id (e.g. flow type was never registered, or the peer
-                    // restarted and lost its flow-type tracking state).
+                    // No active handler for the flow id: the flow was never
+                    // started here or has already ended (a restart lost the
+                    // tracking). Invalid params, as the reference peers
+                    // answer it (wmp-js: `{"reason": "flow has ended"}`) —
+                    // the WMP range has no "flow not found" code, and this
+                    // is not a capability question.
                     session.sendErrorResponse(
                         msg.id,
-                        WmpErrorCodes.FLOW_NOT_FOUND,
-                        "No handler for flow: ${p.flowId}",
+                        WmpErrorCodes.INVALID_PARAMS,
+                        "Invalid params",
+                        buildJsonObject {
+                            put("reason", kotlinx.serialization.json.JsonPrimitive("flow has ended"))
+                        },
                     )
                 }
                 _flowEvents.emit(FlowEvent.Action(p.flowId, p.action, p.params))
@@ -522,10 +570,13 @@ class WmpPeer(
                         session.sendResponse(msg.id, codec.encodeParams(result))
                     }
                 } else if (msg.id != null) {
+                    // No resolve handler for the type: method not found, as
+                    // the reference peers answer it (the WMP range has no
+                    // resolve-error code of its own).
                     session.sendErrorResponse(
                         msg.id,
-                        WmpErrorCodes.RESOLVE_ERROR,
-                        "Unsupported resolve type: ${p.type}",
+                        WmpErrorCodes.METHOD_NOT_FOUND,
+                        "Method not found: ${msg.method}",
                     )
                 }
             }
@@ -561,10 +612,25 @@ class WmpPeer(
 
     private val flowTypeMap = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    private fun trackFlowType(flowId: String, flowType: String) {
+    /**
+     * The `id` values of the verifier's DCQL query of every tracked `match`
+     * flow, keyed by flow id: the context a match completion's
+     * `satisfiable_query_ids` is checked against (OpenID4x Section 3.3.2 —
+     * the client, which started the flow, holds the query). Cleared with the
+     * flow's type on every terminal frame.
+     */
+    private val matchQueryIdsByFlow = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    private fun trackFlowType(flowId: String, flowType: String, params: JsonObject? = null) {
         Timber.d("WmpPeer track: $flowId -> $flowType")
         flowTypeMap[flowId] = flowType
+        if (flowType == OID4FlowTypes.MATCH) {
+            matchQueryIdsByFlow[flowId] = org.siros.sdk.transport.wmp.openid4x.dcqlQueryIds(params?.get("dcql_query") as? JsonObject)
+        }
     }
+
+    /** The flow type this peer recorded for [flowId], or null when it holds none (never sniffed from a frame). */
+    private fun recordedFlowType(flowId: String): String? = flowTypeMap[flowId]
 
     private fun lookupFlowType(flowId: String): String {
         return flowTypeMap[flowId] ?: "unknown"
@@ -573,6 +639,7 @@ class WmpPeer(
     private fun forgetFlowType(flowId: String) {
         Timber.d("WmpPeer forget: $flowId (was ${flowTypeMap[flowId] ?: "unknown"})")
         flowTypeMap.remove(flowId)
+        matchQueryIdsByFlow.remove(flowId)
     }
 }
 
