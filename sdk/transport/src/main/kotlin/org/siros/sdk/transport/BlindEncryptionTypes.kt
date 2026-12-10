@@ -20,6 +20,16 @@ import kotlinx.serialization.json.JsonObject
 data class CredentialResponseEncryptionRequest(
     val alg: String,
     val enc: String,
+    /**
+     * `true` when the issuer requires encryption, or when the configuration's
+     * `auxiliary_data_supported.to_wallet` lists a type with Secret Values
+     * (WMP OpenID4x profile Section 3.1.5.1, after spec #32 — a type whose
+     * delivered values are secrets travels only inside an issuer response the
+     * orchestrator cannot read, so a wallet that declines the key would have
+     * them delivered in the clear). Otherwise `false`, and the client MAY
+     * decline the key ([BlindIssuance.offer] returns null): the issuance
+     * proceeds with a plain response.
+     */
     val required: Boolean = false,
 )
 

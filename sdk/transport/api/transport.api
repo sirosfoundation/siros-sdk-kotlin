@@ -1511,36 +1511,35 @@ public final class org/siros/sdk/transport/engine/SignRequestMessage$Companion {
 public final class org/siros/sdk/transport/engine/SignRequestParams {
 	public static final field Companion Lorg/siros/sdk/transport/engine/SignRequestParams$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Ljava/lang/String;
 	public final fun component11 ()Ljava/lang/String;
 	public final fun component12 ()Ljava/lang/String;
 	public final fun component13 ()Ljava/lang/String;
-	public final fun component14 ()Ljava/lang/String;
-	public final fun component15 ()Ljava/util/List;
+	public final fun component14 ()Ljava/util/List;
+	public final fun component15 ()Ljava/lang/String;
 	public final fun component16 ()Ljava/lang/String;
 	public final fun component17 ()Ljava/lang/String;
-	public final fun component18 ()Ljava/lang/String;
-	public final fun component19 ()Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;
+	public final fun component18 ()Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;
+	public final fun component19 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun component20 ()Ljava/lang/String;
-	public final fun component21 ()Ljava/lang/Boolean;
-	public final fun component22 ()Lorg/siros/sdk/transport/ResponseEncryptionRequest;
-	public final fun component23 ()Ljava/lang/String;
-	public final fun component24 ()Lorg/siros/sdk/transport/VerifiedRequest;
-	public final fun component25 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun component26 ()Ljava/util/List;
+	public final fun component20 ()Ljava/lang/Boolean;
+	public final fun component21 ()Lorg/siros/sdk/transport/ResponseEncryptionRequest;
+	public final fun component22 ()Ljava/lang/String;
+	public final fun component23 ()Lorg/siros/sdk/transport/VerifiedRequest;
+	public final fun component24 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun component25 ()Ljava/util/List;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
 	public final fun component5 ()Lkotlinx/serialization/json/JsonObject;
 	public final fun component6 ()Ljava/lang/Integer;
-	public final fun component7 ()Ljava/util/List;
+	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ljava/lang/String;
 	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lorg/siros/sdk/transport/engine/SignRequestParams;
-	public static synthetic fun copy$default (Lorg/siros/sdk/transport/engine/SignRequestParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lorg/siros/sdk/transport/engine/SignRequestParams;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lorg/siros/sdk/transport/engine/SignRequestParams;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/engine/SignRequestParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lorg/siros/sdk/transport/engine/SignRequestParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAth ()Ljava/lang/String;
 	public final fun getAudience ()Ljava/lang/String;
@@ -1550,7 +1549,6 @@ public final class org/siros/sdk/transport/engine/SignRequestParams {
 	public final fun getCredentialIssuer ()Ljava/lang/String;
 	public final fun getCredentialResponseEncryption ()Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;
 	public final fun getCredentialType ()Ljava/lang/String;
-	public final fun getCredentialsToInclude ()Ljava/util/List;
 	public final fun getDeferred ()Ljava/lang/Boolean;
 	public final fun getDpopNonce ()Ljava/lang/String;
 	public final fun getHtm ()Ljava/lang/String;
@@ -2581,6 +2579,35 @@ public final class org/siros/sdk/transport/wmp/WmpCodec {
 	public final fun getJson ()Lkotlinx/serialization/json/Json;
 }
 
+public final class org/siros/sdk/transport/wmp/WmpDeliverErrors {
+	public static final field INSTANCE Lorg/siros/sdk/transport/wmp/WmpDeliverErrors;
+	public static final field UNSUPPORTED_MESSAGING Ljava/lang/String;
+	public final fun classify (Lorg/siros/sdk/transport/wmp/JsonRpcError;)Lorg/siros/sdk/transport/wmp/WmpDeliverRefusal;
+}
+
+public abstract class org/siros/sdk/transport/wmp/WmpDeliverRefusal {
+}
+
+public final class org/siros/sdk/transport/wmp/WmpDeliverRefusal$MessagingNotSupported : org/siros/sdk/transport/wmp/WmpDeliverRefusal {
+	public static final field INSTANCE Lorg/siros/sdk/transport/wmp/WmpDeliverRefusal$MessagingNotSupported;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/siros/sdk/transport/wmp/WmpDeliverRefusal$NoRecipient : org/siros/sdk/transport/wmp/WmpDeliverRefusal {
+	public static final field INSTANCE Lorg/siros/sdk/transport/wmp/WmpDeliverRefusal$NoRecipient;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/siros/sdk/transport/wmp/WmpDeliverRefusal$Other : org/siros/sdk/transport/wmp/WmpDeliverRefusal {
+	public fun <init> (ILjava/lang/String;)V
+	public final fun getCode ()I
+	public final fun getMessage ()Ljava/lang/String;
+}
+
 public final class org/siros/sdk/transport/wmp/WmpDiscoveryBase {
 	public static final field Companion Lorg/siros/sdk/transport/wmp/WmpDiscoveryBase$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
@@ -2626,22 +2653,34 @@ public final class org/siros/sdk/transport/wmp/WmpEngineAskHandler$DefaultImpls 
 }
 
 public final class org/siros/sdk/transport/wmp/WmpErrorCodes {
-	public static final field AUTH_FAILED I
-	public static final field AUTH_REQUIRED I
-	public static final field CAPABILITY_ERROR I
-	public static final field ENCRYPTION_ERROR I
-	public static final field FLOW_CANCELLED I
+	public static final field ASSURANCE_LEVEL_UNSUPPORTED I
+	public static final field CAPABILITY_NOT_SUPPORTED I
+	public static final field CONSIGNMENT_MODE_UNSUPPORTED I
+	public static final field DELEGATION_INVALID I
+	public static final field ENCRYPTION_REQUIRED I
+	public static final field EVIDENCE_REQUIRED I
 	public static final field FLOW_ERROR I
-	public static final field FLOW_NOT_FOUND I
+	public static final field GROUP_NOT_FOUND I
+	public static final field IDENTITY_ASSERTION_INVALID I
 	public static final field INSTANCE Lorg/siros/sdk/transport/wmp/WmpErrorCodes;
 	public static final field INTERNAL_ERROR I
 	public static final field INVALID_PARAMS I
 	public static final field INVALID_REQUEST I
+	public static final field ISSUER_NOT_ENTITLED I
 	public static final field METHOD_NOT_FOUND I
+	public static final field MLS_ERROR I
+	public static final field NOT_AUTHORIZED I
 	public static final field PARSE_ERROR I
-	public static final field RELAY_ERROR I
-	public static final field RESOLVE_ERROR I
-	public static final field SESSION_ERROR I
+	public static final field PARTICIPANT_NOT_FOUND I
+	public static final field PLAINTEXT_HASH_MISMATCH I
+	public static final field POLICY_UNSUPPORTED I
+	public static final field QUEUE_FULL I
+	public static final field RATE_LIMITED I
+	public static final field SESSION_EXPIRED I
+	public static final field SESSION_NOT_FOUND I
+	public static final field SIGNATURE_INVALID I
+	public static final field TIMESTAMP_INVALID I
+	public static final field VERSION_NOT_SUPPORTED I
 }
 
 public abstract interface class org/siros/sdk/transport/wmp/WmpFlowHandler {
@@ -3657,10 +3696,49 @@ public final class org/siros/sdk/transport/wmp/openid4x/FlowCompleteResult$Compa
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class org/siros/sdk/transport/wmp/openid4x/FlowResultValidationKt {
+	public static final fun dcqlQueryIds (Lkotlinx/serialization/json/JsonObject;)Ljava/util/Set;
+}
+
 public final class org/siros/sdk/transport/wmp/openid4x/GrantType {
 	public static final field AUTHORIZATION_CODE Ljava/lang/String;
 	public static final field INSTANCE Lorg/siros/sdk/transport/wmp/openid4x/GrantType;
 	public static final field PRE_AUTHORIZED_CODE Ljava/lang/String;
+}
+
+public final class org/siros/sdk/transport/wmp/openid4x/MatchFlowResult {
+	public static final field Companion Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult$Companion;
+	public fun <init> (ZLjava/util/List;Ljava/lang/String;)V
+	public synthetic fun <init> (ZLjava/util/List;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (ZLjava/util/List;Ljava/lang/String;)Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult;ZLjava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()Ljava/lang/String;
+	public final fun getSatisfiable ()Z
+	public final fun getSatisfiableQueryIds ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public synthetic class org/siros/sdk/transport/wmp/openid4x/MatchFlowResult$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class org/siros/sdk/transport/wmp/openid4x/MatchFlowResult$Companion {
+	public final fun getCODES ()Ljava/util/Set;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+	public final fun validate (Lkotlinx/serialization/json/JsonObject;Ljava/util/Collection;)Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult;
+	public static synthetic fun validate$default (Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult$Companion;Lkotlinx/serialization/json/JsonObject;Ljava/util/Collection;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/MatchFlowResult;
 }
 
 public final class org/siros/sdk/transport/wmp/openid4x/MatchResult {
@@ -3675,6 +3753,10 @@ public final class org/siros/sdk/transport/wmp/openid4x/MatchResult {
 	public final fun getNoMatchReason ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/siros/sdk/transport/wmp/openid4x/MatchResultException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;)V
 }
 
 public final class org/siros/sdk/transport/wmp/openid4x/OID4Action {
@@ -3809,16 +3891,69 @@ public final class org/siros/sdk/transport/wmp/openid4x/ProofType {
 	public static final field JWT Ljava/lang/String;
 }
 
+public final class org/siros/sdk/transport/wmp/openid4x/SelectCredentials {
+	public static final field ACTION Ljava/lang/String;
+	public static final field INSTANCE Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials;
+	public final fun build (ZLjava/util/List;Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context;)Lkotlinx/serialization/json/JsonObject;
+	public static synthetic fun build$default (Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials;ZLjava/util/List;Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context;ILjava/lang/Object;)Lkotlinx/serialization/json/JsonObject;
+	public final fun isQueryId (Ljava/lang/Object;)Z
+	public final fun validate (Lkotlinx/serialization/json/JsonObject;Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Decision;
+	public static synthetic fun validate$default (Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials;Lkotlinx/serialization/json/JsonObject;Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Decision;
+}
+
+public final class org/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context {
+	public fun <init> ()V
+	public fun <init> (Ljava/util/Collection;)V
+	public synthetic fun <init> (Ljava/util/Collection;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/Collection;
+	public final fun copy (Ljava/util/Collection;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context;Ljava/util/Collection;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Context;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getQueryIds ()Ljava/util/Collection;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/siros/sdk/transport/wmp/openid4x/SelectCredentials$Decision {
+	public fun <init> (ZLjava/util/List;)V
+	public synthetic fun <init> (ZLjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (ZLjava/util/List;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Decision;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Decision;ZLjava/util/List;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Decision;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConsent ()Z
+	public final fun getSelections ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/siros/sdk/transport/wmp/openid4x/SelectCredentials$Selection {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Selection;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Selection;Ljava/lang/String;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/SelectCredentials$Selection;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getQueryId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun toJson ()Lkotlinx/serialization/json/JsonObject;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/siros/sdk/transport/wmp/openid4x/SelectCredentialsException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;)V
+}
+
 public final class org/siros/sdk/transport/wmp/openid4x/SignRefusedException : java/lang/Exception {
 	public fun <init> (Ljava/lang/String;)V
 }
 
 public final class org/siros/sdk/transport/wmp/openid4x/SignSubFlowParams {
 	public static final field Companion Lorg/siros/sdk/transport/wmp/openid4x/SignSubFlowParams$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component10 ()Ljava/util/List;
+	public final fun component10 ()Ljava/lang/String;
 	public final fun component11 ()Ljava/lang/String;
 	public final fun component12 ()Ljava/lang/String;
 	public final fun component13 ()Ljava/lang/String;
@@ -3829,15 +3964,14 @@ public final class org/siros/sdk/transport/wmp/openid4x/SignSubFlowParams {
 	public final fun component18 ()Ljava/lang/String;
 	public final fun component19 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun component20 ()Ljava/lang/String;
-	public final fun component21 ()Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;
-	public final fun component22 ()Ljava/lang/String;
-	public final fun component23 ()Ljava/lang/Boolean;
-	public final fun component24 ()Lorg/siros/sdk/transport/ResponseEncryptionRequest;
-	public final fun component25 ()Ljava/lang/String;
-	public final fun component26 ()Lorg/siros/sdk/transport/VerifiedRequest;
-	public final fun component27 ()Ljava/lang/Boolean;
-	public final fun component28 ()Ljava/util/List;
+	public final fun component20 ()Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;
+	public final fun component21 ()Ljava/lang/String;
+	public final fun component22 ()Ljava/lang/Boolean;
+	public final fun component23 ()Lorg/siros/sdk/transport/ResponseEncryptionRequest;
+	public final fun component24 ()Ljava/lang/String;
+	public final fun component25 ()Lorg/siros/sdk/transport/VerifiedRequest;
+	public final fun component26 ()Ljava/lang/Boolean;
+	public final fun component27 ()Ljava/util/List;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
 	public final fun component5 ()Lkotlinx/serialization/json/JsonObject;
@@ -3845,8 +3979,8 @@ public final class org/siros/sdk/transport/wmp/openid4x/SignSubFlowParams {
 	public final fun component7 ()Ljava/lang/Integer;
 	public final fun component8 ()Ljava/util/List;
 	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;)Lorg/siros/sdk/transport/wmp/openid4x/SignSubFlowParams;
-	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/SignSubFlowParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/SignSubFlowParams;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;)Lorg/siros/sdk/transport/wmp/openid4x/SignSubFlowParams;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/SignSubFlowParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;Ljava/lang/String;Ljava/lang/Boolean;Lorg/siros/sdk/transport/ResponseEncryptionRequest;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Ljava/lang/Boolean;Ljava/util/List;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/SignSubFlowParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAction ()Ljava/lang/String;
 	public final fun getAth ()Ljava/lang/String;
@@ -3856,7 +3990,6 @@ public final class org/siros/sdk/transport/wmp/openid4x/SignSubFlowParams {
 	public final fun getCredentialIssuer ()Ljava/lang/String;
 	public final fun getCredentialResponseEncryption ()Lorg/siros/sdk/transport/CredentialResponseEncryptionRequest;
 	public final fun getCredentialType ()Ljava/lang/String;
-	public final fun getCredentialsToInclude ()Ljava/util/List;
 	public final fun getDeferred ()Ljava/lang/Boolean;
 	public final fun getDpopNonce ()Ljava/lang/String;
 	public final fun getEncryptForVerifier ()Ljava/lang/Boolean;

@@ -379,9 +379,12 @@ class WmpSession(
      * @param id The JSON-RPC request id to correlate the error with.
      * @param code A JSON-RPC / WMP error code (see [WmpErrorCodes]).
      * @param message A human-readable description of the error.
+     * @param data The error's `data` member when it carries one (Core Section
+     *   3.8.1's `{"unsupported": …}`, a flow error's `reason`): names a member
+     *   or rule, never a value from the request.
      */
-    internal suspend fun sendErrorResponse(id: String, code: Int, message: String) {
-        val response = JsonRpcResponse(id = id, error = JsonRpcError(code = code, message = message))
+    internal suspend fun sendErrorResponse(id: String, code: Int, message: String, data: kotlinx.serialization.json.JsonElement? = null) {
+        val response = JsonRpcResponse(id = id, error = JsonRpcError(code = code, message = message, data = data))
         val msg = codec.json.encodeToString(JsonRpcResponse.serializer(), response).toByteArray(Charsets.UTF_8)
         // No mutex - see sendRequest's drive-found note.
         transport.send(msg)

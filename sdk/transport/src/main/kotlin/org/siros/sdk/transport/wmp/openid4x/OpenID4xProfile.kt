@@ -303,10 +303,18 @@ data class SignSubFlowParams(
      * a request that carries `transaction_data`.
      */
     @SerialName("response_mode") val responseMode: String? = null,
-    /** The credentials the orchestrator already selected for a `sign_presentation`, with their DCQL query ids. */
-    @SerialName("credentials_to_include") val credentialsToInclude: List<CredentialRef>? = null,
-    /** The verifier's own session id for this presentation. */
-
+    /*
+     * A `sign_presentation` carries NO selection (profile Section 3.2.5
+     * after spec #102): the `credentials_to_include` and `selection_handle`
+     * of earlier drafts are gone from the protocol, and the wallet answers
+     * from the selection it recorded for [parentFlowId] (its own
+     * `select_credentials` record, keyed on the `oid4vp` flow's id — profile
+     * Section 3.2.3.1) — a wallet with no recorded consenting action for that
+     * flow fails the sub-flow with a `wmp.flow.error`, never a `rejected`
+     * refusal. A peer that still sends members with the removed names is
+     * ignored here like any other unknown member (Core Section 9.5): these
+     * params are not a closed set, and the names are never interpreted.
+     */
     /** PoP/proof `iss` (the flow's OAuth client_id) for `request_attestation` and `sign_client_auth`. */
     val issuer: String? = null,
     /**
@@ -519,7 +527,8 @@ data class TrustResult(
     val reason: String? = null,
 )
 
-// WMP error codes a sub-flow answer uses (go-wmp `ErrCapabilityNotSupported`, `ErrFlowError`).
+// WMP error codes a sub-flow answer uses (go-wmp `ErrCapabilityNotSupported`, `ErrFlowError` —
+// Core Section 3.8's table, single-sourced in [WmpErrorCodes] since spec #91).
 private const val WMP_ERR_CAPABILITY_NOT_SUPPORTED = "-31005"
 private const val WMP_ERR_FLOW_ERROR = "-31006"
 

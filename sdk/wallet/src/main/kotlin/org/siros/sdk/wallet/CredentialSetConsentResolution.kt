@@ -12,7 +12,7 @@ import org.siros.sdk.credentials.CredentialMatcher
  * part of a multi-credential alternative) and never more than one option's queries at once (the
  * union-across-alternatives bug [PresentationRequest.activeConsentMatchResults] exists to close
  * on the consent-UI side - re-checked here as defence in depth, the same "never trust a round
- * trip alone" pattern `ConsentGuard` applies elsewhere in this module: the consent step is
+ * trip alone" pattern this module's consent recording applies elsewhere: the consent step is
  * trusted to narrow correctly, but is not the only thing enforcing it). A required entry with no
  * option fully answered also fails; an optional one does not.
  *
