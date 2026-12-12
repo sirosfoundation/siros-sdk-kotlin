@@ -1,0 +1,4 @@
+# Jazzer's corpus and crash-input directories hold raw fuzz bytes: mark them
+# binary so git never mangles them with line-ending or encoding conversion.
+.cifuzz-corpus/** binary
+**/Inputs/** binary
