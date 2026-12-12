@@ -5,6 +5,19 @@ All notable changes to the SIROS SDK for Android will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.1] - 2026-12-12
+
+### Fixed
+
+- **The mdoc credential parsers fail closed on malformed input (#487, found by the new coverage-guided fuzz harnesses on their first runs)** — three escapes past the parsers' documented refusal channels, all found within seconds of the first live fuzzing sessions, all now refusing cleanly with typed messages:
+  - `MdocCbor.parseStoredCredential` (holder-side ingestion of issuer-produced credential bytes): a non-map `documents[]` entry or `nameSpaces`/`issuerSigned` walk into a non-array namespace entry leaked the CBOR library's `IllegalStateException` ("Not an array or map", "Not a text String type"); a Map-typed `nameSpaces[...]` entry made the walk's integer indexing return null and NPE further down; an `IssuerSignedItem` missing one of its four required members (`digestID`, `random`, `elementIdentifier`, `elementValue` — all required by ISO 18013-5 §9.1.2.5) was a bare null-deref. All three now fail closed as `IllegalArgumentException` with named messages; walk-time `IllegalStateException` is translated at the parse boundary (a type mismatch in the walk is a refusal of malformed input, not an SDK bug — but it must not escape in an exception type callers do not know to catch).
+  - `DeviceRequestParser.parse` (holder-side ingestion of reader-produced proximity requests): a non-map CBOR root leaked `IllegalStateException` ("Not an array or map") — now refused with `IllegalArgumentException` naming the actual type, and the same boundary translation covers the deeper walk.
+  - The crashing inputs for all findings are checked in under the harnesses' Inputs directories (`sdk/*/src/test/resources/**/*Inputs/`), so plain `./gradlew test` replays them forever — none can regress silently.
+
+### Added
+
+- **The coverage-guided fuzzing program (#487)** — Jazzer `@FuzzTest` harnesses for the SDK's untrusted-input parsers (the WMP codec's three decode paths, `MdocCbor`, `DeviceRequestParser`, `EcdsaSignatures.derToRawLowS`, and the verifier-side QR/NFC engagement parsers), each seeded with the real wire fixtures. Two layers: regression mode (the default) replays seeds + checked-in crash inputs inside the plain `./gradlew test` run; `JAZZER_FUZZ=1` (the `fuzz.yml` workflow) runs live coverage-guided fuzzing — 30s per harness on PRs and main, 10 minutes per harness on every release tag `v*` and nightly, corpus carried between runs. The four fuzzed modules' test suites now run on the JUnit Platform (jupiter + vintage 5.14.5 — every existing JUnit 4 test unchanged on the same platform). Test infrastructure only — nothing in this entry changes the published artifacts.
+
 ## [0.31.0] - 2026-12-10
 
 ### Changed
