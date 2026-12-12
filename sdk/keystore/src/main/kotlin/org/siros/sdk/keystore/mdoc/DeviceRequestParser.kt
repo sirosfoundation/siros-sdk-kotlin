@@ -39,15 +39,30 @@ object DeviceRequestParser {
         fun disclosedClaims(): List<String> = requestedItems.values.flatten()
     }
 
-    fun parse(deviceRequestBytes: ByteArray): List<DocRequest> {
+    fun parse(deviceRequestBytes: ByteArray): List<DocRequest> = try {
+        parseWalk(deviceRequestBytes)
+    } catch (e: IllegalStateException) {
+        // The CBOR library signals type mismatches during the walk (\"Not an
+        // array or map\", \"Not a text String type\", ...) as
+        // IllegalStateException - found by the coverage-guided harness
+        // (DeviceRequestParserFuzzTest). Those are refusals of malformed
+        // input, not SDK bugs, but they escaped this parser's documented
+        // refusal channel (IllegalArgumentException): a wallet catching the
+        // documented channel would still crash on reader-produced bytes.
+        // Translate at the boundary so every malformed shape fails closed
+        // in the channel callers know.
+        throw IllegalArgumentException("malformed DeviceRequest: ${e.message}", e)
+    }
+
+    private fun parseWalk(deviceRequestBytes: ByteArray): List<DocRequest> {
         val request = CBORObject.DecodeFromBytes(deviceRequestBytes)
         // Found by the coverage-guided harness (DeviceRequestParserFuzzTest,
         // 2026-12-12): indexing a non-map root made the CBOR library leak
         // IllegalStateException("Not an array or map") - an escape outside
         // this parser's documented refusal channel (IllegalArgumentException).
         // Fail closed here, at the boundary, with the documented channel.
-        if (request.type != CBORType.Map) {
-            throw IllegalArgumentException("DeviceRequest must be a map, was ${request.type}")
+        require(request.type == CBORType.Map) {
+            "DeviceRequest must be a map, was ${request.type}"
         }
         val docRequestsArray = request[CBORObject.FromObject("docRequests")]
             ?: throw IllegalArgumentException("DeviceRequest missing docRequests")

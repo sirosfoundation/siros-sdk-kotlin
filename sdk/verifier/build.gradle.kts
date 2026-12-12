@@ -49,8 +49,8 @@ dependencies {
     // on the same platform. Regression mode replays checked-in fuzz crash
     // inputs as plain parameterized tests during `./gradlew test`.
     testImplementation(libs.junit.jupiter)
-    testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.jazzer.junit)
+    testRuntimeOnly(libs.junit.vintage.engine)
 
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

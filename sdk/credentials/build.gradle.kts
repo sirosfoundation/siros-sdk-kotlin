@@ -199,6 +199,6 @@ dependencies {
     // BOTH engines the platform discovers nothing and the tests silently
     // stop running - do not remove either.
     testImplementation(libs.junit.jupiter)
-    testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.jazzer.junit)
+    testRuntimeOnly(libs.junit.vintage.engine)
 }

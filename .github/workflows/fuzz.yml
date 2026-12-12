@@ -122,7 +122,7 @@ jobs:
           name: fuzz-findings-${{ matrix.module }}-${{ github.run_id }}
           path: |
             sdk/${{ matrix.module }}/.cifuzz-corpus/
-            sdk/*/src/test/resources/**/Inputs/
+            sdk/*/src/test/resources/**/*Inputs/
             sdk/*/build/reports/tests/
           if-no-files-found: warn
           retention-days: 90
