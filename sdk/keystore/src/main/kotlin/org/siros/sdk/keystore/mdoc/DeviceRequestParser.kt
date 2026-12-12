@@ -41,6 +41,14 @@ object DeviceRequestParser {
 
     fun parse(deviceRequestBytes: ByteArray): List<DocRequest> {
         val request = CBORObject.DecodeFromBytes(deviceRequestBytes)
+        // Found by the coverage-guided harness (DeviceRequestParserFuzzTest,
+        // 2026-12-12): indexing a non-map root made the CBOR library leak
+        // IllegalStateException("Not an array or map") - an escape outside
+        // this parser's documented refusal channel (IllegalArgumentException).
+        // Fail closed here, at the boundary, with the documented channel.
+        if (request.type != CBORType.Map) {
+            throw IllegalArgumentException("DeviceRequest must be a map, was ${request.type}")
+        }
         val docRequestsArray = request[CBORObject.FromObject("docRequests")]
             ?: throw IllegalArgumentException("DeviceRequest missing docRequests")
         if (docRequestsArray.type != CBORType.Array) {
