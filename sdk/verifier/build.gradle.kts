@@ -22,6 +22,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests.all { it.useJUnitPlatform() }
+    }
 }
 
 val sirosVerifierCoreVersion: String = providers.gradleProperty("sirosVerifierCoreVersion").getOrElse("0.1.2")
@@ -40,6 +44,13 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    // JUnit 5 platform: the fuzz harnesses (Jazzer's @FuzzTest, Jupiter-only)
+    // live here; the vintage engine keeps every existing JUnit 4 test running
+    // on the same platform. Regression mode replays checked-in fuzz crash
+    // inputs as plain parameterized tests during `./gradlew test`.
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.jazzer.junit)
+    testRuntimeOnly(libs.junit.vintage.engine)
 
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

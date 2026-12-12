@@ -21,3 +21,4 @@
 # Kotlin compiler session files (build artifacts).
 /.kotlin/
 .kotlin/
+.cifuzz-corpus/

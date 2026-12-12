@@ -27,6 +27,12 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // JUnit 5 platform: the fuzz harnesses (Jazzer's @FuzzTest,
+        // Jupiter-only) live here; the vintage engine keeps every existing
+        // JUnit 4 test (incl. the Robolectric ones) running on the same
+        // platform. Regression mode replays checked-in fuzz crash inputs as
+        // plain parameterized tests during `./gradlew test`.
+        unitTests.all { it.useJUnitPlatform() }
     }
 
 }
@@ -187,4 +193,12 @@ dependencies {
     testImplementation(libs.okhttp.tls)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
+    // JUnit 5 platform: the fuzz harnesses (Jazzer's @FuzzTest, Jupiter-only)
+    // live here; the vintage engine keeps every existing JUnit 4 test
+    // (incl. the Robolectric ones) running on the same platform. Without
+    // BOTH engines the platform discovers nothing and the tests silently
+    // stop running - do not remove either.
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.jazzer.junit)
+    testRuntimeOnly(libs.junit.vintage.engine)
 }

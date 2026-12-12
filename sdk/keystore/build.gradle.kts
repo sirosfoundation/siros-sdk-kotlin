@@ -22,6 +22,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests.all { it.useJUnitPlatform() }
+    }
 }
 
 dependencies {
@@ -89,6 +93,13 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
+    // JUnit 5 platform: the fuzz harnesses (Jazzer's @FuzzTest, Jupiter-only)
+    // live here; the vintage engine keeps every existing JUnit 4 test running
+    // on the same platform. Regression mode replays checked-in fuzz crash
+    // inputs as plain parameterized tests during `./gradlew test`.
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.jazzer.junit)
+    testRuntimeOnly(libs.junit.vintage.engine)
 
     // Real-device instrumented tests: the native zk_cred_longfellow/
     // siros_wscd_manager UniFFI libraries only load on an actual Android
