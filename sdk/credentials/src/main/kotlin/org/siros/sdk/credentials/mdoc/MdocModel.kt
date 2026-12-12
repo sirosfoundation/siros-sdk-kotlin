@@ -76,7 +76,22 @@ object MdocCbor {
      * Parse a stored mdoc credential's raw bytes and return its first
      * document - see the file-level doc comment for the two shapes handled.
      */
-    fun parseStoredCredential(bytes: ByteArray): DocumentMdoc {
+    fun parseStoredCredential(bytes: ByteArray): DocumentMdoc = try {
+        parseStoredCredentialWalk(bytes)
+    } catch (e: IllegalStateException) {
+        // The CBOR library signals type mismatches during the walk (\"Not an
+        // array or map\", \"Not a text String type\", ...) as
+        // IllegalStateException - found by the coverage-guided harness
+        // (MdocCborFuzzTest). Those are refusals of malformed input, not
+        // SDK bugs, but they escaped this parser's documented refusal
+        // channel (IllegalArgumentException/CBORException): a wallet
+        // catching the documented channel would still crash on
+        // issuer-produced bytes. Translate at the boundary so every
+        // malformed shape fails closed in the channel callers know.
+        throw IllegalArgumentException("malformed mdoc credential: ${e.message}", e)
+    }
+
+    private fun parseStoredCredentialWalk(bytes: ByteArray): DocumentMdoc {
         val root = CBORObject.DecodeFromBytes(bytes)
         val documents = root["documents"]
         if (documents != null && documents.type == CBORType.Array && documents.size() > 0) {
@@ -108,10 +123,20 @@ object MdocCbor {
         val nameSpaces = linkedMapOf<String, List<NamespaceItem>>()
         for (key in nameSpacesObj.keys) {
             val ns = key.AsString()
+            // The walk's shape guards (found by the coverage-guided harness,
+            // MdocCborFuzzTest): a namespace entry must be an array of
+            // tag-24-wrapped IssuerSignedItemBytes (ISO 18013-5 §9.1.2.4) -
+            // anything else fails closed in the documented refusal channel
+            // instead of an NPE/IllegalStateException from the CBOR walk.
             val itemsArray = nameSpacesObj[key]
+                ?: throw IllegalArgumentException("nameSpaces[$ns] is null")
+            if (itemsArray.type != CBORType.Array) {
+                throw IllegalArgumentException("nameSpaces[$ns] must be an array of IssuerSignedItemBytes, was ${itemsArray.type}")
+            }
             val items = mutableListOf<NamespaceItem>()
             for (i in 0 until itemsArray.size()) {
                 val tagged = itemsArray[i]
+                    ?: throw IllegalArgumentException("nameSpaces[$ns][$i] is null")
                 items.add(NamespaceItem(parseIssuerSignedItem(tagged), tagged))
             }
             nameSpaces[ns] = items
@@ -185,11 +210,18 @@ object MdocCbor {
             tagged.GetByteString()
         }
         val item = CBORObject.DecodeFromBytes(innerBytes)
+        // All four members are required by ISO 18013-5 §9.1.2.5 - found by the
+        // coverage-guided harness (MdocCborFuzzTest): an absent member was a
+        // bare null-deref (NullPointerException) instead of this parser's
+        // documented refusal channel.
+        fun required(name: String): CBORObject =
+            item[CBORObject.FromObject(name)]
+                ?: throw IllegalArgumentException("IssuerSignedItem missing $name")
         return IssuerSignedItem(
-            digestId = item["digestID"].AsInt64Value(),
-            random = item["random"].GetByteString(),
-            elementIdentifier = item["elementIdentifier"].AsString(),
-            elementValue = item["elementValue"],
+            digestId = required("digestID").AsInt64Value(),
+            random = required("random").GetByteString(),
+            elementIdentifier = required("elementIdentifier").AsString(),
+            elementValue = required("elementValue"),
         )
     }
 

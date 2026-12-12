@@ -1,0 +1,128 @@
+# Coverage-guided fuzzing (Jazzer): the SDK's untrusted-input parsers.
+#
+# Two layers, no manual steps:
+#   1. Regression mode runs inside the normal CI `test` job (ci.yml): every
+#      @FuzzTest replays its seeds + any checked-in crash inputs
+#      (src/test/resources/**/Inputs/) as plain parameterized tests. A crash
+#      input checked in after a finding gates every future PR forever.
+#   2. This workflow runs the SAME tests in fuzzing mode (JAZZER_FUZZ=1),
+#      where Jazzer mutates inputs guided by coverage feedback:
+#        - main pushes: a short smoke per harness (regressions in the harness
+#          itself, quick wins).
+#        - every release tag (v*): an extended hunt, per the per-release
+#          fuzzing policy (docs/testing/TEST-STRATEGY.md).
+#        - nightly: the extended budget against main, so drift between
+#          releases cannot hide new findings for long.
+#
+# Corpus: Jazzer writes coverage-increasing inputs to .cifuzz-corpus/
+# (gitignored); the cache action carries the corpus between runs so fuzzing
+# resumes from where the last run left off. Crashing inputs land in
+# src/test/resources/**/Inputs/ (that's where regression mode reads them) -
+# uploaded as an artifact so a finding can be triaged and checked in.
+name: fuzz
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sdk/**"
+      - ".github/workflows/fuzz.yml"
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "sdk/**"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "0 3 * * *"  # nightly, 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "Per-harness fuzzing budget (e.g. 5m, 30m)"
+        required: false
+        default: "5m"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep instrumentation (and fuzzing overhead) on the SDK's own code.
+  JAZZER_INSTRUMENTATION_INCLUDES: "org.siros.**"
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: transport
+            tests: "org.siros.sdk.transport.fuzz.*"
+          - module: credentials
+            tests: "org.siros.sdk.credentials.fuzz.*"
+          - module: keystore
+            tests: "org.siros.sdk.keystore.fuzz.*"
+          - module: verifier
+            tests: "org.siros.sdk.verifier.fuzz.*"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve the fuzz budget
+        id: budget
+        run: |
+          # Release tags and the nightly soak get the extended hunt; PRs and
+          # main pushes get a smoke budget (regression replay already runs in
+          # the normal test job - this only proves the live mode). NOTE: the
+          # budget applies per @FuzzTest method (transport has three), which
+          # the 60-minute job timeout is calibrated for.
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "duration=${{ inputs.duration }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "duration=10m" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "schedule" ]]; then
+            echo "duration=10m" >> "$GITHUB_OUTPUT"
+          else
+            echo "duration=30s" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore the fuzz corpus
+        uses: actions/cache@v4
+        with:
+          # Jazzer writes coverage-increasing inputs to the test JVM's working
+          # directory: sdk/<module>/.cifuzz-corpus/<package>.<Class>/<method>.
+          path: sdk/${{ matrix.module }}/.cifuzz-corpus
+          key: fuzz-corpus-${{ matrix.module }}-${{ github.run_id }}
+          restore-keys: |
+            fuzz-corpus-${{ matrix.module }}-
+
+      - name: Fuzz
+        env:
+          JAZZER_FUZZ: "1"
+        run: >
+          ./gradlew :sdk:${{ matrix.module }}:testDebugUnitTest
+          --tests "${{ matrix.tests }}"
+          "-Djazzer.max_duration=${{ steps.budget.outputs.duration }}"
+
+      - name: Upload findings
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings-${{ matrix.module }}-${{ github.run_id }}
+          path: |
+            sdk/${{ matrix.module }}/.cifuzz-corpus/
+            sdk/*/src/test/resources/**/*Inputs/
+            sdk/*/build/reports/tests/
+          if-no-files-found: warn
+          retention-days: 90
