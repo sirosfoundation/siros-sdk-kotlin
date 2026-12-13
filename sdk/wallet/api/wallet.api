@@ -293,6 +293,10 @@ public final class org/siros/sdk/wallet/CachedPasskey$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public abstract interface class org/siros/sdk/wallet/ClaimAwareCredentialSelectionListener {
+	public abstract fun onCredentialSelectionRequiredWithClaims (Lorg/siros/sdk/wallet/PresentationRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public abstract class org/siros/sdk/wallet/ClientIdScheme {
 	public static final field Companion Lorg/siros/sdk/wallet/ClientIdScheme$Companion;
 	public final fun getDisplayName ()Ljava/lang/String;
@@ -749,6 +753,21 @@ public final class org/siros/sdk/wallet/NonDisclosureMode : java/lang/Enum {
 	public final fun getPolicy ()Lorg/siros/sdk/credentials/NonDisclosurePolicy;
 	public static fun valueOf (Ljava/lang/String;)Lorg/siros/sdk/wallet/NonDisclosureMode;
 	public static fun values ()[Lorg/siros/sdk/wallet/NonDisclosureMode;
+}
+
+public final class org/siros/sdk/wallet/PresentationConsentSelection {
+	public fun <init> (JLjava/lang/String;Ljava/util/Set;)V
+	public final fun component1 ()J
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/Set;
+	public final fun copy (JLjava/lang/String;Ljava/util/Set;)Lorg/siros/sdk/wallet/PresentationConsentSelection;
+	public static synthetic fun copy$default (Lorg/siros/sdk/wallet/PresentationConsentSelection;JLjava/lang/String;Ljava/util/Set;ILjava/lang/Object;)Lorg/siros/sdk/wallet/PresentationConsentSelection;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClaimPaths ()Ljava/util/Set;
+	public final fun getCredentialId ()J
+	public final fun getQueryId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class org/siros/sdk/wallet/PresentationLinkLedger {

@@ -33,7 +33,7 @@ internal class SdJwtIssuerVerifier(
             return "Issued SD-JWT issuer does not match the authorised issuer"
         }
         val vct = jwt.jwtClaimsSet.getStringClaim("vct")
-        if (vct.isNullOrBlank() || (expectedVct != null && vct != expectedVct)) {
+        if (expectedVct.isNullOrBlank() || vct != expectedVct) {
             return "Issued SD-JWT type does not match the authorised credential type"
         }
         disclosureRefusal(raw, jwt.payload.toJSONObject())?.let { return it }

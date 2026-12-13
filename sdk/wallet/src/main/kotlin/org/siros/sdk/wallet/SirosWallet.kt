@@ -8840,7 +8840,7 @@ class SirosWallet private constructor(
             fun member(name: String) = (entry[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
             val raw = member("credential").orEmpty()
             CredentialResult(
-                format = member("format") ?: if ('.' in raw || '~' in raw) "dc+sd-jwt" else "mso_mdoc",
+                format = if ('.' in raw || '~' in raw) member("format") ?: "dc+sd-jwt" else "mso_mdoc",
                 credential = raw,
                 notificationId = member("notification_id"),
             )

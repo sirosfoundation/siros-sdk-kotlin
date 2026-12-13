@@ -69,6 +69,7 @@ class SdJwtIssuerVerifierTest {
         val raw = credential(disclosure())
         assertNotNull(verifier().refusal(raw, "https://attacker.example", vct))
         assertNotNull(verifier().refusal(raw, issuer, "urn:example:other"))
+        assertNotNull(verifier().refusal(raw, issuer, null))
     }
 
     @Test

@@ -16,10 +16,10 @@ import org.siros.sdk.wallet.R
  * `circuit_zk` always requires it and is not affected by this setting.
  */
 enum class ExpectedOriginsMode {
-    /** Ignore `expected_origins`, as the SDK always has. The default. */
+    /** Legacy compatibility value; signed requests are still origin-bound. */
     OFF,
 
-    /** Enforce `expected_origins` on a signed request that has the member; one without it is accepted. */
+    /** Legacy compatibility value; signed requests are still origin-bound. */
     IF_PRESENT,
 
     /** A signed request without a valid `expected_origins` is rejected. */
@@ -133,7 +133,9 @@ class DCAPIPresentationDeclined(
  *   ([DEFAULT_REQUIRES_SIGNED_REQUEST]) and nothing can lift that:
  *   [requiresSignedRequest] is a hook that may only ADD requests to the
  *   set (its `false` never exempts a `circuit_zk` request).
- * - Any other request follows [mode].
+ * - Every other signed request is origin-bound too. The legacy [mode]
+ *   compatibility values cannot disable that check; unsigned requests are
+ *   unaffected.
  *
  * [origin] is what the OS reports for the calling page. The wallet compares
  * it; it does not authenticate it.
