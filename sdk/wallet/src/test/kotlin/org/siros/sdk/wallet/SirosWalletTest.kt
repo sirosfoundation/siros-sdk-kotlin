@@ -13666,6 +13666,41 @@ class SirosWalletTest {
     }
 
     @Test
+    fun wmpFlowComplete_untrustedMdocIsRefusedBeforeSingleOrBatchStorage() = runTest(dispatcher) {
+        suspend fun assertRefused(payload: JsonObject) {
+            val store = FakeCredentialStore(mutableListOf())
+            val wallet = newWallet(
+                "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "u", displayName = "d", credentials = emptyList())),
+                "credentialStore" to store,
+                "keystore" to mockk<KeystoreManager>(relaxed = true),
+                "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+                "secretSeedAdvertised" to advertisedSelections(false),
+            )
+            wallet.mdocIssuanceTrustHook = { TrustResult(trusted = false, reason = "untrusted test issuer") }
+            wallet.onWmpFlowCompleteForTest("flow-untrusted-mdoc", payload)
+            assertTrue("an untrusted mdoc must never be stored", store.getAll().isEmpty())
+        }
+
+        assertRefused(buildJsonObject {
+            put("format", JsonPrimitive("mso_mdoc"))
+            put("credential", JsonPrimitive("bWQ"))
+            put("refresh_token", JsonPrimitive("must-not-be-captured"))
+        })
+        assertRefused(buildJsonObject {
+            putJsonArray("credentials") {
+                add(buildJsonObject {
+                    put("format", JsonPrimitive("dc+sd-jwt"))
+                    put("credential", JsonPrimitive(NymTestCredentials.sdJwt(sscValues = emptyList())))
+                })
+                add(buildJsonObject {
+                    put("format", JsonPrimitive("mso_mdoc"))
+                    put("credential", JsonPrimitive("bWQ"))
+                })
+            }
+        })
+    }
+
+    @Test
     fun wmpFlowComplete_refusesAnEmptyBatchAsNoCredential() = runTest(dispatcher) {
         val store = FakeCredentialStore(mutableListOf())
         val wallet = newWallet(

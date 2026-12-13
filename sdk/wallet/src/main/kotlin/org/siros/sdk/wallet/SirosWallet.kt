@@ -8835,6 +8835,27 @@ class SirosWallet private constructor(
         val deliveredStoreFailed: () -> Unit = {},
     )
 
+    private fun wmpCompletionCredentials(entries: List<kotlinx.serialization.json.JsonObject>): List<CredentialResult> =
+        entries.map { entry ->
+            fun member(name: String) = (entry[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            val raw = member("credential").orEmpty()
+            CredentialResult(
+                format = member("format") ?: if ('.' in raw || '~' in raw) "dc+sd-jwt" else "mso_mdoc",
+                credential = raw,
+                notificationId = member("notification_id"),
+            )
+        }
+
+    /** Runs the legacy issuance trust gate before any WMP storage or renewal side effect. */
+    private suspend fun refuseWmpUntrustedIssuance(flowId: String, credentials: List<CredentialResult>): Boolean {
+        if (credentials.isEmpty()) return false
+        val refusal = issuanceTrustRefusal(credentials, engineTrust = null) {
+            (mdocIssuanceTrustHook ?: ::mdocIssuanceTrust)(it)
+        } ?: return false
+        refuseUntrustedIssuance(flowId, credentials, engineTrust = null, refusal)
+        return true
+    }
+
     private suspend fun handleWmpIssuanceComplete(
         flowId: String,
         result: kotlinx.serialization.json.JsonObject,
@@ -9237,6 +9258,8 @@ class SirosWallet private constructor(
                     (entry["notification_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
                 }
                 val completion = result ?: kotlinx.serialization.json.buildJsonObject { }
+                val issuanceCredentials = wmpCompletionCredentials(entries)
+                if (refuseWmpUntrustedIssuance(flowId, issuanceCredentials)) return
                 // Issue #428: the attach's own rollback deletes the FAILING
                 // entry; the WHOLE batch goes with it (the legacy collector's
                 // deliveredStoreFailed semantics) - a credential whose
@@ -9309,6 +9332,8 @@ class SirosWallet private constructor(
                     )
                     return
                 }
+                val issuanceCredential = wmpCompletionCredentials(listOf(result))
+                if (refuseWmpUntrustedIssuance(flowId, issuanceCredential)) return
                 handleWmpIssuanceComplete(flowId, result, null, check.delivered)
                 return
             }
@@ -14076,6 +14101,10 @@ class SirosWallet private constructor(
             org.siros.sdk.credentials.mdoc.MdocCbor.parseStoredCredential(bytes)
         } catch (e: Exception) {
             Timber.w(e, "Issued mdoc credential could not be parsed for the issuer trust check")
+            return null
+        }
+        MdocValueDigestValidator.refusal(parsed)?.let {
+            Timber.w("Issued mdoc failed MSO value-digest validation: $it")
             return null
         }
         return verifyAndEvaluateIssuerTrust(parsed.issuerSigned.issuerAuth, parsed.docType)
