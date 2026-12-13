@@ -9,7 +9,18 @@ import timber.log.Timber
 class SampleApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
-        Timber.plant(Timber.DebugTree())
+        if (BuildConfig.DEBUG) {
+            Timber.plant(Timber.DebugTree())
+        } else {
+            // Release builds must not emit credential, authorization, or
+            // authenticator data to logcat. Keep an explicit silent tree so a
+            // later logging call cannot fall back to platform logging.
+            Timber.plant(ReleaseTree)
+        }
+    }
+
+    private object ReleaseTree : Timber.Tree() {
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) = Unit
     }
 
     /**
