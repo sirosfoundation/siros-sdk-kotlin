@@ -1000,7 +1000,7 @@ class JweKeystore(
         val disclosures = parts.drop(1).filter { it.isNotEmpty() }
 
         // Filter disclosures if specific claims are requested
-        val selectedDisclosures = if (disclosedClaims.isNullOrEmpty()) {
+        val selectedDisclosures = if (disclosedClaims == null) {
             disclosures
         } else {
             filterDisclosures(disclosures, disclosedClaims)

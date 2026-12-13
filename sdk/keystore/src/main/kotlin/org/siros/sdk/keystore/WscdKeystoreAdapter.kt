@@ -6,6 +6,7 @@ import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jwt.JWTClaimsSet
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import org.siros.sdk.credentials.interop.DidRelationship
 import org.siros.sdk.credentials.interop.HolderBinding
 import org.siros.sdk.credentials.interop.InteropProfile
@@ -661,15 +662,15 @@ class WscdKeystoreAdapter private constructor(
         val disclosures = parts.drop(1).filter { it.isNotEmpty() }
 
         // Filter disclosures
-        val selected = if (!disclosedClaims.isNullOrEmpty()) {
+        val selected = if (disclosedClaims != null) {
             disclosures.filter { disclosure ->
                 try {
                     val decoded = String(Base64.getUrlDecoder().decode(disclosure), Charsets.UTF_8)
                     val decodedArray = Json.parseToJsonElement(decoded)
-                    // SD-JWT disclosures are JSON arrays [salt, name, value]
-                    if (decodedArray is kotlinx.serialization.json.JsonArray && decodedArray.size >= 2) {
-                        val name = decodedArray[1].toString().trim('"')
-                        disclosedClaims.contains(name)
+                    // SD-JWT object-property disclosures are exactly [salt, name, value].
+                    if (decodedArray is kotlinx.serialization.json.JsonArray && decodedArray.size == 3) {
+                        val name = (decodedArray[1] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                        name != null && name in disclosedClaims
                     } else false
                 } catch (_: Exception) { false }
             }
