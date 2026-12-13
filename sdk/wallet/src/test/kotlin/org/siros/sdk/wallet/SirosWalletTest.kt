@@ -8056,7 +8056,7 @@ class SirosWalletTest {
             }
         })
 
-        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
         coVerify(exactly = 1) {
             keystore.signVpToken(
@@ -8283,7 +8283,7 @@ class SirosWalletTest {
             }
         })
 
-        wallet.handleDCAPIRequest(requestJson, origin = "https://real-caller-origin.example")
+        wallet.handleDCAPIRequest(requestJson, origin = "https://real-caller-origin.example", selectedCredentialIds = listOf(1L))
 
         assertEquals(listOf("https://real-caller-origin.example"), subjectIds)
     }
@@ -8331,7 +8331,7 @@ class SirosWalletTest {
                 put("response_mode", "dc_api")
             })
 
-            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
             coVerify(exactly = 1) {
                 keystore.signMdocPresentationForDCAPI(
@@ -8348,7 +8348,7 @@ class SirosWalletTest {
     }
 
     @Test
-    fun handleDCAPIRequest_credentialMatchesBothZkAndPlainQuery_usesFirstMatchForZkFlag() = runTest(dispatcher) {
+    fun handleDCAPIRequest_credentialMatchesBothZkAndPlainQuery_answersEachPickedQueryWithoutZkProof() = runTest(dispatcher) {
         // Regression test (found in review): a single stored mso_mdoc
         // credential can legitimately appear as a candidate under BOTH a
         // plain "mso_mdoc" query and an "mso_mdoc_zk" query in the same
@@ -8412,7 +8412,7 @@ class SirosWalletTest {
                 }
             })
 
-            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
             coVerify(exactly = 1) {
                 keystore.signMdocPresentationForDCAPI(
@@ -8455,6 +8455,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-unsigned", buildJsonObject { put("nonce", "n") }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         } catch (e: Throwable) {
             thrown = e
@@ -8495,6 +8496,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-unsigned", buildJsonObject { put("nonce", "n"); put("response_mode", "dc_api.jwt") }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         }
         assertEquals(org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST, e.reason)
@@ -8509,6 +8511,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-unsigned", buildJsonObject { put("nonce", "n") }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         }
         assertEquals(org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE, e.reason)
@@ -8554,7 +8557,7 @@ class SirosWalletTest {
             }
         })
 
-        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
         val parsed = Json.parseToJsonElement(result.responseJson).jsonObject
         val jwe = parsed["data"]?.jsonObject?.get("response")?.jsonPrimitive?.content
@@ -8601,13 +8604,14 @@ class SirosWalletTest {
             .claim("client_id", "https://relying-party.example")
             .claim("nonce", "dc-nonce-signed")
             .claim("response_mode", "dc_api")
+            .claim("expected_origins", listOf("https://relying-party.example"))
             .build()
         val signedJwt = SignedJWT(header, claims)
         signedJwt.sign(ECDSASigner(verifierSigningKey))
 
         val requestJson = wrapDCAPIRequest("openid4vp-v1-signed", buildJsonObject { put("request", signedJwt.serialize()) })
 
-        wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+        wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
         coVerify(exactly = 1) {
             keystore.signVpToken(any(), any(), nonce = "dc-nonce-signed", audience = "origin:https://relying-party.example")
@@ -8642,6 +8646,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-signed", buildJsonObject { put("request", signedJwt.serialize()) }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         } catch (e: Throwable) {
             thrown = e
@@ -12852,7 +12857,7 @@ class SirosWalletTest {
         val fx = scaFixture()
         dcApiWallet(fx)
 
-        val result = fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com")
+        val result = fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L))
 
         val vp = Json.parseToJsonElement(result.responseJson).jsonObject["data"]!!.jsonObject["vp_token"]!!.jsonObject["pay"]!!.jsonArray.single().jsonPrimitive.content
         assertScaKbJwt(vp, "origin:https://shop.example.com", "dc-n", "dc_api")
@@ -12866,7 +12871,7 @@ class SirosWalletTest {
         val api = mockk<BackendApiClient>()
         setField(fx.wallet, "apiClient", api)
 
-        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com") }.exceptionOrNull() as TransactionDataError
+        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L)) }.exceptionOrNull() as TransactionDataError
 
         assertEquals(org.siros.sdk.credentials.TransactionDataReason.DISABLED, e.reason)
         coVerify(exactly = 0) { api.evaluateTrust(any()) }
@@ -12878,7 +12883,7 @@ class SirosWalletTest {
         val fx = scaFixture()
         fx.wallet.transactionConsentHandler = null
 
-        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com") }.exceptionOrNull() as TransactionDataError
+        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L)) }.exceptionOrNull() as TransactionDataError
 
         assertEquals(org.siros.sdk.credentials.TransactionDataReason.DISABLED, e.reason)
     }
@@ -12888,7 +12893,7 @@ class SirosWalletTest {
         val fx = scaFixture()
         dcApiWallet(fx)
         for (bad in listOf("""["$scaRaw", 5]""", """{"a":1}""", """"x"""", "[]")) {
-            val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest(bad), "https://shop.example.com") }.exceptionOrNull() as TransactionDataError
+            val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest(bad), "https://shop.example.com", listOf(1L)) }.exceptionOrNull() as TransactionDataError
             assertEquals(bad, org.siros.sdk.credentials.TransactionDataReason.INVALID_ENTRY, e.reason)
         }
         assertEquals("every malformed request is logged, with no payload", 4, fx.log.items.size)
@@ -12904,7 +12909,7 @@ class SirosWalletTest {
             put("dcql_query", Json.parseToJsonElement("""{"credentials":[{"id":"pay","format":"dc+sd-jwt","meta":{"vct_values":["https://pay.example.com/card"]}}]}"""))
         })
 
-        val result = fx.wallet.handleDCAPIRequest(plain, "https://shop.example.com")
+        val result = fx.wallet.handleDCAPIRequest(plain, "https://shop.example.com", listOf(1L))
 
         val vp = Json.parseToJsonElement(result.responseJson).jsonObject["data"]!!.jsonObject["vp_token"]!!.jsonObject["pay"]!!.jsonArray.single().jsonPrimitive.content
         assertEquals(setOf("aud", "iat", "nonce", "sd_hash"), SignedJWT.parse(vp.split("~").last()).jwtClaimsSet.claims.keys)
@@ -12962,7 +12967,7 @@ class SirosWalletTest {
         dcApiWallet(fx)
         fx.wallet.transactionConsentHandler = TransactionConsentHandler { events += "consent"; true }
 
-        fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com")
+        fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L))
 
         assertEquals(listOf("consent", "sign"), events)
     }
@@ -12977,6 +12982,7 @@ class SirosWalletTest {
         val result = fx.wallet.handleDCAPIRequest(
             dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com",
             consentHandler = TransactionConsentHandler { seen += it; true },
+            selectedCredentialIds = listOf(1L),
         )
 
         assertEquals(1, seen.size)

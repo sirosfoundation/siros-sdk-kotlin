@@ -4829,19 +4829,13 @@ class SirosWallet private constructor(
      * @param selectedCredentialIds the credential ids the user picked in the OS picker, in the
      *   order of the selected credential set (Android reports them through
      *   `ProviderGetCredentialRequest.selectedEntryId` / `selectedCredentialSet`; the picker
-     *   entries this SDK registers are `StoredCredential.id.toString()`). Only the `circuit_zk`
-     *   branch uses it: it presents exactly the picked credential, never another one, and
-     *   refuses (fail closed) if the pick is not a candidate of the request. For a request with
-     *   several credential queries, each query uses the picked credential that is one of its
-     *   own candidates; a query none of the picks matches is refused (nothing is presented for
-     *   a credential the user did not pick). The pick is matched by id or
-     *   by being another copy (same `batchId`) of the picked credential, so a one-time-use copy
-     *   that is used up does not strand the user. Entries are not matched to queries by the
-     *   picker's per-slot metadata (this SDK's matcher registers none), only by candidacy, so a
-     *   credential that satisfies two queries is picked for both. For `zkp_req`, `null` or empty
-     *   is refused ([org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE]):
-     *   nothing is chosen for the user, so pass the picker's ids. The plain and mdoc paths ignore
-     *   it and keep presenting via their own selection.
+     *   entries this SDK registers are `StoredCredential.id.toString()`). Every format presents
+     *   exactly the picked credential ids and refuses a null, empty, foreign, sentinel or
+     *   ineligible selection. For a request with several credential queries, each matched query
+     *   uses the picked credentials that are its own candidates; an unmatched query gets no
+     *   answer, and a matched query none of the picks answers refuses the request. Entries are
+     *   matched by id and candidacy, never by an implicit same-batch substitution. A credential
+     *   that satisfies two queries is presented for both.
      * @throws WalletException if the user declines, or if not connected.
      * @throws TransactionDataError if a `transaction_data` request is refused or
      *   declined; nothing is signed.
@@ -4992,10 +4986,6 @@ class SirosWallet private constructor(
         // (a credential id can be a candidate under more than one query, so this must be resolved
         // once and reused everywhere rather than re-derived with different
         // semantics in different places).
-        val matchResultByCredentialId = candidates.associate { c ->
-            c.id to matchResults.firstOrNull { r -> r.candidates.any { it.id == c.id } }
-        }
-
         // Unlike the QR/redirect flow, credential selection and consent
         // already happened natively - the OS's own credential picker (see
         // DCAPIProviderRegistration/DCAPIGetCredentialActivity) showed the
@@ -5007,18 +4997,15 @@ class SirosWallet private constructor(
         // the shared wallet instance (by MainActivity's WalletViewModel, for
         // the unrelated in-app flow) and stays registered even once
         // MainActivity is backgrounded, that wait would hang forever.
-        val selectedIds = eligibleInstances(candidates) { false }.map { it.id }
-
-        if (selectedIds.isEmpty()) {
-            throw org.siros.sdk.wallet.dcapi.DCAPIPresentationDeclined(
-                if (candidates.isEmpty()) {
-                    "No credential in the wallet matches the request"
-                } else {
-                    "No eligible copies of the requested credential remain - renew it to get more"
-                },
-                if (candidates.isEmpty()) org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NO_MATCHING_CREDENTIAL else org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE,
-            )
+        val querySelections = org.siros.sdk.wallet.dcapi.DCAPICandidateSelection.resolve(
+            results = matchResults,
+            eligibleCandidates = eligibleInstances(candidates) { false },
+            selectedCredentialIds = selectedCredentialIds,
+        )
+        val selectedPairs = querySelections.flatMap { selection ->
+            selection.credentials.map { credential -> selection.query to credential }
         }
+        val selectedIds = selectedPairs.map { it.second.id }.distinct()
 
         // "origin:<value>" per OpenID4VP 1.0 Appendix A is only used for the
         // VP token audience claim at signing time - trust evaluation above
@@ -5047,22 +5034,21 @@ class SirosWallet private constructor(
         // wallet-side exchange having completed successfully - nothing on
         // our side ever saw an error.
         val scaPlan = if (request.hasTransactionData) {
-            val answering = selectedIds.mapNotNull { id -> allCreds.find { it.id == id } }
-                .groupBy { matchResultByCredentialId[it.id]?.queryId ?: "_default" }
+            val answering = selectedPairs.groupBy({ it.first.queryId }, { it.second })
             planDcApiTransactionData(
                 request, origin, trustResult.entityName ?: subjectId, answering,
-                matchResultByCredentialId.mapValues { (_, r) -> r?.requestedClaims?.mapNotNull { it.lastOrNull() }?.distinct() },
+                selectedPairs.associate { (result, credential) ->
+                    credential.id to result.requestedClaims.mapNotNull { path -> path.lastOrNull() }.distinct()
+                },
                 consentHandler,
             )
         } else {
             null
         }
         val tokensByQueryId = linkedMapOf<String, MutableList<String>>()
-        for (id in selectedIds) {
-            val cred = allCreds.find { it.id == id } ?: continue
-            val matchResult = matchResultByCredentialId[id]
-            val queryId = matchResult?.queryId ?: "_default"
-            val disclosedClaims = matchResult?.requestedClaims?.mapNotNull { it.lastOrNull() }
+        for ((matchResult, cred) in selectedPairs) {
+            val queryId = matchResult.queryId
+            val disclosedClaims = matchResult.requestedClaims.mapNotNull { it.lastOrNull() }
 
             val token = if (cred.format == "mso_mdoc") {
                 val credBytes = android.util.Base64.decode(
