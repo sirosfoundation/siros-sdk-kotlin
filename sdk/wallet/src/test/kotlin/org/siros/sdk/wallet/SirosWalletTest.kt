@@ -5525,8 +5525,23 @@ class SirosWalletTest {
     /** A bare IssuerSigned mdoc, base64url, signed with the fixture key (optionally tampered / without x5chain). */
     private fun signedMdoc(tamper: Boolean = false, withChain: Boolean = true, untaggedMso: Boolean = false): String {
         val docType = "org.iso.18013.5.1.mDL"
+        val item = com.upokecenter.cbor.CBORObject.NewMap().also {
+            it[com.upokecenter.cbor.CBORObject.FromObject("digestID")] = com.upokecenter.cbor.CBORObject.FromObject(0)
+            it[com.upokecenter.cbor.CBORObject.FromObject("random")] = com.upokecenter.cbor.CBORObject.FromObject(ByteArray(16))
+            it[com.upokecenter.cbor.CBORObject.FromObject("elementIdentifier")] = com.upokecenter.cbor.CBORObject.FromObject("family_name")
+            it[com.upokecenter.cbor.CBORObject.FromObject("elementValue")] = com.upokecenter.cbor.CBORObject.FromObject("Doe")
+        }
+        val tagged = com.upokecenter.cbor.CBORObject.FromObjectAndTag(item.EncodeToBytes(), 24)
         val mso = com.upokecenter.cbor.CBORObject.NewMap()
         mso[com.upokecenter.cbor.CBORObject.FromObject("docType")] = com.upokecenter.cbor.CBORObject.FromObject(docType)
+        mso[com.upokecenter.cbor.CBORObject.FromObject("digestAlgorithm")] = com.upokecenter.cbor.CBORObject.FromObject("SHA-256")
+        mso[com.upokecenter.cbor.CBORObject.FromObject("valueDigests")] = com.upokecenter.cbor.CBORObject.NewMap().also { values ->
+            values[com.upokecenter.cbor.CBORObject.FromObject("org.iso.18013.5.1")] = com.upokecenter.cbor.CBORObject.NewMap().also { digests ->
+                digests[com.upokecenter.cbor.CBORObject.FromObject(0)] = com.upokecenter.cbor.CBORObject.FromObject(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(tagged.EncodeToBytes()),
+                )
+            }
+        }
         val payload = if (untaggedMso) {
             com.upokecenter.cbor.CBORObject.FromObject(mso.EncodeToBytes()).EncodeToBytes()
         } else {
@@ -5556,13 +5571,6 @@ class SirosWalletTest {
             it.Add(com.upokecenter.cbor.CBORObject.FromObject(payload))
             it.Add(com.upokecenter.cbor.CBORObject.FromObject(signature))
         }
-        val item = com.upokecenter.cbor.CBORObject.NewMap().also {
-            it[com.upokecenter.cbor.CBORObject.FromObject("digestID")] = com.upokecenter.cbor.CBORObject.FromObject(0)
-            it[com.upokecenter.cbor.CBORObject.FromObject("random")] = com.upokecenter.cbor.CBORObject.FromObject(ByteArray(16))
-            it[com.upokecenter.cbor.CBORObject.FromObject("elementIdentifier")] = com.upokecenter.cbor.CBORObject.FromObject("family_name")
-            it[com.upokecenter.cbor.CBORObject.FromObject("elementValue")] = com.upokecenter.cbor.CBORObject.FromObject("Doe")
-        }
-        val tagged = com.upokecenter.cbor.CBORObject.FromObjectAndTag(item.EncodeToBytes(), 24)
         val ns = com.upokecenter.cbor.CBORObject.NewMap().also {
             it[com.upokecenter.cbor.CBORObject.FromObject("org.iso.18013.5.1")] =
                 com.upokecenter.cbor.CBORObject.NewArray().also { a -> a.Add(tagged) }
@@ -6594,6 +6602,32 @@ class SirosWalletTest {
         )
         advanceUntilIdle()
         assertEquals("https://issuer.example/", store.getAll().single().credentialIssuerIdentifier)
+    }
+
+    @Test
+    fun legacyCompletion_sdJwtAuthenticationRefusalPreventsStorage() = runTest(dispatcher) {
+        val completeFlow = MutableSharedFlow<FlowCompleteMessage>()
+        val store = FakeCredentialStore(mutableListOf())
+        mockEngineConstructor(flowComplete = completeFlow)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "u", displayName = "A")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "credentialStore" to store,
+            "keystore" to mockk<KeystoreManager>(relaxed = true),
+            "sessionStore" to mockk<SessionStore>(relaxed = true),
+            "apiClient" to mockk<BackendApiClient>(relaxed = true),
+        )
+        wallet.sdJwtIssuanceVerificationHook = { _, _, _ -> "forged issuer signature" }
+        invokeConnectEngine(wallet, "app-token")
+        advanceUntilIdle()
+        completeFlow.emit(FlowCompleteMessage(
+            flowId = "flow-forged-sd",
+            credentialIssuer = "https://issuer.example",
+            credentials = listOf(CredentialResult(format = "dc+sd-jwt", credential = NymTestCredentials.sdJwt(sscValues = emptyList()))),
+        ))
+        advanceUntilIdle()
+        assertTrue(store.getAll().isEmpty())
     }
 
     @Test
@@ -12013,6 +12047,9 @@ class SirosWalletTest {
         }
     }
 
+    private fun acceptingSdJwtVerificationHook(): suspend (String, String?, String?) -> String? =
+        { _, _, _ -> null }
+
     internal fun newWallet(vararg fields: Pair<String, Any?>): SirosWallet {
         val wallet = allocateInstance(SirosWallet::class.java) as SirosWallet
         val values = fields.toMap(mutableMapOf())
@@ -12155,6 +12192,12 @@ class SirosWalletTest {
         }
         if ("credentialConsumptionPolicy" !in values) {
             values["credentialConsumptionPolicy"] = CredentialConsumptionPolicy.NEVER_CONSUME
+        }
+        if ("sdJwtIssuanceVerificationHook" !in values) {
+            // Most completion fixtures are deliberately unsigned synthetic JWTs.
+            // Dedicated verifier tests below exercise real signatures/digests;
+            // completion tests override this seam when asserting rejection.
+            values["sdJwtIssuanceVerificationHook"] = acceptingSdJwtVerificationHook()
         }
         values.forEach { (name, value) -> setField(wallet, name, value) }
         // allocateInstance bypasses property initializers entirely, so a
@@ -13663,6 +13706,24 @@ class SirosWalletTest {
         val stored = store.getAll()
         assertEquals("both entries of the batch are stored", 2, stored.size)
         assertEquals(setOf(sd1, sd2), stored.map { it.raw }.toSet())
+    }
+
+    @Test
+    fun wmpFlowComplete_sdJwtAuthenticationRefusalPreventsStorage() = runTest(dispatcher) {
+        val store = FakeCredentialStore(mutableListOf())
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "u", displayName = "d", credentials = emptyList())),
+            "credentialStore" to store,
+            "keystore" to mockk<KeystoreManager>(relaxed = true),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "secretSeedAdvertised" to advertisedSelections(false),
+        )
+        wallet.sdJwtIssuanceVerificationHook = { _, _, _ -> "forged issuer signature" }
+        wallet.onWmpFlowCompleteForTest("flow-forged-sd", buildJsonObject {
+            put("format", JsonPrimitive("dc+sd-jwt"))
+            put("credential", JsonPrimitive(NymTestCredentials.sdJwt(sscValues = emptyList())))
+        })
+        assertTrue(store.getAll().isEmpty())
     }
 
     @Test

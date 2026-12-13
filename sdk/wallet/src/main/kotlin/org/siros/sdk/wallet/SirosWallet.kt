@@ -8989,7 +8989,16 @@ class SirosWallet private constructor(
                         null
                     }
                     else -> {
-                        val integrity = verifyVctIntegrity(format, payload, flowOffer, activeVctmDocument)
+                        val authenticationRefusal = sdJwtIssuanceRefusal(
+                            credential,
+                            flowOffer?.credentialIssuerIdentifier,
+                            authorisedCredentialType(format),
+                        )
+                        val integrity = if (authenticationRefusal == null) {
+                            verifyVctIntegrity(format, payload, flowOffer, activeVctmDocument)
+                        } else {
+                            VctIntegrityCheck(reason = authenticationRefusal)
+                        }
                         if (integrity.reason != null) {
                             storeFailureReason = integrity.reason
                             null
@@ -12988,6 +12997,10 @@ class SirosWallet private constructor(
                         storeFailureReason = reason
                         return@forEachIndexed
                     }
+                    sdJwtIssuanceRefusal(cred.credential, flowIssuerId, authorisedCredentialType(cred.format))?.let { reason ->
+                        storeFailureReason = reason
+                        return@forEachIndexed
+                    }
                     val integrity = verifyVctIntegrity(cred.format, payload, flowOffer, flowVctmDocument)
                     integrity.reason?.let { reason ->
                         storeFailureReason = reason
@@ -14093,6 +14106,15 @@ class SirosWallet private constructor(
 
     /** Test seam: replaces [mdocIssuanceTrust] so a test can hold the trust check open. */
     internal var mdocIssuanceTrustHook: (suspend (CredentialResult) -> TrustResult?)? = null
+
+    /** Test seam for completion-path tests; production always uses authenticated issuer key resolution. */
+    internal var sdJwtIssuanceVerificationHook: (suspend (raw: String, expectedIssuer: String?, expectedVct: String?) -> String?)? = null
+
+    private suspend fun sdJwtIssuanceRefusal(raw: String, expectedIssuer: String?, expectedVct: String?): String? {
+        val hook = sdJwtIssuanceVerificationHook
+        return if (hook != null) hook(raw, expectedIssuer, expectedVct)
+        else SdJwtIssuerVerifier(::resolveIssuerSigningKey).refusal(raw, expectedIssuer, expectedVct)
+    }
 
     /** Decodes an issued `mso_mdoc` credential and evaluates its issuer; null if it cannot be verified. */
     private suspend fun mdocIssuanceTrust(credential: CredentialResult): TrustResult? {
