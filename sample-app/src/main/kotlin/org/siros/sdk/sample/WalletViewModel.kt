@@ -1753,7 +1753,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
     private var presentationContinuation: kotlinx.coroutines.CancellableContinuation<List<Long>>? = null
 
-    private val wmpJoinStore = JsonFileWmpJoinStore(activity.filesDir)
+    private val wmpJoinStore = JsonFileWmpJoinStore(activity)
     private var wmpJoinRestoreJob: Job? = null
 
     init {

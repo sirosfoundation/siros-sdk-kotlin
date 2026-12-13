@@ -8,7 +8,7 @@ class SampleSecretHandlingTest {
     @Test
     fun viewModelContainsNoHardcodedPinOrTransactionCodeExtractor() {
         val bytes = checkNotNull(
-            javaClass.classLoader.getResourceAsStream("org/siros/sdk/sample/WalletViewModel.class"),
+            checkNotNull(javaClass.classLoader).getResourceAsStream("org/siros/sdk/sample/WalletViewModel.class"),
         ).use { it.readBytes() }.toString(Charsets.ISO_8859_1)
 
         assertFalse("a repository-known knowledge factor must never return", "test-pin-1234" in bytes)
