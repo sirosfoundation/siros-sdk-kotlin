@@ -145,7 +145,7 @@ class NonDisclosureEnforcementTest {
         val (raw, _) = sdJwt("my.vct")
         val j = jwe()
         val a = adapter().ready()
-        for (claims in listOf(null, emptyList(), listOf("secret"), listOf("secret", "name"))) {
+        for (claims in listOf(null, listOf("secret"), listOf("secret", "name"))) {
             assertThrows(DisclosureRefusedException::class.java) {
                 kotlinx.coroutines.runBlocking { j.signVpToken(raw, claims, "n", "aud") }
             }
@@ -153,6 +153,12 @@ class NonDisclosureEnforcementTest {
                 kotlinx.coroutines.runBlocking { a.signVpToken(raw, claims, "n", "aud") }
             }
         }
+        // An explicitly empty selection emits no disclosures, including the protected one.
+        val empty = j.signVpToken(raw, emptyList(), "n", "aud")
+        assertEquals(2, empty.split("~").size)
+        assertEquals(2, a.signVpToken(raw, emptyList(), "n", "aud").split("~").size)
+        assertFalse(empty.contains(raw.split("~")[1]))
+        assertFalse(empty.contains(raw.split("~")[2]))
         // Without the protected disclosure it is presented, and the protected one is not in it.
         val presented = j.signVpToken(raw, listOf("name"), "n", "aud")
         assertFalse(presented.contains(raw.split("~")[1]))

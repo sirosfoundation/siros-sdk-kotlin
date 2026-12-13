@@ -453,6 +453,84 @@ class JweKeystoreTest {
     }
 
     @Test
+    fun signVpToken_fullPathSelection_doesNotDiscloseSameNamedNestedClaim() = runTest {
+        val keystore = JweKeystore()
+        keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+        keystore.generateKey()
+        fun disclosure(name: String, value: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""["salt-$value","$name","$value"]""".toByteArray())
+        fun digest(segment: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(segment.toByteArray(Charsets.US_ASCII)),
+        )
+        val personal = disclosure("given_name", "Alice")
+        val employment = disclosure("given_name", "EmployerName")
+        val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"personal":{"_sd":["${digest(personal)}"]},"employment":{"_sd":["${digest(employment)}"]},"_sd_alg":"sha-256"}""".toByteArray(),
+        )
+        val issuerJwt = "eyJhbGciOiJFUzI1NiJ9.$payload.c2ln"
+        val credential = "$issuerJwt~$personal~$employment~"
+
+        val parts = keystore.signVpToken(
+            credential,
+            listOf(org.siros.sdk.credentials.DisclosureClaimPath.encode(listOf("personal", "given_name"))),
+            "n",
+            "aud",
+        ).split("~")
+
+        assertEquals(listOf(personal), parts.drop(1).dropLast(1))
+    }
+
+    @Test
+    fun signVpToken_dropsMalformedAndWronglyShapedDisclosures() = runTest {
+        val keystore = JweKeystore()
+        keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+        keystore.generateKey()
+
+        fun disclosure(json: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(json.toByteArray())
+        val selected = disclosure("""["salt","given_name","Alice"]""")
+        val malformed = listOf(
+            "not-base64!",
+            disclosure("not JSON"),
+            disclosure("""["salt","given_name"]"""),
+            disclosure("""["salt","given_name","Alice","extra"]"""),
+            disclosure("""["salt",42,"Alice"]"""),
+            disclosure("""{"name":"given_name","value":"Alice"}"""),
+        )
+        val issuerJwt = "eyJhbGciOiJFUzI1NiJ9.eyJ0ZXN0IjoxfQ.c2ln"
+        val credential = (listOf(issuerJwt, selected) + malformed).joinToString("~", postfix = "~")
+
+        val parts = keystore.signVpToken(credential, listOf("given_name"), "n", "aud").split("~")
+
+        assertEquals("only the affirmatively selected object-property disclosure may be emitted", 3, parts.size)
+        assertEquals(selected, parts[1])
+    }
+
+    @Test
+    fun signVpToken_preservesNullEmptyAndFilteredDisclosureSelection() = runTest {
+        val keystore = JweKeystore()
+        keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+        keystore.generateKey()
+        val issuerJwt = "eyJhbGciOiJFUzI1NiJ9.eyJ0ZXN0IjoxfQ.c2ln"
+        fun disclosure(name: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""["salt","$name","value"]""".toByteArray())
+        val givenName = disclosure("given_name")
+        val familyName = disclosure("family_name")
+        val credential = "$issuerJwt~$givenName~$familyName~"
+
+        val unrestricted = keystore.signVpToken(credential, null, "n", "aud").split("~")
+        assertEquals(listOf(givenName, familyName), unrestricted.drop(1).dropLast(1))
+
+        val none = keystore.signVpToken(credential, emptyList(), "n", "aud").split("~")
+        assertEquals("an explicitly empty selection emits only issuer JWT and KB-JWT", 2, none.size)
+        assertEquals(issuerJwt, none[0])
+        assertEquals(3, none[1].split(".").size)
+
+        val filtered = keystore.signVpToken(credential, listOf("given_name"), "n", "aud").split("~")
+        assertEquals(listOf(givenName), filtered.drop(1).dropLast(1))
+    }
+
+    @Test
     fun signVpToken_sd_hash_is_computed_correctly() = runTest {
         val keystore = JweKeystore()
         keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)

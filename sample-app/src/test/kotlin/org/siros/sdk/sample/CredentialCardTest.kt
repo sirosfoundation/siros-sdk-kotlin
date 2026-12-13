@@ -551,4 +551,16 @@ class CredentialCardTest {
     fun `returns null for a data URI with no comma separator`() {
         assertEquals(null, decodeSvgDataUri("data:image/svg+xml;base64"))
     }
+
+    @Test
+    fun `inline template and embedded image decoding are capped before allocation`() {
+        val max = org.siros.sdk.credentials.logo.LogoSanitizer.MAX_DECODED_BYTES
+        val oversized = java.util.Base64.getEncoder().encodeToString(ByteArray(max + 1))
+        assertEquals(null, decodeSvgDataUri("data:image/svg+xml;base64,$oversized"))
+
+        val svg = """<svg><image x="0" y="0" width="100%" height="100%" href="data:image/png;base64,$oversized" /></svg>"""
+        val (unchanged, bytes) = extractFullBleedBackgroundImage(svg)
+        assertEquals(svg, unchanged)
+        assertEquals(null, bytes)
+    }
 }

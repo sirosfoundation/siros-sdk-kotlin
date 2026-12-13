@@ -16,10 +16,10 @@ import org.siros.sdk.wallet.R
  * `circuit_zk` always requires it and is not affected by this setting.
  */
 enum class ExpectedOriginsMode {
-    /** Ignore `expected_origins`, as the SDK always has. The default. */
+    /** Legacy compatibility value; signed requests are still origin-bound. */
     OFF,
 
-    /** Enforce `expected_origins` on a signed request that has the member; one without it is accepted. */
+    /** Legacy compatibility value; signed requests are still origin-bound. */
     IF_PRESENT,
 
     /** A signed request without a valid `expected_origins` is rejected. */
@@ -133,14 +133,16 @@ class DCAPIPresentationDeclined(
  *   ([DEFAULT_REQUIRES_SIGNED_REQUEST]) and nothing can lift that:
  *   [requiresSignedRequest] is a hook that may only ADD requests to the
  *   set (its `false` never exempts a `circuit_zk` request).
- * - Any other request follows [mode].
+ * - Every other signed request is origin-bound too. The legacy [mode]
+ *   compatibility values cannot disable that check; unsigned requests are
+ *   unaffected.
  *
  * [origin] is what the OS reports for the calling page. The wallet compares
  * it; it does not authenticate it.
  */
 class DCAPIRequestRules(
     private val origin: String,
-    private val mode: ExpectedOriginsMode = ExpectedOriginsMode.OFF,
+    @Suppress("UNUSED_PARAMETER") mode: ExpectedOriginsMode = ExpectedOriginsMode.REQUIRED,
     private val requiresSignedRequest: (JsonObject?) -> Boolean = DEFAULT_REQUIRES_SIGNED_REQUEST,
 ) : DCAPIEntryPolicy {
 
@@ -152,11 +154,11 @@ class DCAPIRequestRules(
                 originListed(request)
         }
         if (request.keyMaterial == null) return true
-        return when (mode) {
-            ExpectedOriginsMode.OFF -> true
-            ExpectedOriginsMode.IF_PRESENT -> !request.hasExpectedOrigins || originListed(request)
-            ExpectedOriginsMode.REQUIRED -> originListed(request)
-        }
+        // A verified JWS authenticates the request bytes, not the page that
+        // delivered them. Every signed request must therefore be bound to the
+        // platform-attested calling origin; retaining OFF/IF_PRESENT as source
+        // compatibility must not re-enable cross-origin replay.
+        return originListed(request)
     }
 
     private fun originListed(request: DCAPIRequest): Boolean {

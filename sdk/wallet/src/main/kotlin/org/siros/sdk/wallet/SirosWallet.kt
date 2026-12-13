@@ -2823,79 +2823,12 @@ class SirosWallet private constructor(
      * or tenant id to a request at an arbitrary domain would leak them (see
      * [fetchTypeMetadataUrl] for the same rule).
      */
+    private val publicDocumentFetcher by lazy {
+        org.siros.sdk.credentials.fetch.SafeDocumentFetcher(client = httpClient)
+    }
+
     private suspend fun fetchPublicUrl(url: String, headers: Map<String, String> = emptyMap()): String? =
-        withContext(Dispatchers.IO) {
-            runCatching { followPublicRedirects(url, headers) }.getOrElse {
-                Timber.d(it, "Could not fetch $url")
-                null
-            }
-        }
-
-    /**
-     * Fetch [url], following redirects by hand so that every hop is checked by
-     * [isPublicFetchAllowed], not just the first.
-     *
-     * Returns null as soon as a hop would go somewhere the rule refuses, or
-     * when the chain runs longer than [MAX_PUBLIC_REDIRECTS] - a redirect loop
-     * is not something to keep walking.
-     */
-    private fun followPublicRedirects(url: String, headers: Map<String, String>): String? {
-        var next: String? = url
-        repeat(MAX_PUBLIC_REDIRECTS + 1) {
-            val current = next ?: return null
-            if (!isPublicFetchAllowed(current)) {
-                Timber.d("Refusing to fetch $current: third-party fetches are HTTPS only, without userinfo")
-                return null
-            }
-            val builder = Request.Builder().url(current).get()
-            headers.forEach { (name, value) -> builder.header(name, value) }
-            thirdPartyHttpClient.newCall(builder.build()).execute().use { response ->
-                if (response.isRedirect) {
-                    // Resolved against the current URL, since a Location may be
-                    // relative - and then checked on the next turn of the loop.
-                    next = response.header("Location")
-                        ?.let { response.request.url.resolve(it)?.toString() }
-                    return@use
-                }
-                return if (response.isSuccessful) response.body?.string() else null
-            }
-        }
-        Timber.d("Refusing to follow more than $MAX_PUBLIC_REDIRECTS redirects from $url")
-        return null
-    }
-
-    /**
-     * The client third-party fetches go out on: [httpClient] with its cookie
-     * jar and any authenticators removed.
-     *
-     * Not attaching an `Authorization` header is not enough on its own to say
-     * a request carries no wallet credentials. The shared client holds an
-     * [org.siros.sdk.auth.InMemoryCookieJar], and a cookie set by one of this
-     * wallet's own hosts would ride along to a third-party domain that
-     * happens to match - a credential leak that no call site can see, because
-     * nothing at the call site mentions cookies.
-     *
-     * Redirects are off as well. [isPublicFetchAllowed] checks the URL this
-     * wallet asks for, but OkHttp follows redirects by default, so without
-     * this a status-list or metadata URL could answer with a 302 to somewhere
-     * the rule would have refused - `http://`, or an `https://user@host/` that
-     * makes a host look like one it is not - and serve the JWKS or the status
-     * token from there. `followSslRedirects(false)` alone only covers the
-     * cross-protocol half of that.
-     *
-     * Following them by hand instead keeps one predicate for the first request
-     * and every hop after it: a rule enforced only on the first request is not
-     * a rule. See [followPublicRedirects].
-     */
-    private val thirdPartyHttpClient: OkHttpClient by lazy {
-        httpClient.newBuilder()
-            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
-            .authenticator(okhttp3.Authenticator.NONE)
-            .cache(null)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
-    }
+        publicDocumentFetcher.get(url, headers)
 
     /**
      * The signing key an issuer publishes, for verifying a Status List Token
@@ -4733,13 +4666,10 @@ class SirosWallet private constructor(
             is IssuanceStart.CredentialOfferUri -> fetchOfferJson(start.uri)
         }
 
-    private suspend fun fetchOfferJson(uri: String): JsonObject? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(uri).get().build()
-        httpClient.newCall(request).execute().use { response ->
-            val body = response.body?.string()
-            if (!response.isSuccessful || body == null) null else json.parseToJsonElement(body).jsonObject
+    private suspend fun fetchOfferJson(uri: String): JsonObject? =
+        publicDocumentFetcher.get(uri)?.let { body ->
+            runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
         }
-    }
 
     /**
      * Start a credential presentation flow.
@@ -4829,19 +4759,13 @@ class SirosWallet private constructor(
      * @param selectedCredentialIds the credential ids the user picked in the OS picker, in the
      *   order of the selected credential set (Android reports them through
      *   `ProviderGetCredentialRequest.selectedEntryId` / `selectedCredentialSet`; the picker
-     *   entries this SDK registers are `StoredCredential.id.toString()`). Only the `circuit_zk`
-     *   branch uses it: it presents exactly the picked credential, never another one, and
-     *   refuses (fail closed) if the pick is not a candidate of the request. For a request with
-     *   several credential queries, each query uses the picked credential that is one of its
-     *   own candidates; a query none of the picks matches is refused (nothing is presented for
-     *   a credential the user did not pick). The pick is matched by id or
-     *   by being another copy (same `batchId`) of the picked credential, so a one-time-use copy
-     *   that is used up does not strand the user. Entries are not matched to queries by the
-     *   picker's per-slot metadata (this SDK's matcher registers none), only by candidacy, so a
-     *   credential that satisfies two queries is picked for both. For `zkp_req`, `null` or empty
-     *   is refused ([org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE]):
-     *   nothing is chosen for the user, so pass the picker's ids. The plain and mdoc paths ignore
-     *   it and keep presenting via their own selection.
+     *   entries this SDK registers are `StoredCredential.id.toString()`). Every format presents
+     *   exactly the picked credential ids and refuses a null, empty, foreign, sentinel or
+     *   ineligible selection. For a request with several credential queries, each matched query
+     *   uses the picked credentials that are its own candidates; an unmatched query gets no
+     *   answer, and a matched query none of the picks answers refuses the request. Entries are
+     *   matched by id and candidacy, never by an implicit same-batch substitution. A credential
+     *   that satisfies two queries is presented for both.
      * @throws WalletException if the user declines, or if not connected.
      * @throws TransactionDataError if a `transaction_data` request is refused or
      *   declined; nothing is signed.
@@ -4880,7 +4804,7 @@ class SirosWallet private constructor(
                 rawRequestJson,
                 DCAPIRequestRules(
                     origin,
-                    dcApiExpectedOriginsMode ?: ExpectedOriginsMode.OFF,
+                    dcApiExpectedOriginsMode ?: ExpectedOriginsMode.REQUIRED,
                     dcApiRequiresSignedRequest ?: DCAPIRequestRules.DEFAULT_REQUIRES_SIGNED_REQUEST,
                 ),
             )
@@ -4992,10 +4916,6 @@ class SirosWallet private constructor(
         // (a credential id can be a candidate under more than one query, so this must be resolved
         // once and reused everywhere rather than re-derived with different
         // semantics in different places).
-        val matchResultByCredentialId = candidates.associate { c ->
-            c.id to matchResults.firstOrNull { r -> r.candidates.any { it.id == c.id } }
-        }
-
         // Unlike the QR/redirect flow, credential selection and consent
         // already happened natively - the OS's own credential picker (see
         // DCAPIProviderRegistration/DCAPIGetCredentialActivity) showed the
@@ -5007,18 +4927,15 @@ class SirosWallet private constructor(
         // the shared wallet instance (by MainActivity's WalletViewModel, for
         // the unrelated in-app flow) and stays registered even once
         // MainActivity is backgrounded, that wait would hang forever.
-        val selectedIds = eligibleInstances(candidates) { false }.map { it.id }
-
-        if (selectedIds.isEmpty()) {
-            throw org.siros.sdk.wallet.dcapi.DCAPIPresentationDeclined(
-                if (candidates.isEmpty()) {
-                    "No credential in the wallet matches the request"
-                } else {
-                    "No eligible copies of the requested credential remain - renew it to get more"
-                },
-                if (candidates.isEmpty()) org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.NO_MATCHING_CREDENTIAL else org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE,
-            )
+        val querySelections = org.siros.sdk.wallet.dcapi.DCAPICandidateSelection.resolve(
+            results = matchResults,
+            eligibleCandidates = eligibleInstances(candidates) { false },
+            selectedCredentialIds = selectedCredentialIds,
+        )
+        val selectedPairs = querySelections.flatMap { selection ->
+            selection.credentials.map { credential -> selection.query to credential }
         }
+        val selectedIds = selectedPairs.map { it.second.id }.distinct()
 
         // "origin:<value>" per OpenID4VP 1.0 Appendix A is only used for the
         // VP token audience claim at signing time - trust evaluation above
@@ -5047,22 +4964,21 @@ class SirosWallet private constructor(
         // wallet-side exchange having completed successfully - nothing on
         // our side ever saw an error.
         val scaPlan = if (request.hasTransactionData) {
-            val answering = selectedIds.mapNotNull { id -> allCreds.find { it.id == id } }
-                .groupBy { matchResultByCredentialId[it.id]?.queryId ?: "_default" }
+            val answering = selectedPairs.groupBy({ it.first.queryId }, { it.second })
             planDcApiTransactionData(
                 request, origin, trustResult.entityName ?: subjectId, answering,
-                matchResultByCredentialId.mapValues { (_, r) -> r?.requestedClaims?.mapNotNull { it.lastOrNull() }?.distinct() },
+                selectedPairs.associate { (result, credential) ->
+                    credential.id to result.requestedClaims.mapNotNull { path -> path.lastOrNull() }.distinct()
+                },
                 consentHandler,
             )
         } else {
             null
         }
         val tokensByQueryId = linkedMapOf<String, MutableList<String>>()
-        for (id in selectedIds) {
-            val cred = allCreds.find { it.id == id } ?: continue
-            val matchResult = matchResultByCredentialId[id]
-            val queryId = matchResult?.queryId ?: "_default"
-            val disclosedClaims = matchResult?.requestedClaims?.mapNotNull { it.lastOrNull() }
+        for ((matchResult, cred) in selectedPairs) {
+            val queryId = matchResult.queryId
+            val disclosedClaims = matchResult.requestedClaims.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)
 
             val token = if (cred.format == "mso_mdoc") {
                 val credBytes = android.util.Base64.decode(
@@ -8849,6 +8765,27 @@ class SirosWallet private constructor(
         val deliveredStoreFailed: () -> Unit = {},
     )
 
+    private fun wmpCompletionCredentials(entries: List<kotlinx.serialization.json.JsonObject>): List<CredentialResult> =
+        entries.map { entry ->
+            fun member(name: String) = (entry[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            val raw = member("credential").orEmpty()
+            CredentialResult(
+                format = if ('.' in raw || '~' in raw) member("format") ?: "dc+sd-jwt" else "mso_mdoc",
+                credential = raw,
+                notificationId = member("notification_id"),
+            )
+        }
+
+    /** Runs the legacy issuance trust gate before any WMP storage or renewal side effect. */
+    private suspend fun refuseWmpUntrustedIssuance(flowId: String, credentials: List<CredentialResult>): Boolean {
+        if (credentials.isEmpty()) return false
+        val refusal = issuanceTrustRefusal(credentials, engineTrust = null) {
+            (mdocIssuanceTrustHook ?: ::mdocIssuanceTrust)(it)
+        } ?: return false
+        refuseUntrustedIssuance(flowId, credentials, engineTrust = null, refusal)
+        return true
+    }
+
     private suspend fun handleWmpIssuanceComplete(
         flowId: String,
         result: kotlinx.serialization.json.JsonObject,
@@ -8982,7 +8919,16 @@ class SirosWallet private constructor(
                         null
                     }
                     else -> {
-                        val integrity = verifyVctIntegrity(format, payload, flowOffer, activeVctmDocument)
+                        val authenticationRefusal = sdJwtIssuanceRefusal(
+                            credential,
+                            flowOffer?.credentialIssuerIdentifier,
+                            authorisedCredentialType(format),
+                        )
+                        val integrity = if (authenticationRefusal == null) {
+                            verifyVctIntegrity(format, payload, flowOffer, activeVctmDocument)
+                        } else {
+                            VctIntegrityCheck(reason = authenticationRefusal)
+                        }
                         if (integrity.reason != null) {
                             storeFailureReason = integrity.reason
                             null
@@ -9251,6 +9197,8 @@ class SirosWallet private constructor(
                     (entry["notification_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
                 }
                 val completion = result ?: kotlinx.serialization.json.buildJsonObject { }
+                val issuanceCredentials = wmpCompletionCredentials(entries)
+                if (refuseWmpUntrustedIssuance(flowId, issuanceCredentials)) return
                 // Issue #428: the attach's own rollback deletes the FAILING
                 // entry; the WHOLE batch goes with it (the legacy collector's
                 // deliveredStoreFailed semantics) - a credential whose
@@ -9323,6 +9271,8 @@ class SirosWallet private constructor(
                     )
                     return
                 }
+                val issuanceCredential = wmpCompletionCredentials(listOf(result))
+                if (refuseWmpUntrustedIssuance(flowId, issuanceCredential)) return
                 handleWmpIssuanceComplete(flowId, result, null, check.delivered)
                 return
             }
@@ -11642,6 +11592,9 @@ class SirosWallet private constructor(
         val claimsByCredentialId = matchResultByCredentialId.mapValues { (_, result) ->
             result.requestedClaims.mapNotNull { it.lastOrNull() }.distinct().toSet().ifEmpty { null }
         }
+        val consentClaimPathsByCredentialId = matchResultByCredentialId.mapValues { (_, result) ->
+            result.requestedClaims.map(org.siros.sdk.credentials.DisclosureClaimPath::encode).toSet()
+        }
         var matches = matchResultByCredentialId.map { (credentialId, result) ->
             org.siros.sdk.transport.wmp.openid4x.CredentialMatch(
                 credentialId = credentialId.toString(),
@@ -11718,7 +11671,7 @@ class SirosWallet private constructor(
             // This IS WMP's consent for this flow - see the no-dcql_query branch's identical comment above (including why
             // recordIfCurrent re-validates HERE rather than trusting requireLive's earlier, pre-suspension check).
             ticket.recordIfCurrent(ConsentRecord(matchResultByCredentialId.map { (credentialId, result) ->
-                ConsentedSelection(result.queryId, credentialId.toString(), claimsByCredentialId[credentialId])
+                ConsentedSelection(result.queryId, credentialId.toString(), consentClaimPathsByCredentialId[credentialId])
             }))
             return org.siros.sdk.transport.wmp.openid4x.MatchResult(matches = matches)
         }
@@ -12326,7 +12279,7 @@ class SirosWallet private constructor(
                     }
 
                     // Let the app filter further via user selection
-                    val selectedIds = if (listener != null) {
+                    val returnedSelections = if (listener != null) {
                         // trustResult was already computed and cached by
                         // handleWmpTrustEvaluation for this same flow, but
                         // this construction site never read it back - the
@@ -12343,7 +12296,8 @@ class SirosWallet private constructor(
                         // registry entry without ever cancelling it) - an orphaned, never-dismissed consent prompt
                         // (go-wallet-backend#502 follow-up, issue #345, round 4).
                         val selection = thisConnectionScope.async {
-                            listener.onCredentialSelectionRequired(
+                            requestConsentSelections(
+                                listener,
                                 PresentationRequest(
                                     verifierName = trustResultForFlow?.entityName,
                                     trustResult = trustResultForFlow,
@@ -12351,7 +12305,7 @@ class SirosWallet private constructor(
                                     candidates = candidates,
                                     credentialSets = dcqlOutput.credentialSets,
                                     satisfiableOptions = dcqlOutput.satisfiableOptions,
-                                )
+                                ),
                             )
                         }
                         selectionJobsByFlow[msg.flowId] = selection
@@ -12365,8 +12319,9 @@ class SirosWallet private constructor(
                             selectionJobsByFlow.remove(msg.flowId, selection)
                         }
                     } else {
-                        eligibleInstances(candidates).map { it.id }
+                        eligibleInstances(candidates).map { PresentationConsentSelection(it.id, null, null) }
                     }
+                    val selectedIds = returnedSelections.map { it.credentialId }.distinct()
 
                     // Order matters: a stale ticket means THIS WHOLE SESSION has moved on, so nothing below - including
                     // isFlowLost/endFlowLost, which assume msg.flowId still belongs to a live, current session - is safe to
@@ -12457,14 +12412,29 @@ class SirosWallet private constructor(
                     // (legacy match_request/match_response) transport - see ConsentRecord's doc comment. Empty/absent
                     // requestedClaims means the whole credential was consented (no DCQL claims array) - recorded as null, not
                     // an empty set (see ConsentedSelection's doc comment for why mdoc specifically needs that distinction).
-                    consentTicket.recordIfCurrent(ConsentRecord(selectedIds.mapNotNull { id ->
-                        allCreds.find { it.id == id }?.let { cred ->
-                            ConsentedSelection(
-                                resolvedMatchResultById[id]?.queryId,
-                                cred.id.toString(),
-                                resolvedMatchResultById[id]?.requestedClaims?.mapNotNull { it.lastOrNull() }?.distinct()?.toSet()?.ifEmpty { null },
-                            )
+                    consentTicket.recordIfCurrent(ConsentRecord(returnedSelections.map { returned ->
+                        val id = returned.credentialId
+                        val cred = allCreds.find { it.id == id }
+                            ?: throw WalletException("The selected credential is no longer stored")
+                        val resolved = resolvedMatchResultById[id]
+                        val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
+                            it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
+                        }) ?: throw WalletException("The consent selection names a query that was not offered")
+                        val finalPaths = if (returned.queryId == null) {
+                            if (dcqlQuery == null) null else matchResult?.requestedClaims
+                        } else {
+                            val requested = matchResult.requestedClaims.toSet()
+                            returned.claimPaths?.also { paths ->
+                                if (paths.any { it !in requested }) {
+                                    throw WalletException("The consent selection names a claim that was not requested")
+                                }
+                            }
                         }
+                        ConsentedSelection(
+                            matchResult?.queryId,
+                            cred.id.toString(),
+                            finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
+                        )
                     }))
                     val matches = selectedIds.mapNotNull { id ->
                         allCreds.find { it.id == id }?.let { cred ->
@@ -12954,6 +12924,10 @@ class SirosWallet private constructor(
                         return@forEachIndexed
                     }
                     verifyIssuedType(cred.format, cred.credential)?.let { reason ->
+                        storeFailureReason = reason
+                        return@forEachIndexed
+                    }
+                    sdJwtIssuanceRefusal(cred.credential, flowIssuerId, authorisedCredentialType(cred.format))?.let { reason ->
                         storeFailureReason = reason
                         return@forEachIndexed
                     }
@@ -14063,6 +14037,15 @@ class SirosWallet private constructor(
     /** Test seam: replaces [mdocIssuanceTrust] so a test can hold the trust check open. */
     internal var mdocIssuanceTrustHook: (suspend (CredentialResult) -> TrustResult?)? = null
 
+    /** Test seam for completion-path tests; production always uses authenticated issuer key resolution. */
+    internal var sdJwtIssuanceVerificationHook: (suspend (raw: String, expectedIssuer: String?, expectedVct: String?) -> String?)? = null
+
+    private suspend fun sdJwtIssuanceRefusal(raw: String, expectedIssuer: String?, expectedVct: String?): String? {
+        val hook = sdJwtIssuanceVerificationHook
+        return if (hook != null) hook(raw, expectedIssuer, expectedVct)
+        else SdJwtIssuerVerifier(::resolveIssuerSigningKey).refusal(raw, expectedIssuer, expectedVct)
+    }
+
     /** Decodes an issued `mso_mdoc` credential and evaluates its issuer; null if it cannot be verified. */
     private suspend fun mdocIssuanceTrust(credential: CredentialResult): TrustResult? {
         val parsed = try {
@@ -14070,6 +14053,10 @@ class SirosWallet private constructor(
             org.siros.sdk.credentials.mdoc.MdocCbor.parseStoredCredential(bytes)
         } catch (e: Exception) {
             Timber.w(e, "Issued mdoc credential could not be parsed for the issuer trust check")
+            return null
+        }
+        MdocValueDigestValidator.refusal(parsed)?.let {
+            Timber.w("Issued mdoc failed MSO value-digest validation: $it")
             return null
         }
         return verifyAndEvaluateIssuerTrust(parsed.issuerSigned.issuerAuth, parsed.docType)
@@ -14364,6 +14351,20 @@ class SirosWallet private constructor(
         }
     }
 
+    private suspend fun requestConsentSelections(
+        listener: WalletEventListener,
+        request: PresentationRequest,
+    ): List<PresentationConsentSelection> =
+        if (listener is ClaimAwareCredentialSelectionListener) {
+            listener.onCredentialSelectionRequiredWithClaims(request)
+        } else {
+            // Legacy id-only applications retain their original behavior. A
+            // claim-aware application returns the final paths explicitly.
+            listener.onCredentialSelectionRequired(request).map {
+                PresentationConsentSelection(credentialId = it, queryId = null, claimPaths = null)
+            }
+        }
+
     /**
      * Handle credential_selection step from the engine.
      *
@@ -14493,8 +14494,9 @@ class SirosWallet private constructor(
                     )
                     return@launch
                 }
-                val selectedIds = if (listener != null) {
-                    listener.onCredentialSelectionRequired(
+                val returnedSelections = if (listener != null) {
+                    requestConsentSelections(
+                        listener,
                         PresentationRequest(
                             verifierName = verifierName,
                             // Read only - do NOT remove. The later
@@ -14511,11 +14513,12 @@ class SirosWallet private constructor(
                             candidates = candidates,
                             credentialSets = credentialSets,
                             satisfiableOptions = satisfiableOptions,
-                        )
+                        ),
                     )
                 } else {
-                    eligible.map { it.id }
+                    eligible.map { PresentationConsentSelection(it.id, null, null) }
                 }
+                val selectedIds = returnedSelections.map { it.credentialId }.distinct()
 
                 // Order matters: a stale ticket means THIS WHOLE SESSION has moved on, so nothing below - including
                 // isFlowLost/endFlowLost, which assume flowId still belongs to a live, current session - is safe to act on
@@ -14639,32 +14642,28 @@ class SirosWallet private constructor(
                 // afterward): the selection THIS wallet answers that later
                 // sign_presentation from - keyed on this flow's id, exactly
                 // as the profile keys it.
-                val consentedSelections = mutableListOf<ConsentedSelection>()
-                for (id in selectedIds) {
-                    allCreds.find { it.id == id } ?: continue
-                    val matchResult = resolvedMatchResultById[id]
-                    // Each entry in requestedClaims is a full DCQL claim PATH
-                    // (e.g. ["eu.europa.ec.eudi.pid.1", "pairwise_pseudonym"] -
-                    // [namespace, elementIdentifier]) - only the last segment is
-                    // the actual disclosable element id. flatten() (the old,
-                    // wrong code here) merged every path segment together,
-                    // including the namespace, into one flat list - harmless for
-                    // the plain (non-ZK) signing path (MdocDeviceResponseBuilder's
-                    // namespace filter just silently ignores an extra string that
-                    // never matches a real elementIdentifier), but the native
-                    // Longfellow ZK prover validates every requested claim
-                    // strictly and throws ("attribute was not found in mdoc:
-                    // eu.europa.ec.eudi.pid.1") - confirmed live. Mirrors
-                    // handleDCAPIRequest's identical, already-correct
-                    // `mapNotNull { it.lastOrNull() }`.
-                    val requestedClaims = matchResult?.requestedClaims
-                        ?.mapNotNull { it.lastOrNull() }
-                        ?.distinct()
-                        ?: emptyList()
-                    // Empty requestedClaims means the whole credential was consented (no DCQL claims array, or a
-                    // non-DCQL match) - recorded as null, not an empty set: see ConsentedSelection's doc comment
-                    // for why the two are not interchangeable downstream (mdoc's signer in particular).
-                    consentedSelections += ConsentedSelection(matchResult?.queryId, id.toString(), requestedClaims.toSet().ifEmpty { null })
+                val consentedSelections = returnedSelections.map { returned ->
+                    val id = returned.credentialId
+                    allCreds.find { it.id == id } ?: throw WalletException("The selected credential is no longer stored")
+                    val resolved = resolvedMatchResultById[id]
+                    val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
+                        it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
+                    }) ?: throw WalletException("The consent selection names a query that was not offered")
+                    val finalPaths = if (returned.queryId == null) {
+                        if (dcqlQuery == null) null else matchResult.requestedClaims
+                    } else {
+                        val requested = matchResult.requestedClaims.toSet()
+                        returned.claimPaths?.also { paths ->
+                            if (paths.any { it !in requested }) {
+                                throw WalletException("The consent selection names a claim that was not requested")
+                            }
+                        }
+                    }
+                    ConsentedSelection(
+                        matchResult.queryId,
+                        id.toString(),
+                        finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
+                    )
                 }
                 // The action names only the queries it answers - the record
                 // keeps the credential picks to the wallet itself. A
@@ -14994,9 +14993,6 @@ class SirosWallet private constructor(
  * "valid", or a JWKS holding their own key. An issuer identifier is an HTTPS
  * URL to begin with, so this rejects nothing a well-formed deployment does.
  */
-/** How many redirects a third-party fetch will follow before giving up. */
-private const val MAX_PUBLIC_REDIRECTS = 5
-
 /**
  * Builds the [WscdSelectionPolicy] [SirosWallet] uses internally from
  * [config] and the two already-Context-free persistence interfaces
@@ -15028,7 +15024,8 @@ internal fun isPublicFetchAllowed(url: String): Boolean = runCatching {
     // Userinfo means nothing for an issuer's metadata or status list, and a
     // URL carrying it is the classic way to make a host look like one it is
     // not (`https://issuer.example@evil.example/`).
-    uri.scheme?.lowercase() == "https" && uri.userInfo == null && uri.host != null
+    uri.scheme?.lowercase() == "https" && uri.userInfo == null && uri.host != null &&
+        !org.siros.sdk.credentials.fetch.SafeDocumentFetcher.isIpLiteral(uri.host)
 }.getOrDefault(false)
 
 internal fun selectIssuerKey(

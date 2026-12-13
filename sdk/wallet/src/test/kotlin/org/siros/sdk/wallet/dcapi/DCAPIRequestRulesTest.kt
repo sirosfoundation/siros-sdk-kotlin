@@ -151,20 +151,13 @@ class DCAPIRequestRulesTest {
     // ---- gate for existing formats ----
 
     @Test
-    fun `OFF ignores expected_origins for an existing format`() {
-        parse(envelope(signed("dc+sd-jwt", """["https://other.example"]""")), ExpectedOriginsMode.OFF)
-        parse(envelope(signed("dc+sd-jwt", null)), ExpectedOriginsMode.OFF)
-        parse(envelope(signed("dc+sd-jwt", "[1]")), ExpectedOriginsMode.OFF)
-    }
-
-    @Test
-    fun `IF_PRESENT enforces expected_origins only when the member exists`() {
-        val mode = ExpectedOriginsMode.IF_PRESENT
-        parse(envelope(signed("dc+sd-jwt", null)), mode)
-        parse(envelope(signed("dc+sd-jwt", """["$origin"]""")), mode)
-        assertRefused(envelope(signed("dc+sd-jwt", """["https://other.example"]""")), mode)
-        assertRefused(envelope(signed("dc+sd-jwt", "[1]")), mode)
-        assertRefused(envelope(signed("dc+sd-jwt", "[]")), mode)
+    fun `every signed request is origin bound in every legacy mode`() {
+        for (mode in ExpectedOriginsMode.values()) {
+            assertRefused(envelope(signed("dc+sd-jwt", """["https://other.example"]""")), mode)
+            assertRefused(envelope(signed("dc+sd-jwt", null)), mode)
+            assertRefused(envelope(signed("dc+sd-jwt", "[1]")), mode)
+            parse(envelope(signed("dc+sd-jwt", """["$origin"]""")), mode)
+        }
     }
 
     @Test

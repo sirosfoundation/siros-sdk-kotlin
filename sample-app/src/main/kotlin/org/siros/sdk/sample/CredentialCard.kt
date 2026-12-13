@@ -80,18 +80,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.ImageLoader
 import coil.compose.SubcomposeAsyncImageContent
-import coil.decode.SvgDecoder
-import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.siros.sdk.credentials.CredentialInstance
 import org.siros.sdk.credentials.CredentialUtils
 import org.siros.sdk.credentials.CredentialWithInstances
@@ -310,15 +305,11 @@ fun CredentialCard(
             }
         }
         svgState = if (payload != null) {
-            SvgLoadState.Loaded(payload.svgBytes, payload.backgroundImageBytes)
+            SvgLoadState.Loaded(payload.pngBytes)
         } else {
             SvgLoadState.Failed
         }
     }
-    val svgImageLoader = remember(context) {
-        ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build()
-    }
-
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -337,23 +328,10 @@ fun CredentialCard(
         Box {
             when (val state = svgState) {
                 is SvgLoadState.Loaded -> {
-                    // The full-bleed background (if any) is decoded through Coil's
-                    // normal bitmap path, not svgImageLoader/AndroidSVG - see
-                    // extractFullBleedBackgroundImage's doc comment for why.
-                    if (state.backgroundImageBytes != null) {
-                        coil.compose.AsyncImage(
-                            model = state.backgroundImageBytes,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.FillBounds,
-                        )
-                    }
+                    // The SDK has already guarded and rasterized the template;
+                    // only these PNG pixels reach the image pipeline.
                     coil.compose.AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(state.svgBytes)
-                            .size(829, 504)
-                            .build(),
-                        imageLoader = svgImageLoader,
+                        model = state.pngBytes,
                         contentDescription = meta?.name ?: credential.format,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.FillBounds,
@@ -585,24 +563,11 @@ private sealed class SvgLoadState {
     data object NotApplicable : SvgLoadState()
     /** Fetch/substitute in progress - show a spinner, not the flat card. */
     data object Loading : SvgLoadState()
-    /**
-     * [svgBytes] is the (possibly image-stripped, see [extractFullBleedBackgroundImage])
-     * SVG markup; [backgroundImageBytes] is a full-bleed raster `<image>` pulled
-     * out of it to be decoded and drawn separately - confirmed via live
-     * hardware testing that coil-svg/AndroidSVG mis-renders a full-card
-     * embedded base64 `<image>` (a stable ~30%-down dark band that isn't
-     * present in the image's own pixel data, doesn't reproduce with inkscape
-     * on the exact same bytes, and doesn't reproduce at all on a
-     * template with no embedded `<image>`), so the raster background is
-     * decoded through Coil's normal (non-SVG) bitmap path instead and
-     * layered underneath the (now `<image>`-free) SVG's vector/text content.
-     */
-    data class Loaded(val svgBytes: ByteArray, val backgroundImageBytes: ByteArray?) : SvgLoadState()
+    /** Sanitizer-produced PNG pixels, never issuer-controlled SVG/XML. */
+    data class Loaded(val pngBytes: ByteArray) : SvgLoadState()
     /** Fetch or render failed - fall back to the flat card. */
     data object Failed : SvgLoadState()
 }
-
-private val svgHttpClient = OkHttpClient()
 
 /**
  * Fetch a VCTM SVG rendering template and substitute this credential's claim
@@ -618,7 +583,7 @@ private val svgHttpClient = OkHttpClient()
  * [SvgTemplateRenderer.substitute] only replaces claim-value text tokens, it
  * never touches the SVG's own styling).
  */
-private data class SvgRenderPayload(val svgBytes: ByteArray, val backgroundImageBytes: ByteArray?)
+private data class SvgRenderPayload(val pngBytes: ByteArray)
 
 /**
  * Process-lifetime cache of rendered card SVGs, keyed by everything that
@@ -648,24 +613,27 @@ private fun svgRenderCacheKey(
 private suspend fun fetchAndSubstituteSvg(credential: StoredCredential, templateUri: String, cardBackground: Color): SvgRenderPayload? {
     return try {
         withContext(Dispatchers.IO) {
+            val maxBytes = org.siros.sdk.credentials.logo.LogoSanitizer.MAX_DECODED_BYTES
             val svgText = if (templateUri.startsWith("data:")) {
                 decodeSvgDataUri(templateUri) ?: return@withContext null
             } else {
-                val request = Request.Builder().url(templateUri).build()
-                svgHttpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) null else response.body?.string()
-                } ?: return@withContext null
+                org.siros.sdk.credentials.fetch.SafeDocumentFetcher(maxBytes = maxBytes.toLong())
+                    .get(templateUri) ?: return@withContext null
             }
+            if (svgText.toByteArray(Charsets.UTF_8).size > maxBytes) return@withContext null
             val claims = CredentialUtils.extractClaims(credential)
             val substituted = SvgTemplateRenderer.substitute(svgText, claims)
+            if (substituted.toByteArray(Charsets.UTF_8).size > maxBytes) return@withContext null
             val viewBoxed = ensureSvgViewBox(substituted)
             val sized = ensureSvgImageHeight(viewBoxed)
             val corrected = correctSvgTextContrast(sized, cardBackground)
-            val (stripped, backgroundBytes) = extractFullBleedBackgroundImage(corrected)
-            if (backgroundBytes != null) {
-                Timber.i("CredentialCard ${credential.id}: extracted a full-bleed background <image> (${backgroundBytes.size} bytes) to render outside AndroidSVG")
+            val bytes = corrected.toByteArray(Charsets.UTF_8)
+            if (bytes.size > maxBytes) return@withContext null
+            when (val sanitized = org.siros.sdk.credentials.logo.LogoSanitizer.sanitizeBytes(bytes, "image/svg+xml")) {
+                is org.siros.sdk.credentials.logo.LogoResult.Accepted ->
+                    SvgRenderPayload((sanitized.logo as org.siros.sdk.credentials.logo.DisplayLogo.Image).png)
+                is org.siros.sdk.credentials.logo.LogoResult.Rejected -> null
             }
-            SvgRenderPayload(stripped.toByteArray(Charsets.UTF_8), backgroundBytes)
         }
     } catch (e: CancellationException) {
         // The composable left composition (e.g. user navigated away) - not a
@@ -840,18 +808,22 @@ internal fun credentialTypeBadge(typeId: String): String {
 }
 
 internal fun decodeSvgDataUri(uri: String): String? {
+    val maxBytes = org.siros.sdk.credentials.logo.LogoSanitizer.MAX_DECODED_BYTES
     val comma = uri.indexOf(',')
     if (comma < 0) return null
     val meta = uri.substring(0, comma)
     val payload = uri.substring(comma + 1)
+    if (meta.contains("base64") && payload.length > ((maxBytes + 2) / 3) * 4) return null
+    if (!meta.contains("base64") && payload.length > maxBytes * 3) return null
     return try {
-        if (meta.contains("base64")) {
-            java.util.Base64.getDecoder().decode(payload).toString(Charsets.UTF_8)
+        val bytes = if (meta.contains("base64")) {
+            java.util.Base64.getDecoder().decode(payload)
         } else {
-            java.net.URLDecoder.decode(payload, "UTF-8")
+            java.net.URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
         }
+        bytes.takeIf { it.size <= maxBytes }?.toString(Charsets.UTF_8)
     } catch (e: Exception) {
-        Timber.w(e, "Failed to decode data: URI SVG template")
+        Timber.w("Refusing malformed inline SVG template")
         null
     }
 }
@@ -1142,12 +1114,16 @@ internal fun extractFullBleedBackgroundImage(svg: String): Pair<String, ByteArra
     } ?: return svg to null
 
     val hrefMatch = SVG_IMAGE_DATA_HREF.find(match.value) ?: return svg to null
+    val encoded = hrefMatch.groupValues[3]
+    val maxBytes = org.siros.sdk.credentials.logo.LogoSanitizer.MAX_DECODED_BYTES
+    if (encoded.length > ((maxBytes + 2) / 3) * 4) return svg to null
     val bytes = try {
-        java.util.Base64.getDecoder().decode(hrefMatch.groupValues[3])
-    } catch (e: IllegalArgumentException) {
-        Timber.w(e, "Failed to decode embedded background <image> data URI")
+        java.util.Base64.getDecoder().decode(encoded)
+    } catch (_: IllegalArgumentException) {
+        Timber.w("Refusing malformed embedded background image")
         return svg to null
     }
+    if (bytes.size > maxBytes) return svg to null
     return svg.replaceRange(match.range, "") to bytes
 }
 

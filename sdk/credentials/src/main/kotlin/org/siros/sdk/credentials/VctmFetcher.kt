@@ -215,29 +215,16 @@ class VctmFetcher(
             } else {
                 fetchWithUrlConnection(url)
             }
-            body?.takeIf { parseVctm(it) != null }
+            body?.takeIf { it.toByteArray(Charsets.UTF_8).size <= org.siros.sdk.credentials.fetch.SafeDocumentFetcher.MAX_DOCUMENT_BYTES }
+                ?.takeIf { parseVctm(it) != null }
         } catch (e: Exception) {
             Timber.d(e, "VCTM fetch error from $url")
             null
         }
     }
 
-    private fun fetchWithUrlConnection(url: String): String? {
-        val connection = URI(url).toURL().openConnection() as java.net.HttpURLConnection
-        connection.requestMethod = "GET"
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 10_000
-        return try {
-            if (connection.responseCode != 200) {
-                Timber.d("VCTM fetch failed: ${connection.responseCode} from $url")
-                null
-            } else {
-                connection.inputStream.bufferedReader().use { it.readText() }
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private suspend fun fetchWithUrlConnection(url: String): String? =
+        org.siros.sdk.credentials.fetch.SafeDocumentFetcher().get(url)
 
     private fun resolveWellKnownUrl(vct: String): String? {
         return try {

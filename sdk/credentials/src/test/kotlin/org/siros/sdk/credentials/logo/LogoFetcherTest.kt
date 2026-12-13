@@ -64,7 +64,9 @@ class LogoFetcherTest {
         MockResponse().setBody(Buffer().write(bytes)).also { r -> type?.let { r.addHeader("Content-Type", it) } }
 
     private fun url(path: String = "/logo") = server.url(path).toString()
-    private fun load(f: LogoFetcher = LogoFetcher(client), u: String = url()) = runBlocking { f.load(u) }
+    private fun fetcher(client: OkHttpClient = this.client, timeoutMillis: Long = LogoFetcher.DEFAULT_TIMEOUT_MILLIS) =
+        LogoFetcher(client, timeoutMillis, allowNonPublicAddresses = true)
+    private fun load(f: LogoFetcher = fetcher(), u: String = url()) = runBlocking { f.load(u) }
 
     @Test
     fun `loads a png over https as a clean png`() {
@@ -81,10 +83,20 @@ class LogoFetcherTest {
     }
 
     @Test
-    fun `https to https redirect is followed`() {
+    fun `redirects are refused without requesting the target`() {
         server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", url("/real")))
         server.enqueue(body(png()))
-        assertTrue(load() is LogoLoad.Loaded)
+        assertEquals(LogoLoad.Rejected(LogoRejection.FetchRejected), load())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `production fetcher refuses a hostname resolving to loopback`() {
+        server.enqueue(body(png()))
+        val result = load(LogoFetcher(client))
+        assertTrue("private DNS must fail closed: $result", result !is LogoLoad.Loaded)
+        assertEquals(0, server.requestCount)
+        assertEquals(LogoLoad.Rejected(LogoRejection.InvalidUrl), load(LogoFetcher(client), "https://127.0.0.1/logo"))
     }
 
     @Test
@@ -95,12 +107,12 @@ class LogoFetcherTest {
     }
 
     @Test
-    fun `redirect carrying userinfo is refused`() {
+    fun `redirect carrying userinfo is never followed`() {
         server.enqueue(
             MockResponse().setResponseCode(302)
                 .addHeader("Location", "https://u:p@localhost:${server.port}/real"),
         )
-        assertEquals(LogoLoad.Rejected(LogoRejection.InvalidUrl), load())
+        assertEquals(LogoLoad.Rejected(LogoRejection.FetchRejected), load())
         assertEquals(1, server.requestCount)
     }
 
@@ -109,7 +121,7 @@ class LogoFetcherTest {
         server.enqueue(MockResponse().setResponseCode(404))
         assertEquals(LogoLoad.Rejected(LogoRejection.FetchRejected), load())
         server.enqueue(MockResponse().setResponseCode(503))
-        val f = LogoFetcher(client)
+        val f = fetcher(client)
         assertTrue(runBlocking { f.load(url("/flaky")) } is LogoLoad.Transient)
         server.enqueue(body(png()))
         assertTrue("a transient failure must not be cached", runBlocking { f.load(url("/flaky")) } is LogoLoad.Loaded)
@@ -134,7 +146,7 @@ class LogoFetcherTest {
     @Test
     fun `a stalled server times out as transient`() {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        assertTrue(load(LogoFetcher(client, timeoutMillis = 300)) is LogoLoad.Transient)
+        assertTrue(load(fetcher(client, timeoutMillis = 300)) is LogoLoad.Transient)
     }
 
     @Test
@@ -156,7 +168,7 @@ class LogoFetcherTest {
     @Test
     fun `concurrent loads of one url share a single request`() = runBlocking {
         server.enqueue(body(png()).setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS))
-        val f = LogoFetcher(client)
+        val f = fetcher(client)
         val a = async { f.load(url()) }
         val b = async { f.load(url()) }
         assertTrue(a.await() is LogoLoad.Loaded)
@@ -167,7 +179,7 @@ class LogoFetcherTest {
     @Test
     fun `cancelling the only waiter aborts the request and a later load starts afresh`() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        val f = LogoFetcher(client, timeoutMillis = 30_000)
+        val f = fetcher(client, timeoutMillis = 30_000)
         val first = async(kotlinx.coroutines.Dispatchers.Default) { f.load(url()) }
         // The request is on the wire (bounded wait, not a sleep).
         assertTrue(server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS) != null)
@@ -179,7 +191,7 @@ class LogoFetcherTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun `timeout is validated`() {
-        LogoFetcher(client, timeoutMillis = 0)
+        fetcher(client, timeoutMillis = 0)
     }
 
     @Test
@@ -193,7 +205,7 @@ class LogoFetcherTest {
             MockResponse().setBody(Buffer().write(ByteArray(4096))).addHeader("Content-Type", "image/png")
                 .throttleBody(1, 10, java.util.concurrent.TimeUnit.SECONDS),
         )
-        val f = LogoFetcher(listening, timeoutMillis = 60_000)
+        val f = fetcher(listening, timeoutMillis = 60_000)
         val waiter = async(kotlinx.coroutines.Dispatchers.Default) { f.load(url()) }
         assertTrue(server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS) != null)
         waiter.cancelAndJoin()
@@ -203,7 +215,7 @@ class LogoFetcherTest {
     @Test
     fun `a waiter cancelled while the lock is held still leaves, so a later load refetches`() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        val f = LogoFetcher(client, timeoutMillis = 60_000)
+        val f = fetcher(client, timeoutMillis = 60_000)
         val lockField = LogoFetcher::class.java.getDeclaredField("lock").apply { isAccessible = true }
         val lock = lockField.get(f) as kotlinx.coroutines.sync.Mutex
         val waiter = async(kotlinx.coroutines.Dispatchers.Default) { f.load(url()) }

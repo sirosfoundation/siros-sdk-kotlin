@@ -8,11 +8,10 @@ package org.siros.sdk.wallet
  *
  * [claims] null means the WHOLE credential was consented with no claim-level
  * restriction (a DCQL query with no `claims` array, or a non-DCQL match) -
- * distinct from an explicit, empty claim set. The distinction matters
- * downstream: some signers (mdoc) read an empty disclosed-claims list as
- * "disclose nothing", others (SD-JWT) read it as "disclose everything" -
- * callers must pass [claims] through as recorded, never normalize it to
- * empty.
+ * distinct from an explicit, empty claim set. Every signer reads an empty
+ * disclosed-claims list as "disclose nothing" and null as unrestricted.
+ * Structured paths are carried in `DisclosureClaimPath`'s lossless encoding;
+ * callers must pass [claims] through exactly as recorded.
  */
 internal data class ConsentedSelection(val queryId: String?, val credentialId: String, val claims: Set<String>?)
 

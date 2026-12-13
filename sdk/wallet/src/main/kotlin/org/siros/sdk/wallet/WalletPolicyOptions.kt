@@ -38,7 +38,7 @@ enum class SignedRequestRule {
  */
 data class WalletPolicyOptions(
     val nonDisclosure: NonDisclosureMode = NonDisclosureMode.DEFAULT,
-    val expectedOrigins: ExpectedOriginsMode = ExpectedOriginsMode.OFF,
+    val expectedOrigins: ExpectedOriginsMode = ExpectedOriginsMode.REQUIRED,
     val signedRequest: SignedRequestRule = SignedRequestRule.CIRCUIT_ZK_ONLY,
 ) {
     /**

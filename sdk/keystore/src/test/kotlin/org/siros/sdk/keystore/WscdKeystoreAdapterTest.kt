@@ -609,6 +609,29 @@ class WscdKeystoreAdapterTest {
     }
 
     @Test
+    fun signVpToken_preservesNullEmptyAndFilteredDisclosureSelection() = runTest {
+        val adapter = WscdKeystoreAdapter(createMultiKeyMockSigner())
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+        val issuerJwt = "eyJhbGciOiJFUzI1NiJ9.eyJ0ZXN0IjoxfQ.c2ln"
+        fun disclosure(name: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""["salt","$name","value"]""".toByteArray())
+        val givenName = disclosure("given_name")
+        val familyName = disclosure("family_name")
+        val credential = "$issuerJwt~$givenName~$familyName~"
+
+        val unrestricted = adapter.signVpToken(credential, null, "n", "aud", "key-a").split("~")
+        assertEquals(listOf(givenName, familyName), unrestricted.drop(1).dropLast(1))
+
+        val none = adapter.signVpToken(credential, emptyList(), "n", "aud", "key-a").split("~")
+        assertEquals("an explicitly empty selection emits only issuer JWT and KB-JWT", 2, none.size)
+        assertEquals(issuerJwt, none[0])
+        assertEquals(3, none[1].split(".").size)
+
+        val filtered = adapter.signVpToken(credential, listOf("given_name"), "n", "aud", "key-a").split("~")
+        assertEquals(listOf(givenName), filtered.drop(1).dropLast(1))
+    }
+
+    @Test
     fun signVpToken_withUnknownKid_throwsRatherThanSigningWithWrongKey() = runTest {
         val adapter = WscdKeystoreAdapter(createMultiKeyMockSigner())
         adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))

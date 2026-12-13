@@ -5525,8 +5525,23 @@ class SirosWalletTest {
     /** A bare IssuerSigned mdoc, base64url, signed with the fixture key (optionally tampered / without x5chain). */
     private fun signedMdoc(tamper: Boolean = false, withChain: Boolean = true, untaggedMso: Boolean = false): String {
         val docType = "org.iso.18013.5.1.mDL"
+        val item = com.upokecenter.cbor.CBORObject.NewMap().also {
+            it[com.upokecenter.cbor.CBORObject.FromObject("digestID")] = com.upokecenter.cbor.CBORObject.FromObject(0)
+            it[com.upokecenter.cbor.CBORObject.FromObject("random")] = com.upokecenter.cbor.CBORObject.FromObject(ByteArray(16))
+            it[com.upokecenter.cbor.CBORObject.FromObject("elementIdentifier")] = com.upokecenter.cbor.CBORObject.FromObject("family_name")
+            it[com.upokecenter.cbor.CBORObject.FromObject("elementValue")] = com.upokecenter.cbor.CBORObject.FromObject("Doe")
+        }
+        val tagged = com.upokecenter.cbor.CBORObject.FromObjectAndTag(item.EncodeToBytes(), 24)
         val mso = com.upokecenter.cbor.CBORObject.NewMap()
         mso[com.upokecenter.cbor.CBORObject.FromObject("docType")] = com.upokecenter.cbor.CBORObject.FromObject(docType)
+        mso[com.upokecenter.cbor.CBORObject.FromObject("digestAlgorithm")] = com.upokecenter.cbor.CBORObject.FromObject("SHA-256")
+        mso[com.upokecenter.cbor.CBORObject.FromObject("valueDigests")] = com.upokecenter.cbor.CBORObject.NewMap().also { values ->
+            values[com.upokecenter.cbor.CBORObject.FromObject("org.iso.18013.5.1")] = com.upokecenter.cbor.CBORObject.NewMap().also { digests ->
+                digests[com.upokecenter.cbor.CBORObject.FromObject(0)] = com.upokecenter.cbor.CBORObject.FromObject(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(tagged.EncodeToBytes()),
+                )
+            }
+        }
         val payload = if (untaggedMso) {
             com.upokecenter.cbor.CBORObject.FromObject(mso.EncodeToBytes()).EncodeToBytes()
         } else {
@@ -5556,13 +5571,6 @@ class SirosWalletTest {
             it.Add(com.upokecenter.cbor.CBORObject.FromObject(payload))
             it.Add(com.upokecenter.cbor.CBORObject.FromObject(signature))
         }
-        val item = com.upokecenter.cbor.CBORObject.NewMap().also {
-            it[com.upokecenter.cbor.CBORObject.FromObject("digestID")] = com.upokecenter.cbor.CBORObject.FromObject(0)
-            it[com.upokecenter.cbor.CBORObject.FromObject("random")] = com.upokecenter.cbor.CBORObject.FromObject(ByteArray(16))
-            it[com.upokecenter.cbor.CBORObject.FromObject("elementIdentifier")] = com.upokecenter.cbor.CBORObject.FromObject("family_name")
-            it[com.upokecenter.cbor.CBORObject.FromObject("elementValue")] = com.upokecenter.cbor.CBORObject.FromObject("Doe")
-        }
-        val tagged = com.upokecenter.cbor.CBORObject.FromObjectAndTag(item.EncodeToBytes(), 24)
         val ns = com.upokecenter.cbor.CBORObject.NewMap().also {
             it[com.upokecenter.cbor.CBORObject.FromObject("org.iso.18013.5.1")] =
                 com.upokecenter.cbor.CBORObject.NewArray().also { a -> a.Add(tagged) }
@@ -6594,6 +6602,32 @@ class SirosWalletTest {
         )
         advanceUntilIdle()
         assertEquals("https://issuer.example/", store.getAll().single().credentialIssuerIdentifier)
+    }
+
+    @Test
+    fun legacyCompletion_sdJwtAuthenticationRefusalPreventsStorage() = runTest(dispatcher) {
+        val completeFlow = MutableSharedFlow<FlowCompleteMessage>()
+        val store = FakeCredentialStore(mutableListOf())
+        mockEngineConstructor(flowComplete = completeFlow)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "u", displayName = "A")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "credentialStore" to store,
+            "keystore" to mockk<KeystoreManager>(relaxed = true),
+            "sessionStore" to mockk<SessionStore>(relaxed = true),
+            "apiClient" to mockk<BackendApiClient>(relaxed = true),
+        )
+        wallet.sdJwtIssuanceVerificationHook = { _, _, _ -> "forged issuer signature" }
+        invokeConnectEngine(wallet, "app-token")
+        advanceUntilIdle()
+        completeFlow.emit(FlowCompleteMessage(
+            flowId = "flow-forged-sd",
+            credentialIssuer = "https://issuer.example",
+            credentials = listOf(CredentialResult(format = "dc+sd-jwt", credential = NymTestCredentials.sdJwt(sscValues = emptyList()))),
+        ))
+        advanceUntilIdle()
+        assertTrue(store.getAll().isEmpty())
     }
 
     @Test
@@ -8056,7 +8090,7 @@ class SirosWalletTest {
             }
         })
 
-        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
         coVerify(exactly = 1) {
             keystore.signVpToken(
@@ -8283,7 +8317,7 @@ class SirosWalletTest {
             }
         })
 
-        wallet.handleDCAPIRequest(requestJson, origin = "https://real-caller-origin.example")
+        wallet.handleDCAPIRequest(requestJson, origin = "https://real-caller-origin.example", selectedCredentialIds = listOf(1L))
 
         assertEquals(listOf("https://real-caller-origin.example"), subjectIds)
     }
@@ -8331,7 +8365,7 @@ class SirosWalletTest {
                 put("response_mode", "dc_api")
             })
 
-            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
             coVerify(exactly = 1) {
                 keystore.signMdocPresentationForDCAPI(
@@ -8348,7 +8382,7 @@ class SirosWalletTest {
     }
 
     @Test
-    fun handleDCAPIRequest_credentialMatchesBothZkAndPlainQuery_usesFirstMatchForZkFlag() = runTest(dispatcher) {
+    fun handleDCAPIRequest_credentialMatchesBothZkAndPlainQuery_answersEachPickedQueryWithoutZkProof() = runTest(dispatcher) {
         // Regression test (found in review): a single stored mso_mdoc
         // credential can legitimately appear as a candidate under BOTH a
         // plain "mso_mdoc" query and an "mso_mdoc_zk" query in the same
@@ -8412,7 +8446,7 @@ class SirosWalletTest {
                 }
             })
 
-            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+            wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
             coVerify(exactly = 1) {
                 keystore.signMdocPresentationForDCAPI(
@@ -8455,6 +8489,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-unsigned", buildJsonObject { put("nonce", "n") }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         } catch (e: Throwable) {
             thrown = e
@@ -8495,6 +8530,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-unsigned", buildJsonObject { put("nonce", "n"); put("response_mode", "dc_api.jwt") }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         }
         assertEquals(org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.UNSUPPORTED_REQUEST, e.reason)
@@ -8509,6 +8545,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-unsigned", buildJsonObject { put("nonce", "n") }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         }
         assertEquals(org.siros.sdk.wallet.dcapi.DCAPIRefusalReason.SELECTED_CREDENTIAL_UNAVAILABLE, e.reason)
@@ -8554,7 +8591,7 @@ class SirosWalletTest {
             }
         })
 
-        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+        val result = wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
         val parsed = Json.parseToJsonElement(result.responseJson).jsonObject
         val jwe = parsed["data"]?.jsonObject?.get("response")?.jsonPrimitive?.content
@@ -8601,13 +8638,14 @@ class SirosWalletTest {
             .claim("client_id", "https://relying-party.example")
             .claim("nonce", "dc-nonce-signed")
             .claim("response_mode", "dc_api")
+            .claim("expected_origins", listOf("https://relying-party.example"))
             .build()
         val signedJwt = SignedJWT(header, claims)
         signedJwt.sign(ECDSASigner(verifierSigningKey))
 
         val requestJson = wrapDCAPIRequest("openid4vp-v1-signed", buildJsonObject { put("request", signedJwt.serialize()) })
 
-        wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example")
+        wallet.handleDCAPIRequest(requestJson, origin = "https://relying-party.example", selectedCredentialIds = listOf(1L))
 
         coVerify(exactly = 1) {
             keystore.signVpToken(any(), any(), nonce = "dc-nonce-signed", audience = "origin:https://relying-party.example")
@@ -8642,6 +8680,7 @@ class SirosWalletTest {
             wallet.handleDCAPIRequest(
                 wrapDCAPIRequest("openid4vp-v1-signed", buildJsonObject { put("request", signedJwt.serialize()) }),
                 origin = "https://relying-party.example",
+                selectedCredentialIds = listOf(1L),
             )
         } catch (e: Throwable) {
             thrown = e
@@ -12008,6 +12047,9 @@ class SirosWalletTest {
         }
     }
 
+    private fun acceptingSdJwtVerificationHook(): suspend (String, String?, String?) -> String? =
+        { _, _, _ -> null }
+
     internal fun newWallet(vararg fields: Pair<String, Any?>): SirosWallet {
         val wallet = allocateInstance(SirosWallet::class.java) as SirosWallet
         val values = fields.toMap(mutableMapOf())
@@ -12150,6 +12192,12 @@ class SirosWalletTest {
         }
         if ("credentialConsumptionPolicy" !in values) {
             values["credentialConsumptionPolicy"] = CredentialConsumptionPolicy.NEVER_CONSUME
+        }
+        if ("sdJwtIssuanceVerificationHook" !in values) {
+            // Most completion fixtures are deliberately unsigned synthetic JWTs.
+            // Dedicated verifier tests below exercise real signatures/digests;
+            // completion tests override this seam when asserting rejection.
+            values["sdJwtIssuanceVerificationHook"] = acceptingSdJwtVerificationHook()
         }
         values.forEach { (name, value) -> setField(wallet, name, value) }
         // allocateInstance bypasses property initializers entirely, so a
@@ -12852,7 +12900,7 @@ class SirosWalletTest {
         val fx = scaFixture()
         dcApiWallet(fx)
 
-        val result = fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com")
+        val result = fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L))
 
         val vp = Json.parseToJsonElement(result.responseJson).jsonObject["data"]!!.jsonObject["vp_token"]!!.jsonObject["pay"]!!.jsonArray.single().jsonPrimitive.content
         assertScaKbJwt(vp, "origin:https://shop.example.com", "dc-n", "dc_api")
@@ -12866,7 +12914,7 @@ class SirosWalletTest {
         val api = mockk<BackendApiClient>()
         setField(fx.wallet, "apiClient", api)
 
-        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com") }.exceptionOrNull() as TransactionDataError
+        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L)) }.exceptionOrNull() as TransactionDataError
 
         assertEquals(org.siros.sdk.credentials.TransactionDataReason.DISABLED, e.reason)
         coVerify(exactly = 0) { api.evaluateTrust(any()) }
@@ -12878,7 +12926,7 @@ class SirosWalletTest {
         val fx = scaFixture()
         fx.wallet.transactionConsentHandler = null
 
-        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com") }.exceptionOrNull() as TransactionDataError
+        val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L)) }.exceptionOrNull() as TransactionDataError
 
         assertEquals(org.siros.sdk.credentials.TransactionDataReason.DISABLED, e.reason)
     }
@@ -12888,7 +12936,7 @@ class SirosWalletTest {
         val fx = scaFixture()
         dcApiWallet(fx)
         for (bad in listOf("""["$scaRaw", 5]""", """{"a":1}""", """"x"""", "[]")) {
-            val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest(bad), "https://shop.example.com") }.exceptionOrNull() as TransactionDataError
+            val e = runCatching { fx.wallet.handleDCAPIRequest(dcApiRequest(bad), "https://shop.example.com", listOf(1L)) }.exceptionOrNull() as TransactionDataError
             assertEquals(bad, org.siros.sdk.credentials.TransactionDataReason.INVALID_ENTRY, e.reason)
         }
         assertEquals("every malformed request is logged, with no payload", 4, fx.log.items.size)
@@ -12904,7 +12952,7 @@ class SirosWalletTest {
             put("dcql_query", Json.parseToJsonElement("""{"credentials":[{"id":"pay","format":"dc+sd-jwt","meta":{"vct_values":["https://pay.example.com/card"]}}]}"""))
         })
 
-        val result = fx.wallet.handleDCAPIRequest(plain, "https://shop.example.com")
+        val result = fx.wallet.handleDCAPIRequest(plain, "https://shop.example.com", listOf(1L))
 
         val vp = Json.parseToJsonElement(result.responseJson).jsonObject["data"]!!.jsonObject["vp_token"]!!.jsonObject["pay"]!!.jsonArray.single().jsonPrimitive.content
         assertEquals(setOf("aud", "iat", "nonce", "sd_hash"), SignedJWT.parse(vp.split("~").last()).jwtClaimsSet.claims.keys)
@@ -12962,7 +13010,7 @@ class SirosWalletTest {
         dcApiWallet(fx)
         fx.wallet.transactionConsentHandler = TransactionConsentHandler { events += "consent"; true }
 
-        fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com")
+        fx.wallet.handleDCAPIRequest(dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com", listOf(1L))
 
         assertEquals(listOf("consent", "sign"), events)
     }
@@ -12977,6 +13025,7 @@ class SirosWalletTest {
         val result = fx.wallet.handleDCAPIRequest(
             dcApiRequest("""["$scaRaw"]"""), "https://shop.example.com",
             consentHandler = TransactionConsentHandler { seen += it; true },
+            selectedCredentialIds = listOf(1L),
         )
 
         assertEquals(1, seen.size)
@@ -13657,6 +13706,59 @@ class SirosWalletTest {
         val stored = store.getAll()
         assertEquals("both entries of the batch are stored", 2, stored.size)
         assertEquals(setOf(sd1, sd2), stored.map { it.raw }.toSet())
+    }
+
+    @Test
+    fun wmpFlowComplete_sdJwtAuthenticationRefusalPreventsStorage() = runTest(dispatcher) {
+        val store = FakeCredentialStore(mutableListOf())
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "u", displayName = "d", credentials = emptyList())),
+            "credentialStore" to store,
+            "keystore" to mockk<KeystoreManager>(relaxed = true),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "secretSeedAdvertised" to advertisedSelections(false),
+        )
+        wallet.sdJwtIssuanceVerificationHook = { _, _, _ -> "forged issuer signature" }
+        wallet.onWmpFlowCompleteForTest("flow-forged-sd", buildJsonObject {
+            put("format", JsonPrimitive("dc+sd-jwt"))
+            put("credential", JsonPrimitive(NymTestCredentials.sdJwt(sscValues = emptyList())))
+        })
+        assertTrue(store.getAll().isEmpty())
+    }
+
+    @Test
+    fun wmpFlowComplete_untrustedMdocIsRefusedBeforeSingleOrBatchStorage() = runTest(dispatcher) {
+        suspend fun assertRefused(payload: JsonObject) {
+            val store = FakeCredentialStore(mutableListOf())
+            val wallet = newWallet(
+                "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "u", displayName = "d", credentials = emptyList())),
+                "credentialStore" to store,
+                "keystore" to mockk<KeystoreManager>(relaxed = true),
+                "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+                "secretSeedAdvertised" to advertisedSelections(false),
+            )
+            wallet.mdocIssuanceTrustHook = { TrustResult(trusted = false, reason = "untrusted test issuer") }
+            wallet.onWmpFlowCompleteForTest("flow-untrusted-mdoc", payload)
+            assertTrue("an untrusted mdoc must never be stored", store.getAll().isEmpty())
+        }
+
+        assertRefused(buildJsonObject {
+            put("format", JsonPrimitive("mso_mdoc"))
+            put("credential", JsonPrimitive("bWQ"))
+            put("refresh_token", JsonPrimitive("must-not-be-captured"))
+        })
+        assertRefused(buildJsonObject {
+            putJsonArray("credentials") {
+                add(buildJsonObject {
+                    put("format", JsonPrimitive("dc+sd-jwt"))
+                    put("credential", JsonPrimitive(NymTestCredentials.sdJwt(sscValues = emptyList())))
+                })
+                add(buildJsonObject {
+                    put("format", JsonPrimitive("mso_mdoc"))
+                    put("credential", JsonPrimitive("bWQ"))
+                })
+            }
+        })
     }
 
     @Test
@@ -14991,6 +15093,104 @@ class SirosWalletTest {
         assertFalse(error.captured.contains("not.a.valid.jwe.value"))
         verify(exactly = 1) { listener.onFlowError("flow-d", any(), any()) }
         assertFalse("the issuance is over, so is its key", blind.holdsKey("flow-d"))
+    }
+
+    @Test
+    fun claimAwareConsent_deselectedClaimIsAbsentFromActualVp() = runTest(dispatcher) {
+        fun disclosure(name: String, value: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""["salt-$name","$name","$value"]""".toByteArray())
+        fun digest(segment: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(segment.toByteArray(Charsets.US_ASCII)),
+        )
+        val givenName = disclosure("given_name", "Alice")
+        val birthDate = disclosure("birth_date", "2000-01-01")
+        val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"vct":"urn:example:vct","_sd":["${digest(givenName)}","${digest(birthDate)}"],"_sd_alg":"sha-256"}""".toByteArray(),
+        )
+        val raw = "eyJhbGciOiJFUzI1NiJ9.$payload.c2ln~$givenName~$birthDate~"
+        val keystore = org.siros.sdk.keystore.JweKeystore()
+        keystore.unlock(ByteArray(32) { it.toByte() }, ByteArray(0), ByteArray(32), ByteArray(16))
+        val kid = keystore.generateKey()
+        val credential = StoredCredential(
+            id = 7L,
+            format = "dc+sd-jwt",
+            raw = raw,
+            kid = kid,
+            metadata = CredentialMetadata(name = "PID", vct = "urn:example:vct"),
+            batchId = 1L,
+            instanceId = 0,
+        )
+        val listener = object : WalletEventListener, ClaimAwareCredentialSelectionListener {
+            override suspend fun onCredentialSelectionRequired(request: PresentationRequest): List<Long> =
+                throw AssertionError("the legacy id-only callback must not replace the claim-aware answer")
+
+            override suspend fun onCredentialSelectionRequiredWithClaims(
+                request: PresentationRequest,
+            ): List<PresentationConsentSelection> = listOf(
+                PresentationConsentSelection(7L, "pid", setOf(listOf("given_name"))),
+            )
+        }
+        val matchFlow = MutableSharedFlow<MatchRequestMessage>()
+        val signFlow = MutableSharedFlow<SignRequestMessage>()
+        val engine = mockEngineConstructor(matchRequests = matchFlow, signRequests = signFlow)
+        every { engine.sendSignResponse(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "apiClient" to mockk<BackendApiClient>(relaxed = true),
+            "json" to Json { ignoreUnknownKeys = true },
+            "credentialStore" to FakeCredentialStore(mutableListOf(credential)),
+            "keystore" to keystore,
+            "eventListener" to listener,
+            "lastTrustResults" to mutableMapOf<String, TrustResult>(),
+            "_presentationHistory" to mutableListOf<PresentationRecord>(),
+        )
+        val dcql = Json.parseToJsonElement("""{"credentials":[{"id":"pid","format":"dc+sd-jwt","meta":{"vct_values":["urn:example:vct"]},"claims":[{"path":["given_name"]},{"path":["birth_date"]}]}]}""").jsonObject
+        assertEquals(listOf(7L), CredentialMatcher.matchDcql(dcql, listOf(credential)).queryResults.single().candidates.map { it.id })
+        invokeConnectEngine(wallet, "app-token")
+        advanceUntilIdle()
+        matchFlow.emit(MatchRequestMessage(
+            flowId = "flow-consent",
+            dcqlQuery = dcql,
+        ))
+        repeat(5) {
+            runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }
+            advanceUntilIdle()
+        }
+        verify(exactly = 1) {
+            engine.sendMatchResponse("flow-consent", match<List<CredentialMatch>> { it.isNotEmpty() }, any())
+        }
+        @Suppress("UNCHECKED_CAST")
+        val consentRecords = getField(wallet, "consentRecordsByFlow") as Map<String, ConsentRecord>
+        assertTrue("the claim-aware answer must be recorded before signing", consentRecords.containsKey("flow-consent"))
+        signFlow.emit(SignRequestMessage(
+            flowId = "flow-consent",
+            messageId = "msg-consent",
+            action = "sign_presentation",
+            params = SignRequestParams(
+                audience = "admin-audience",
+                nonce = "n",
+                verifiedRequest = org.siros.sdk.transport.VerifiedRequest(
+                    clientId = "client-id-1",
+                    clientIdScheme = "x509_san_dns",
+                    responseMode = "direct_post",
+                    responseUri = "https://verifier.example.com/response",
+                    signed = true,
+                    signatureVerification = "verified",
+                ),
+            ),
+        ))
+        repeat(5) {
+            runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }
+            advanceUntilIdle()
+        }
+
+        val vp = slot<String>()
+        verify(exactly = 1) { engine.sendSignResponse(flowId = "flow-consent", vpToken = capture(vp), messageId = "msg-consent") }
+        val disclosures = vp.captured.split("~").drop(1).dropLast(1)
+        assertEquals(listOf(givenName), disclosures)
+        assertFalse(vp.captured.contains(birthDate))
     }
 
     @Test

@@ -36,7 +36,7 @@ class MdocDeviceResponseBuilderTest {
     }
 
     /** Build a synthetic stored-credential envelope: DeviceResponseMdoc{documents:[{docType, issuerSigned}]}. */
-    private fun buildStoredCredential(): ByteArray {
+    private fun buildStoredCredential(otherElementIdentifier: String = "some_other_claim"): ByteArray {
         val familyNameItem = buildItem(0, "family_name", "Doe")
         val givenNameItem = buildItem(1, "given_name", "Jane")
         val issueDateItem = buildItem(2, "issue_date", "2020-01-01")
@@ -46,7 +46,7 @@ class MdocDeviceResponseBuilderTest {
         mdlNamespace.Add(givenNameItem)
         mdlNamespace.Add(issueDateItem)
 
-        val otherNamespaceItem = buildItem(0, "some_other_claim", "value")
+        val otherNamespaceItem = buildItem(0, otherElementIdentifier, "value")
         val otherNamespace = CBORObject.NewArray()
         otherNamespace.Add(otherNamespaceItem)
 
@@ -135,6 +135,23 @@ class MdocDeviceResponseBuilderTest {
 
         // Signer must have been invoked with a real Sig_structure, not garbage.
         assertTrue(signedBytes != null && signedBytes!!.isNotEmpty())
+    }
+
+    @Test
+    fun build_fullPathSelection_doesNotDiscloseSameNamedClaimFromAnotherNamespace() = runTest {
+        val builder = MdocDeviceResponseBuilder(buildStoredCredential(otherElementIdentifier = "given_name"), algorithm = "ES256")
+        val response = builder.build(
+            nonce = "n",
+            audience = "aud",
+            responseUri = "https://verifier.example.com/response",
+            verifierJwkThumbprint = null,
+            disclosedClaims = listOf(org.siros.sdk.credentials.DisclosureClaimPath.encode(listOf(namespace, "given_name"))),
+            signer = { ByteArray(64) },
+        )
+
+        val nameSpaces = CBORObject.DecodeFromBytes(response)["documents"][0]["issuerSigned"]["nameSpaces"]
+        assertEquals(1, nameSpaces[CBORObject.FromObject(namespace)].size())
+        assertNull("the foreign namespace's same-named element must stay undisclosed", nameSpaces[CBORObject.FromObject("com.example.other")])
     }
 
     @Test
