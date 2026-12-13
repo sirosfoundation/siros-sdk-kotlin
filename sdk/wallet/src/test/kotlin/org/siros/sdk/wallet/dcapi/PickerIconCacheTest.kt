@@ -135,9 +135,12 @@ class PickerIconCacheTest {
     }
 
     @Test
-    fun `only http, https and data schemes are fetched`() {
+    fun `only public https and data schemes are fetched`() {
         assertNull(PickerIconCache.downloadWithUrlConnection("file:///etc/passwd"))
         assertNull(PickerIconCache.downloadWithUrlConnection("ftp://example.com/logo.png"))
+        assertNull(PickerIconCache.downloadWithUrlConnection("http://example.com/logo.png"))
+        assertNull(PickerIconCache.downloadWithUrlConnection("https://127.0.0.1/logo.png"))
+        assertNull(PickerIconCache.downloadWithUrlConnection("https://169.254.169.254/latest/meta-data"))
         assertNull(PickerIconCache.downloadWithUrlConnection("not a url at all"))
     }
 }

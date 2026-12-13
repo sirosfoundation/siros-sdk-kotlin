@@ -14,8 +14,6 @@ import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
 import java.security.MessageDigest
 
 /**
@@ -44,8 +42,8 @@ import java.security.MessageDigest
  *
  * ### Download limits
  *
- * `http(s)` and `data:` URIs only. Connect/read timeouts of
- * [TIMEOUT_MILLIS]; bodies over [MAX_DOWNLOAD_BYTES] are abandoned (a logo
+ * Public HTTPS and `data:` URIs only; redirects and private addresses are refused.
+ * A total timeout of [TIMEOUT_MILLIS]; bodies over [MAX_DOWNLOAD_BYTES] are abandoned (a logo
  * that large is a mistake, and the picker will show it at 64 px anyway).
  *
  * @param dir where icons live; tests pass a temp directory.
@@ -238,45 +236,11 @@ class PickerIconCache(
          */
         fun downloadWithUrlConnection(url: String): ByteArray? {
             if (url.startsWith("data:", ignoreCase = true)) return decodeDataUri(url)
-            val uri = try {
-                URI(url)
-            } catch (_: Exception) {
-                return null
-            }
-            if (uri.scheme?.lowercase() !in setOf("http", "https")) return null
-            val connection = uri.toURL().openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = TIMEOUT_MILLIS
-            connection.readTimeout = TIMEOUT_MILLIS
-            connection.instanceFollowRedirects = true
-            return try {
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                    Timber.d("PickerIconCache: HTTP ${connection.responseCode} from $url")
-                    return null
-                }
-                val declared = connection.contentLengthLong
-                if (declared > MAX_DOWNLOAD_BYTES) {
-                    Timber.d("PickerIconCache: $url declares $declared bytes, over the cap")
-                    return null
-                }
-                connection.inputStream.use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buffer = ByteArray(16 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        if (total > MAX_DOWNLOAD_BYTES) {
-                            Timber.d("PickerIconCache: $url exceeded the download cap mid-stream")
-                            return null
-                        }
-                        out.write(buffer, 0, read)
-                    }
-                    out.toByteArray()
-                }
-            } finally {
-                connection.disconnect()
+            return kotlinx.coroutines.runBlocking {
+                org.siros.sdk.credentials.fetch.SafeDocumentFetcher(
+                    maxBytes = MAX_DOWNLOAD_BYTES,
+                    timeoutMillis = TIMEOUT_MILLIS.toLong(),
+                ).getBytes(url)
             }
         }
 

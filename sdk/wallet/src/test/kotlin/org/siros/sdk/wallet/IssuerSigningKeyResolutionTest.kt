@@ -76,6 +76,9 @@ class IssuerSigningKeyResolutionTest {
         assertFalse(isPublicFetchAllowed("HTTP://issuer.example/statuslists/1"))
         assertFalse(isPublicFetchAllowed("ftp://issuer.example/statuslists/1"))
         assertFalse(isPublicFetchAllowed("file:///etc/passwd"))
+        assertFalse(isPublicFetchAllowed("https://127.0.0.1/status"))
+        assertFalse(isPublicFetchAllowed("https://169.254.169.254/latest/meta-data"))
+        assertFalse(isPublicFetchAllowed("https://[::1]/status"))
         assertFalse(isPublicFetchAllowed("not a url at all"))
         assertFalse(isPublicFetchAllowed(""))
     }
