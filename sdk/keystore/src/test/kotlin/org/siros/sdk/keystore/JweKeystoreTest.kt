@@ -453,6 +453,30 @@ class JweKeystoreTest {
     }
 
     @Test
+    fun signVpToken_preservesNullEmptyAndFilteredDisclosureSelection() = runTest {
+        val keystore = JweKeystore()
+        keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+        keystore.generateKey()
+        val issuerJwt = "eyJhbGciOiJFUzI1NiJ9.eyJ0ZXN0IjoxfQ.c2ln"
+        fun disclosure(name: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""["salt","$name","value"]""".toByteArray())
+        val givenName = disclosure("given_name")
+        val familyName = disclosure("family_name")
+        val credential = "$issuerJwt~$givenName~$familyName~"
+
+        val unrestricted = keystore.signVpToken(credential, null, "n", "aud").split("~")
+        assertEquals(listOf(givenName, familyName), unrestricted.drop(1).dropLast(1))
+
+        val none = keystore.signVpToken(credential, emptyList(), "n", "aud").split("~")
+        assertEquals("an explicitly empty selection emits only issuer JWT and KB-JWT", 2, none.size)
+        assertEquals(issuerJwt, none[0])
+        assertEquals(3, none[1].split(".").size)
+
+        val filtered = keystore.signVpToken(credential, listOf("given_name"), "n", "aud").split("~")
+        assertEquals(listOf(givenName), filtered.drop(1).dropLast(1))
+    }
+
+    @Test
     fun signVpToken_sd_hash_is_computed_correctly() = runTest {
         val keystore = JweKeystore()
         keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
