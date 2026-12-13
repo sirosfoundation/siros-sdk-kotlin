@@ -54,8 +54,34 @@ import androidx.compose.ui.platform.LocalContext
 import org.siros.sdk.credentials.CredentialConsumptionPolicy
 import org.siros.sdk.credentials.CredentialMatcher
 import org.siros.sdk.credentials.CredentialUtils
+import org.siros.sdk.credentials.DisclosureClaimPath
 import org.siros.sdk.credentials.PresentationRecord
+import org.siros.sdk.credentials.StoredCredential
+import org.siros.sdk.wallet.PresentationConsentSelection
 import org.siros.sdk.wallet.PresentationRequest
+
+internal fun claimSelectionKey(queryId: String, path: List<String>): String =
+    "$queryId:${DisclosureClaimPath.encode(path)}"
+
+/** The exact consent answer passed to the SDK; no original-DCQL reconstruction. */
+internal fun finalConsentSelections(
+    activeResults: List<CredentialMatcher.MatchResult>,
+    eligibleByQuery: List<Pair<CredentialMatcher.MatchResult, List<StoredCredential>>>,
+    claimSelections: Map<String, Boolean>,
+): List<PresentationConsentSelection> {
+    val activeIds = activeResults.map { it.queryId }.toSet()
+    return eligibleByQuery.filter { (result, _) -> result.queryId in activeIds }.flatMap { (result, credentials) ->
+        credentials.map { credential ->
+            PresentationConsentSelection(
+                credentialId = credential.id,
+                queryId = result.queryId,
+                claimPaths = result.requestedClaims.filter { path ->
+                    claimSelections[claimSelectionKey(result.queryId, path)] == true
+                }.toSet(),
+            )
+        }
+    }.distinctBy { it.queryId to it.credentialId }
+}
 
 /**
  * Multi-step presentation consent screen with selective disclosure.
@@ -78,7 +104,7 @@ import org.siros.sdk.wallet.PresentationRequest
 @Composable
 fun PresentationConsentScreen(
     request: PresentationRequest,
-    onAccept: (List<Long>) -> Unit,
+    onAccept: (List<PresentationConsentSelection>) -> Unit,
     onDecline: () -> Unit,
     // Where a bridged entry lands: SELECT (the claim-selection step - where
     // the actual information lives). Default: the screen's own start (the
@@ -177,9 +203,10 @@ fun PresentationConsentScreen(
             val cred = matchResult.candidates.firstOrNull()
             val claimMetaMap = cred?.metadata?.claims
                 ?.associateBy { it.path.joinToString(".") } ?: emptyMap()
-            matchResult.requestedClaims.flatten().distinct().forEach { claim ->
-                val meta = claimMetaMap[claim]
-                val key = "${matchResult.queryId}:$claim"
+            matchResult.requestedClaims.distinct().forEach { path ->
+                val claim = path.lastOrNull() ?: return@forEach
+                val meta = claimMetaMap[path.joinToString(".")]
+                val key = claimSelectionKey(matchResult.queryId, path)
                 val isRequired = meta?.mandatory == true || meta?.sd == "always"
                 claimSelections[key] = isRequired || meta?.sd != "never"
             }
@@ -282,13 +309,7 @@ fun PresentationConsentScreen(
                 } else {
                     Button(
                         onClick = {
-                            onAccept(
-                                eligibleByQuery
-                                    .filter { (mr, _) -> mr.queryId in activeQueryIds }
-                                    .flatMap { it.second }
-                                    .map { it.id }
-                                    .distinct(),
-                            )
+                            onAccept(finalConsentSelections(activeResults, eligibleByQuery, claimSelections))
                         },
                         enabled = exhaustedQueryIds.isEmpty() && allGroupsChosen,
                         modifier = Modifier.weight(1f),
@@ -676,7 +697,7 @@ private fun ClaimSelectionStep(
     val cred = grouped?.credential
     val claimMetaMap = cred?.metadata?.claims
         ?.associateBy { it.path.joinToString(".") } ?: emptyMap()
-    val claims = matchResult.requestedClaims.flatten().distinct()
+    val claims = matchResult.requestedClaims.distinct()
 
     Column(
         modifier = Modifier
@@ -701,9 +722,10 @@ private fun ClaimSelectionStep(
         Spacer(modifier = Modifier.height(8.dp))
 
         // Claim toggles
-        claims.forEach { claim ->
-            val key = "${matchResult.queryId}:$claim"
-            val meta = claimMetaMap[claim]
+        claims.forEach { path ->
+            val claim = path.lastOrNull() ?: return@forEach
+            val key = claimSelectionKey(matchResult.queryId, path)
+            val meta = claimMetaMap[path.joinToString(".")]
             val isRequired = meta?.mandatory == true || meta?.sd == "always"
             val isDisclosed = claimSelections[key] ?: true
 
@@ -890,8 +912,9 @@ private fun SummaryStep(
             val cred = grouped.credential
             val claimMetaMap = cred.metadata?.claims
                 ?.associateBy { it.path.joinToString(".") } ?: emptyMap()
-            val disclosedClaims = matchResult.requestedClaims.flatten().distinct()
-                .filter { claimSelections["${matchResult.queryId}:$it"] == true }
+            val disclosedClaims = matchResult.requestedClaims.distinct()
+                .filter { claimSelections[claimSelectionKey(matchResult.queryId, it)] == true }
+                .map { it.last() }
 
             CredentialCard(
                 credential = cred,

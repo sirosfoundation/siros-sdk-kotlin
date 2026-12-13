@@ -15000,6 +15000,104 @@ class SirosWalletTest {
     }
 
     @Test
+    fun claimAwareConsent_deselectedClaimIsAbsentFromActualVp() = runTest(dispatcher) {
+        fun disclosure(name: String, value: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""["salt-$name","$name","$value"]""".toByteArray())
+        fun digest(segment: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(segment.toByteArray(Charsets.US_ASCII)),
+        )
+        val givenName = disclosure("given_name", "Alice")
+        val birthDate = disclosure("birth_date", "2000-01-01")
+        val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"vct":"urn:example:vct","_sd":["${digest(givenName)}","${digest(birthDate)}"],"_sd_alg":"sha-256"}""".toByteArray(),
+        )
+        val raw = "eyJhbGciOiJFUzI1NiJ9.$payload.c2ln~$givenName~$birthDate~"
+        val keystore = org.siros.sdk.keystore.JweKeystore()
+        keystore.unlock(ByteArray(32) { it.toByte() }, ByteArray(0), ByteArray(32), ByteArray(16))
+        val kid = keystore.generateKey()
+        val credential = StoredCredential(
+            id = 7L,
+            format = "dc+sd-jwt",
+            raw = raw,
+            kid = kid,
+            metadata = CredentialMetadata(name = "PID", vct = "urn:example:vct"),
+            batchId = 1L,
+            instanceId = 0,
+        )
+        val listener = object : WalletEventListener, ClaimAwareCredentialSelectionListener {
+            override suspend fun onCredentialSelectionRequired(request: PresentationRequest): List<Long> =
+                throw AssertionError("the legacy id-only callback must not replace the claim-aware answer")
+
+            override suspend fun onCredentialSelectionRequiredWithClaims(
+                request: PresentationRequest,
+            ): List<PresentationConsentSelection> = listOf(
+                PresentationConsentSelection(7L, "pid", setOf(listOf("given_name"))),
+            )
+        }
+        val matchFlow = MutableSharedFlow<MatchRequestMessage>()
+        val signFlow = MutableSharedFlow<SignRequestMessage>()
+        val engine = mockEngineConstructor(matchRequests = matchFlow, signRequests = signFlow)
+        every { engine.sendSignResponse(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } just runs
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "apiClient" to mockk<BackendApiClient>(relaxed = true),
+            "json" to Json { ignoreUnknownKeys = true },
+            "credentialStore" to FakeCredentialStore(mutableListOf(credential)),
+            "keystore" to keystore,
+            "eventListener" to listener,
+            "lastTrustResults" to mutableMapOf<String, TrustResult>(),
+            "_presentationHistory" to mutableListOf<PresentationRecord>(),
+        )
+        val dcql = Json.parseToJsonElement("""{"credentials":[{"id":"pid","format":"dc+sd-jwt","meta":{"vct_values":["urn:example:vct"]},"claims":[{"path":["given_name"]},{"path":["birth_date"]}]}]}""").jsonObject
+        assertEquals(listOf(7L), CredentialMatcher.matchDcql(dcql, listOf(credential)).queryResults.single().candidates.map { it.id })
+        invokeConnectEngine(wallet, "app-token")
+        advanceUntilIdle()
+        matchFlow.emit(MatchRequestMessage(
+            flowId = "flow-consent",
+            dcqlQuery = dcql,
+        ))
+        repeat(5) {
+            runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }
+            advanceUntilIdle()
+        }
+        verify(exactly = 1) {
+            engine.sendMatchResponse("flow-consent", match<List<CredentialMatch>> { it.isNotEmpty() }, any())
+        }
+        @Suppress("UNCHECKED_CAST")
+        val consentRecords = getField(wallet, "consentRecordsByFlow") as Map<String, ConsentRecord>
+        assertTrue("the claim-aware answer must be recorded before signing", consentRecords.containsKey("flow-consent"))
+        signFlow.emit(SignRequestMessage(
+            flowId = "flow-consent",
+            messageId = "msg-consent",
+            action = "sign_presentation",
+            params = SignRequestParams(
+                audience = "admin-audience",
+                nonce = "n",
+                verifiedRequest = org.siros.sdk.transport.VerifiedRequest(
+                    clientId = "client-id-1",
+                    clientIdScheme = "x509_san_dns",
+                    responseMode = "direct_post",
+                    responseUri = "https://verifier.example.com/response",
+                    signed = true,
+                    signatureVerification = "verified",
+                ),
+            ),
+        ))
+        repeat(5) {
+            runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }
+            advanceUntilIdle()
+        }
+
+        val vp = slot<String>()
+        verify(exactly = 1) { engine.sendSignResponse(flowId = "flow-consent", vpToken = capture(vp), messageId = "msg-consent") }
+        val disclosures = vp.captured.split("~").drop(1).dropLast(1)
+        assertEquals(listOf(givenName), disclosures)
+        assertFalse(vp.captured.contains(birthDate))
+    }
+
+    @Test
     fun legacySignPresentation_refusesWhenCredentialsToIncludeAsksForMoreThanWasConsented() = runTest(dispatcher) {
         // Defence in depth (go-wallet-backend#502): credentials_to_include round-trips from this wallet's OWN "consent" flow
         // action - a buggy or compromised engine could instead ask to disclose more than the user actually consented to.

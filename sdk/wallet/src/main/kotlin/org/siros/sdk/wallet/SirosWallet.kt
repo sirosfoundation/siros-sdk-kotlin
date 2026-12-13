@@ -12315,7 +12315,7 @@ class SirosWallet private constructor(
                     }
 
                     // Let the app filter further via user selection
-                    val selectedIds = if (listener != null) {
+                    val returnedSelections = if (listener != null) {
                         // trustResult was already computed and cached by
                         // handleWmpTrustEvaluation for this same flow, but
                         // this construction site never read it back - the
@@ -12332,7 +12332,8 @@ class SirosWallet private constructor(
                         // registry entry without ever cancelling it) - an orphaned, never-dismissed consent prompt
                         // (go-wallet-backend#502 follow-up, issue #345, round 4).
                         val selection = thisConnectionScope.async {
-                            listener.onCredentialSelectionRequired(
+                            requestConsentSelections(
+                                listener,
                                 PresentationRequest(
                                     verifierName = trustResultForFlow?.entityName,
                                     trustResult = trustResultForFlow,
@@ -12340,7 +12341,7 @@ class SirosWallet private constructor(
                                     candidates = candidates,
                                     credentialSets = dcqlOutput.credentialSets,
                                     satisfiableOptions = dcqlOutput.satisfiableOptions,
-                                )
+                                ),
                             )
                         }
                         selectionJobsByFlow[msg.flowId] = selection
@@ -12354,8 +12355,9 @@ class SirosWallet private constructor(
                             selectionJobsByFlow.remove(msg.flowId, selection)
                         }
                     } else {
-                        eligibleInstances(candidates).map { it.id }
+                        eligibleInstances(candidates).map { PresentationConsentSelection(it.id, null, null) }
                     }
+                    val selectedIds = returnedSelections.map { it.credentialId }.distinct()
 
                     // Order matters: a stale ticket means THIS WHOLE SESSION has moved on, so nothing below - including
                     // isFlowLost/endFlowLost, which assume msg.flowId still belongs to a live, current session - is safe to
@@ -12446,15 +12448,29 @@ class SirosWallet private constructor(
                     // (legacy match_request/match_response) transport - see ConsentRecord's doc comment. Empty/absent
                     // requestedClaims means the whole credential was consented (no DCQL claims array) - recorded as null, not
                     // an empty set (see ConsentedSelection's doc comment for why mdoc specifically needs that distinction).
-                    consentTicket.recordIfCurrent(ConsentRecord(selectedIds.mapNotNull { id ->
-                        allCreds.find { it.id == id }?.let { cred ->
-                            ConsentedSelection(
-                                resolvedMatchResultById[id]?.queryId,
-                                cred.id.toString(),
-                                if (dcqlQuery == null) null else resolvedMatchResultById[id]?.requestedClaims
-                                    ?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.distinct()?.toSet(),
-                            )
+                    consentTicket.recordIfCurrent(ConsentRecord(returnedSelections.map { returned ->
+                        val id = returned.credentialId
+                        val cred = allCreds.find { it.id == id }
+                            ?: throw WalletException("The selected credential is no longer stored")
+                        val resolved = resolvedMatchResultById[id]
+                        val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
+                            it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
+                        }) ?: throw WalletException("The consent selection names a query that was not offered")
+                        val finalPaths = if (returned.queryId == null) {
+                            if (dcqlQuery == null) null else matchResult?.requestedClaims
+                        } else {
+                            val requested = matchResult.requestedClaims.toSet()
+                            returned.claimPaths?.also { paths ->
+                                if (paths.any { it !in requested }) {
+                                    throw WalletException("The consent selection names a claim that was not requested")
+                                }
+                            }
                         }
+                        ConsentedSelection(
+                            matchResult?.queryId,
+                            cred.id.toString(),
+                            finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
+                        )
                     }))
                     val matches = selectedIds.mapNotNull { id ->
                         allCreds.find { it.id == id }?.let { cred ->
@@ -14354,6 +14370,20 @@ class SirosWallet private constructor(
         }
     }
 
+    private suspend fun requestConsentSelections(
+        listener: WalletEventListener,
+        request: PresentationRequest,
+    ): List<PresentationConsentSelection> =
+        if (listener is ClaimAwareCredentialSelectionListener) {
+            listener.onCredentialSelectionRequiredWithClaims(request)
+        } else {
+            // Legacy id-only applications retain their original behavior. A
+            // claim-aware application returns the final paths explicitly.
+            listener.onCredentialSelectionRequired(request).map {
+                PresentationConsentSelection(credentialId = it, queryId = null, claimPaths = null)
+            }
+        }
+
     /**
      * Handle credential_selection step from the engine.
      *
@@ -14483,8 +14513,9 @@ class SirosWallet private constructor(
                     )
                     return@launch
                 }
-                val selectedIds = if (listener != null) {
-                    listener.onCredentialSelectionRequired(
+                val returnedSelections = if (listener != null) {
+                    requestConsentSelections(
+                        listener,
                         PresentationRequest(
                             verifierName = verifierName,
                             // Read only - do NOT remove. The later
@@ -14501,11 +14532,12 @@ class SirosWallet private constructor(
                             candidates = candidates,
                             credentialSets = credentialSets,
                             satisfiableOptions = satisfiableOptions,
-                        )
+                        ),
                     )
                 } else {
-                    eligible.map { it.id }
+                    eligible.map { PresentationConsentSelection(it.id, null, null) }
                 }
+                val selectedIds = returnedSelections.map { it.credentialId }.distinct()
 
                 // Order matters: a stale ticket means THIS WHOLE SESSION has moved on, so nothing below - including
                 // isFlowLost/endFlowLost, which assume flowId still belongs to a live, current session - is safe to act on
@@ -14629,35 +14661,27 @@ class SirosWallet private constructor(
                 // afterward): the selection THIS wallet answers that later
                 // sign_presentation from - keyed on this flow's id, exactly
                 // as the profile keys it.
-                val consentedSelections = mutableListOf<ConsentedSelection>()
-                for (id in selectedIds) {
-                    allCreds.find { it.id == id } ?: continue
-                    val matchResult = resolvedMatchResultById[id]
-                    // Each entry in requestedClaims is a full DCQL claim PATH
-                    // (e.g. ["eu.europa.ec.eudi.pid.1", "pairwise_pseudonym"] -
-                    // [namespace, elementIdentifier]) - only the last segment is
-                    // the actual disclosable element id. flatten() (the old,
-                    // wrong code here) merged every path segment together,
-                    // including the namespace, into one flat list - harmless for
-                    // the plain (non-ZK) signing path (MdocDeviceResponseBuilder's
-                    // namespace filter just silently ignores an extra string that
-                    // never matches a real elementIdentifier), but the native
-                    // Longfellow ZK prover validates every requested claim
-                    // strictly and throws ("attribute was not found in mdoc:
-                    // eu.europa.ec.eudi.pid.1") - confirmed live. Mirrors
-                    // handleDCAPIRequest's identical, already-correct
-                    // `mapNotNull { it.lastOrNull() }`.
-                    val requestedClaims = matchResult?.requestedClaims
-                        ?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)
-                        ?.distinct()
-                        ?: emptyList()
-                    // Empty requestedClaims means the whole credential was consented (no DCQL claims array, or a
-                    // non-DCQL match) - recorded as null, not an empty set: see ConsentedSelection's doc comment
-                    // for why the two are not interchangeable downstream (mdoc's signer in particular).
-                    consentedSelections += ConsentedSelection(
-                        matchResult?.queryId,
+                val consentedSelections = returnedSelections.map { returned ->
+                    val id = returned.credentialId
+                    allCreds.find { it.id == id } ?: throw WalletException("The selected credential is no longer stored")
+                    val resolved = resolvedMatchResultById[id]
+                    val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
+                        it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
+                    }) ?: throw WalletException("The consent selection names a query that was not offered")
+                    val finalPaths = if (returned.queryId == null) {
+                        if (dcqlQuery == null) null else matchResult.requestedClaims
+                    } else {
+                        val requested = matchResult.requestedClaims.toSet()
+                        returned.claimPaths?.also { paths ->
+                            if (paths.any { it !in requested }) {
+                                throw WalletException("The consent selection names a claim that was not requested")
+                            }
+                        }
+                    }
+                    ConsentedSelection(
+                        matchResult.queryId,
                         id.toString(),
-                        if (dcqlQuery == null) null else matchResult?.let { requestedClaims.toSet() },
+                        finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
                     )
                 }
                 // The action names only the queries it answers - the record

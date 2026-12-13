@@ -163,6 +163,24 @@ data class PresentationRequest(
  * [SirosWallet.setEventListener]. All callbacks are invoked on the
  * main thread.
  */
+/** One final (query, credential, claim-paths) decision returned by a consent UI. */
+data class PresentationConsentSelection(
+    val credentialId: Long,
+    val queryId: String?,
+    /** Null means unrestricted; an empty set explicitly discloses no claims. */
+    val claimPaths: Set<List<String>>?,
+)
+
+/**
+ * Claim-aware counterpart to the legacy id-only selection callback. The wallet
+ * persists these exact paths and never rebuilds them from the verifier's DCQL.
+ */
+interface ClaimAwareCredentialSelectionListener {
+    suspend fun onCredentialSelectionRequiredWithClaims(
+        request: PresentationRequest,
+    ): List<PresentationConsentSelection>
+}
+
 interface WalletEventListener {
 
     /**

@@ -1675,10 +1675,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
 
     /** Bridged from the ambiguity dialog: Share answers UserChoice(the picked), Cancel refuses. */
-    internal class FromAmbiguity(val pending: PendingAmbiguity) : ConsentAskBridge() {
-        /** The full screen's picked credential ids (set by acceptPresentation). */
-        var pickedBridgeIds: List<Long> = emptyList()
-    }
+    internal class FromAmbiguity(val pending: PendingAmbiguity) : ConsentAskBridge()
 
     /** The WMP consent ask's detail context: what the full screen renders. */
     class ConsentAskDetail(
@@ -1751,7 +1748,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         internal val answer: kotlinx.coroutines.CompletableDeferred<org.siros.sdk.wallet.WalletEventListener.CredentialAmbiguity>,
     )
 
-    private var presentationContinuation: kotlinx.coroutines.CancellableContinuation<List<Long>>? = null
+    private var presentationContinuation: kotlinx.coroutines.CancellableContinuation<List<org.siros.sdk.wallet.PresentationConsentSelection>>? = null
 
     private val wmpJoinStore = JsonFileWmpJoinStore(activity.filesDir)
     private var wmpJoinRestoreJob: Job? = null
@@ -1784,10 +1781,13 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     }
 
     private fun setupEventListener() {
-        wallet.setEventListener(object : WalletEventListener {
-            override suspend fun onCredentialSelectionRequired(
+        wallet.setEventListener(object : WalletEventListener, org.siros.sdk.wallet.ClaimAwareCredentialSelectionListener {
+            override suspend fun onCredentialSelectionRequired(request: PresentationRequest): List<Long> =
+                onCredentialSelectionRequiredWithClaims(request).map { it.credentialId }
+
+            override suspend fun onCredentialSelectionRequiredWithClaims(
                 request: PresentationRequest,
-            ): List<Long> {
+            ): List<org.siros.sdk.wallet.PresentationConsentSelection> {
                 // Show consent UI and suspend until user responds
                 return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                     presentationContinuation = cont
@@ -2025,7 +2025,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     }
 
     /** User consented to share selected credentials. */
-    fun acceptPresentation(selectedIds: List<Long>) {
+    fun acceptPresentation(selections: List<org.siros.sdk.wallet.PresentationConsentSelection>) {
         // The full consent screen bridged from a WMP ask: its Share answers
         // THAT ask (consent: the fixed selections; ambiguity: the picked
         // credential becomes the UserChoice answer).
@@ -2036,14 +2036,14 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             when (bridge) {
                 is FromAmbiguity -> bridge.pending.answer.complete(
                     org.siros.sdk.wallet.WalletEventListener.CredentialAmbiguity.UserChoice(
-                        bridge.pending.matches.filter { m -> bridge.pickedBridgeIds.contains(m.credentialId) },
+                        bridge.pending.matches.filter { match -> selections.any { it.credentialId == match.credentialId } },
                     ),
                 )
             }
             return
         }
         _pendingPresentationRequest.value = null
-        presentationContinuation?.resume(selectedIds, null)
+        presentationContinuation?.resume(selections, null)
         presentationContinuation = null
     }
 
