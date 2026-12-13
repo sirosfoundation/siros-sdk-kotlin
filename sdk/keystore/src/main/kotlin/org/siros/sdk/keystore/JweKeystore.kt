@@ -1088,13 +1088,13 @@ class JweKeystore(
         return disclosures.filter { disclosure ->
             try {
                 val decoded = Base64.getUrlDecoder().decode(disclosure)
-                val arr = json.parseToJsonElement(String(decoded, Charsets.UTF_8))
-                val claimName = arr.jsonArray.getOrNull(1)?.jsonPrimitive?.contentOrNull
-                claimName != null && claimName in requested
-            } catch (e: Exception) {
-                // If we can't parse a disclosure, include it to be safe
-                Timber.w(e, "Could not parse SD-JWT disclosure, including it")
-                true
+                val arr = json.parseToJsonElement(String(decoded, Charsets.UTF_8)) as? kotlinx.serialization.json.JsonArray
+                val name = arr?.getOrNull(1) as? kotlinx.serialization.json.JsonPrimitive
+                // Unknown data is never affirmative consent to disclose it. Only the
+                // three-element object-property form has a claim name we can match.
+                arr?.size == 3 && name?.isString == true && name.content in requested
+            } catch (_: Exception) {
+                false
             }
         }
     }
