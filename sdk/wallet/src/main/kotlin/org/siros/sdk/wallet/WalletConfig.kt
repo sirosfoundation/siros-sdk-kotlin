@@ -340,7 +340,7 @@ data class WalletConfig(
      * `circuit_zk` always requires a signed request whose `expected_origins`
      * lists the calling origin, whatever this says.
      */
-    val dcApiExpectedOrigins: ExpectedOriginsMode = ExpectedOriginsMode.OFF,
+    val dcApiExpectedOrigins: ExpectedOriginsMode = ExpectedOriginsMode.REQUIRED,
     /**
      * Which DC API requests must be signed and name the calling origin, given
      * the request's DCQL query. The default is any query with a credential of

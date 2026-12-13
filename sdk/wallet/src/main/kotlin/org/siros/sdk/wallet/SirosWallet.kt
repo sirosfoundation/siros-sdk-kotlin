@@ -4880,7 +4880,7 @@ class SirosWallet private constructor(
                 rawRequestJson,
                 DCAPIRequestRules(
                     origin,
-                    dcApiExpectedOriginsMode ?: ExpectedOriginsMode.OFF,
+                    dcApiExpectedOriginsMode ?: ExpectedOriginsMode.REQUIRED,
                     dcApiRequiresSignedRequest ?: DCAPIRequestRules.DEFAULT_REQUIRES_SIGNED_REQUEST,
                 ),
             )

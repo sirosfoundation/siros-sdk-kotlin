@@ -140,7 +140,7 @@ class DCAPIPresentationDeclined(
  */
 class DCAPIRequestRules(
     private val origin: String,
-    private val mode: ExpectedOriginsMode = ExpectedOriginsMode.OFF,
+    @Suppress("UNUSED_PARAMETER") mode: ExpectedOriginsMode = ExpectedOriginsMode.REQUIRED,
     private val requiresSignedRequest: (JsonObject?) -> Boolean = DEFAULT_REQUIRES_SIGNED_REQUEST,
 ) : DCAPIEntryPolicy {
 
@@ -152,11 +152,11 @@ class DCAPIRequestRules(
                 originListed(request)
         }
         if (request.keyMaterial == null) return true
-        return when (mode) {
-            ExpectedOriginsMode.OFF -> true
-            ExpectedOriginsMode.IF_PRESENT -> !request.hasExpectedOrigins || originListed(request)
-            ExpectedOriginsMode.REQUIRED -> originListed(request)
-        }
+        // A verified JWS authenticates the request bytes, not the page that
+        // delivered them. Every signed request must therefore be bound to the
+        // platform-attested calling origin; retaining OFF/IF_PRESENT as source
+        // compatibility must not re-enable cross-origin replay.
+        return originListed(request)
     }
 
     private fun originListed(request: DCAPIRequest): Boolean {
