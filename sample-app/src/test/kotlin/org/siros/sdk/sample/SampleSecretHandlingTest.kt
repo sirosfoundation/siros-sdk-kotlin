@@ -19,6 +19,18 @@ class SampleSecretHandlingTest {
     }
 
     @Test
+    fun credentialTemplatesUseOnlySanitizedPngs() {
+        val path = "sample-app/src/main/kotlin/org/siros/sdk/sample/CredentialCard.kt"
+        val source = listOf(File(path), File(path.removePrefix("sample-app/")))
+            .firstOrNull { it.isFile }?.readText()
+        assertTrue("CredentialCard.kt not found", source != null)
+        source ?: return
+        assertTrue("templates must use the logo SVG guard/rasterizer", "LogoSanitizer.sanitizeBytes" in source)
+        assertTrue("remote templates must use bounded public HTTPS", "SafeDocumentFetcher" in source)
+        assertFalse("issuer XML must not reach Coil's SVG decoder", "SvgDecoder.Factory" in source)
+    }
+
+    @Test
     fun releaseLoggingHasAnExplicitSilentTree() {
         val path = "sample-app/src/main/kotlin/org/siros/sdk/sample/SampleApplication.kt"
         val source = listOf(File(path), File(path.removePrefix("sample-app/")))
