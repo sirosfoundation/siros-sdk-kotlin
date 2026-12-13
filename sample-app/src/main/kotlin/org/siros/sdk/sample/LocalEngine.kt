@@ -64,28 +64,22 @@ class OkHttpEngineHttp(
         }
         // Redirects: the engine declares its policy; OkHttp follows them or
         // not (the engine's fetches are none-following by policy).
+        val totalTimeoutMs = request.timeoutMs.coerceAtMost(60_000uL).toLong().coerceAtLeast(1L)
         val followed = client.newBuilder()
             .followRedirects(request.redirects != RedirectPolicy.None)
+            .callTimeout(totalTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
             .build()
         followed.newCall(builder.build()).execute().use { executed ->
-            // Bound the body exactly as the engine declared: refuse the
-            // response if it exceeded the limit (the engine's own port
-            // rule, applied on the app's side of the adapter).
-            val bytes = executed.body?.bytes() ?: ByteArray(0)
-            // The refusal's own words: the engine surfaces only the status
-            // ("response_uri answered 400"), and the reason - which of the
-            // verifier's validations refused - rides the body (found driving
-            // the GDC presentation: the 400's error_description named the
-            // exact check, invisible without this).
-            if (executed.code !in 200..299) {
-                timber.log.Timber.w(
-                    "EngineHttp: %s %s answered %d: %.400s",
-                    request.method, request.url, executed.code,
-                    String(bytes, Charsets.UTF_8),
-                )
+            if (request.maxResponseBytes >= Int.MAX_VALUE.toULong()) {
+                throw SdkException.Transport("engine response limit exceeds the adapter maximum")
             }
-            if (bytes.size.toULong() > request.maxResponseBytes) {
-                throw SdkException.Transport("response exceeded the engine's declared limit")
+            val bytes = org.siros.sdk.credentials.fetch.BoundedHttp.readBody(
+                executed,
+                request.maxResponseBytes.toLong(),
+            ) ?: throw SdkException.Transport("response exceeded the engine's declared limit")
+            if (executed.code !in 200..299) {
+                // Error bodies can reflect authorization material; status alone is safe to log.
+                timber.log.Timber.w("EngineHttp request answered HTTP %d", executed.code)
             }
             HttpResponse(
                 status = executed.code.toUShort(),

@@ -2823,79 +2823,12 @@ class SirosWallet private constructor(
      * or tenant id to a request at an arbitrary domain would leak them (see
      * [fetchTypeMetadataUrl] for the same rule).
      */
+    private val publicDocumentFetcher by lazy {
+        org.siros.sdk.credentials.fetch.SafeDocumentFetcher(client = httpClient)
+    }
+
     private suspend fun fetchPublicUrl(url: String, headers: Map<String, String> = emptyMap()): String? =
-        withContext(Dispatchers.IO) {
-            runCatching { followPublicRedirects(url, headers) }.getOrElse {
-                Timber.d(it, "Could not fetch $url")
-                null
-            }
-        }
-
-    /**
-     * Fetch [url], following redirects by hand so that every hop is checked by
-     * [isPublicFetchAllowed], not just the first.
-     *
-     * Returns null as soon as a hop would go somewhere the rule refuses, or
-     * when the chain runs longer than [MAX_PUBLIC_REDIRECTS] - a redirect loop
-     * is not something to keep walking.
-     */
-    private fun followPublicRedirects(url: String, headers: Map<String, String>): String? {
-        var next: String? = url
-        repeat(MAX_PUBLIC_REDIRECTS + 1) {
-            val current = next ?: return null
-            if (!isPublicFetchAllowed(current)) {
-                Timber.d("Refusing to fetch $current: third-party fetches are HTTPS only, without userinfo")
-                return null
-            }
-            val builder = Request.Builder().url(current).get()
-            headers.forEach { (name, value) -> builder.header(name, value) }
-            thirdPartyHttpClient.newCall(builder.build()).execute().use { response ->
-                if (response.isRedirect) {
-                    // Resolved against the current URL, since a Location may be
-                    // relative - and then checked on the next turn of the loop.
-                    next = response.header("Location")
-                        ?.let { response.request.url.resolve(it)?.toString() }
-                    return@use
-                }
-                return if (response.isSuccessful) response.body?.string() else null
-            }
-        }
-        Timber.d("Refusing to follow more than $MAX_PUBLIC_REDIRECTS redirects from $url")
-        return null
-    }
-
-    /**
-     * The client third-party fetches go out on: [httpClient] with its cookie
-     * jar and any authenticators removed.
-     *
-     * Not attaching an `Authorization` header is not enough on its own to say
-     * a request carries no wallet credentials. The shared client holds an
-     * [org.siros.sdk.auth.InMemoryCookieJar], and a cookie set by one of this
-     * wallet's own hosts would ride along to a third-party domain that
-     * happens to match - a credential leak that no call site can see, because
-     * nothing at the call site mentions cookies.
-     *
-     * Redirects are off as well. [isPublicFetchAllowed] checks the URL this
-     * wallet asks for, but OkHttp follows redirects by default, so without
-     * this a status-list or metadata URL could answer with a 302 to somewhere
-     * the rule would have refused - `http://`, or an `https://user@host/` that
-     * makes a host look like one it is not - and serve the JWKS or the status
-     * token from there. `followSslRedirects(false)` alone only covers the
-     * cross-protocol half of that.
-     *
-     * Following them by hand instead keeps one predicate for the first request
-     * and every hop after it: a rule enforced only on the first request is not
-     * a rule. See [followPublicRedirects].
-     */
-    private val thirdPartyHttpClient: OkHttpClient by lazy {
-        httpClient.newBuilder()
-            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
-            .authenticator(okhttp3.Authenticator.NONE)
-            .cache(null)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
-    }
+        publicDocumentFetcher.get(url, headers)
 
     /**
      * The signing key an issuer publishes, for verifying a Status List Token
@@ -4733,13 +4666,10 @@ class SirosWallet private constructor(
             is IssuanceStart.CredentialOfferUri -> fetchOfferJson(start.uri)
         }
 
-    private suspend fun fetchOfferJson(uri: String): JsonObject? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(uri).get().build()
-        httpClient.newCall(request).execute().use { response ->
-            val body = response.body?.string()
-            if (!response.isSuccessful || body == null) null else json.parseToJsonElement(body).jsonObject
+    private suspend fun fetchOfferJson(uri: String): JsonObject? =
+        publicDocumentFetcher.get(uri)?.let { body ->
+            runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
         }
-    }
 
     /**
      * Start a credential presentation flow.
@@ -15063,9 +14993,6 @@ class SirosWallet private constructor(
  * "valid", or a JWKS holding their own key. An issuer identifier is an HTTPS
  * URL to begin with, so this rejects nothing a well-formed deployment does.
  */
-/** How many redirects a third-party fetch will follow before giving up. */
-private const val MAX_PUBLIC_REDIRECTS = 5
-
 /**
  * Builds the [WscdSelectionPolicy] [SirosWallet] uses internally from
  * [config] and the two already-Context-free persistence interfaces
@@ -15097,7 +15024,8 @@ internal fun isPublicFetchAllowed(url: String): Boolean = runCatching {
     // Userinfo means nothing for an issuer's metadata or status list, and a
     // URL carrying it is the classic way to make a host look like one it is
     // not (`https://issuer.example@evil.example/`).
-    uri.scheme?.lowercase() == "https" && uri.userInfo == null && uri.host != null
+    uri.scheme?.lowercase() == "https" && uri.userInfo == null && uri.host != null &&
+        !org.siros.sdk.credentials.fetch.SafeDocumentFetcher.isIpLiteral(uri.host)
 }.getOrDefault(false)
 
 internal fun selectIssuerKey(

@@ -481,6 +481,32 @@ class JweKeystoreTest {
     }
 
     @Test
+    fun signVpToken_dropsMalformedAndWronglyShapedDisclosures() = runTest {
+        val keystore = JweKeystore()
+        keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+        keystore.generateKey()
+
+        fun disclosure(json: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(json.toByteArray())
+        val selected = disclosure("""["salt","given_name","Alice"]""")
+        val malformed = listOf(
+            "not-base64!",
+            disclosure("not JSON"),
+            disclosure("""["salt","given_name"]"""),
+            disclosure("""["salt","given_name","Alice","extra"]"""),
+            disclosure("""["salt",42,"Alice"]"""),
+            disclosure("""{"name":"given_name","value":"Alice"}"""),
+        )
+        val issuerJwt = "eyJhbGciOiJFUzI1NiJ9.eyJ0ZXN0IjoxfQ.c2ln"
+        val credential = (listOf(issuerJwt, selected) + malformed).joinToString("~", postfix = "~")
+
+        val parts = keystore.signVpToken(credential, listOf("given_name"), "n", "aud").split("~")
+
+        assertEquals("only the affirmatively selected object-property disclosure may be emitted", 3, parts.size)
+        assertEquals(selected, parts[1])
+    }
+
+    @Test
     fun signVpToken_preservesNullEmptyAndFilteredDisclosureSelection() = runTest {
         val keystore = JweKeystore()
         keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)

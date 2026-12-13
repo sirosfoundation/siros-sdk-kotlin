@@ -6,7 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import timber.log.Timber
-import java.net.URI
 
 /**
  * Fetches MDDL (mso_mdoc) schema documents from credential issuers - the
@@ -163,27 +162,14 @@ class MddlSchemaFetcher(
         return try {
             Timber.d("Fetching MDDL schema from $url")
             val body = if (httpGet != null) httpGet.invoke(url) else fetchWithUrlConnection(url)
-            body?.takeIf { parseMddlSchema(it) != null }
+            body?.takeIf { it.toByteArray(Charsets.UTF_8).size <= org.siros.sdk.credentials.fetch.SafeDocumentFetcher.MAX_DOCUMENT_BYTES }
+                ?.takeIf { parseMddlSchema(it) != null }
         } catch (e: Exception) {
             Timber.d(e, "MDDL schema fetch error from $url")
             null
         }
     }
 
-    private fun fetchWithUrlConnection(url: String): String? {
-        val connection = URI(url).toURL().openConnection() as java.net.HttpURLConnection
-        connection.requestMethod = "GET"
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 10_000
-        return try {
-            if (connection.responseCode != 200) {
-                Timber.d("MDDL schema fetch failed: ${connection.responseCode} from $url")
-                null
-            } else {
-                connection.inputStream.bufferedReader().use { it.readText() }
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private suspend fun fetchWithUrlConnection(url: String): String? =
+        org.siros.sdk.credentials.fetch.SafeDocumentFetcher().get(url)
 }

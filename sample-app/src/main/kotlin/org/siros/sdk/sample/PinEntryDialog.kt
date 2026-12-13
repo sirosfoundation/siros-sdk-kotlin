@@ -54,6 +54,8 @@ fun PinEntryDialog(pending: PendingPinEntry, onSubmit: (String?) -> Unit) {
             val request = pending.request
             Text(
                 when {
+                    pending.pluginId == "tx_code" -> "Enter transaction code"
+                    pending.pluginId == "r2ps" -> "Enter R2PS PIN or passphrase"
                     request is PinRequest.Choose && request.confirm -> stringResource(KeystoreR.string.siros_pin_confirm_title)
                     request is PinRequest.Choose -> stringResource(KeystoreR.string.siros_pin_choose_title)
                     else -> "Enter security key PIN"

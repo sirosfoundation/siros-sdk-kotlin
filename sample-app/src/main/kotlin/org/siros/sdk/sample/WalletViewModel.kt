@@ -1750,7 +1750,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
     private var presentationContinuation: kotlinx.coroutines.CancellableContinuation<List<org.siros.sdk.wallet.PresentationConsentSelection>>? = null
 
-    private val wmpJoinStore = JsonFileWmpJoinStore(activity.filesDir)
+    private val wmpJoinStore = JsonFileWmpJoinStore(activity)
     private var wmpJoinRestoreJob: Job? = null
 
     init {
@@ -1856,7 +1856,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
                 // The SDK already applies the urlRewriter from WalletConfig,
                 // so authorizationUrl is the external URL ready for the browser.
-                Log.d(TAG, "Opening browser: $authorizationUrl")
+                Log.d(TAG, "Opening the authorization browser")
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(authorizationUrl))
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 activity.startActivity(intent)
@@ -1866,16 +1866,12 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 flowId: String,
                 description: String?,
             ): String? {
-                Log.i(TAG, "tx_code required for flow $flowId: $description")
-                // Extract PIN from description (e.g. "Input the one-time code: <123456> for testing purposes")
-                val match = Regex("<(\\d+)>").find(description ?: "")
-                val pin = match?.groupValues?.get(1)
-                if (pin != null) {
-                    Log.i(TAG, "Auto-providing tx_code from description: $pin")
-                    return pin
-                }
-                Log.w(TAG, "No tx_code found in description, cannot auto-respond")
-                return null
+                // The description and code are attacker-influenced secrets: neither
+                // is logged, parsed, nor used as an answer. The holder must supply
+                // the value received through the issuer's out-of-band channel.
+                Log.i(TAG, "Transaction code required; requesting user entry")
+                return requestPluginPin(org.siros.sdk.keystore.PinRequest.Enter("tx_code"))
+                    .toString(Charsets.UTF_8)
             }
 
             override fun onTransactionDataRefused(flowId: String, reason: org.siros.sdk.credentials.TransactionDataReason) {
@@ -3548,15 +3544,15 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
      * forced the user to set the key down to type, which could drop the
      * NFC session entirely.
      */
-    private suspend fun awaitFido2PinEntry(
-        request: org.siros.sdk.keystore.PinRequest = org.siros.sdk.keystore.PinRequest.Enter("fido2"),
+    private suspend fun awaitPinEntry(
+        request: org.siros.sdk.keystore.PinRequest,
     ): String? = withContext(Dispatchers.Main.immediate) {
         // A PIN prompt means the presentation guide ("PIN accepted, hold the key") no longer holds - the key was described again and
         // differs, or the ceremony asks once more - so it is closed before every prompt.
         _fido2AwaitingPresentation.value = false
         suspendCancellableCoroutine { continuation ->
             val pending = PendingPinEntry(
-                pluginId = "fido2",
+                pluginId = request.pluginId,
                 request = request,
                 respond = { pin ->
                     _pendingPinEntry.value = null
@@ -3613,16 +3609,23 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
      * path that didn't prefetch (e.g. a FIDO2 signature requested during
      * real credential presentation, outside the dev-screen flows).
      */
-    private fun requestFido2Pin(request: org.siros.sdk.keystore.PinRequest = org.siros.sdk.keystore.PinRequest.Enter("fido2")): ByteArray {
-        // An enrolment in progress answers first (the SDK checks the prompt is the kind its dialog was built for), then the typed-ahead
-        // PIN of a rotation (the FIRST request only, and only a first ENTER, then it is gone).
-        fido2Enrolment?.answer(request)?.let { return it }
-        typedAheadPin.take(request)?.let { return it }
+    private suspend fun awaitFido2PinEntry(
+        request: org.siros.sdk.keystore.PinRequest = org.siros.sdk.keystore.PinRequest.Enter("fido2"),
+    ): String? = awaitPinEntry(request)
+
+    private fun requestPluginPin(request: org.siros.sdk.keystore.PinRequest): ByteArray {
+        if (request.pluginId == "fido2") {
+            // Enrolment and NFC typed-ahead answers belong only to FIDO2.
+            fido2Enrolment?.answer(request)?.let { return it }
+            typedAheadPin.take(request)?.let { return it }
+        }
         return kotlinx.coroutines.runBlocking(Dispatchers.Main.immediate) {
-            val pin = awaitFido2PinEntry(request)
-            pin ?: throw RuntimeException("PIN entry cancelled")
+            awaitPinEntry(request) ?: throw RuntimeException("PIN entry cancelled")
         }.toByteArray()
     }
+
+    private fun requestFido2Pin(request: org.siros.sdk.keystore.PinRequest = org.siros.sdk.keystore.PinRequest.Enter("fido2")): ByteArray =
+        requestPluginPin(request)
 
     /**
      * Emit WSCA status as structured JSON to logcat for test automation.
@@ -3900,31 +3903,13 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             val signer = UniFFISigner(
                 wscdConfig,
                 authProvider = object : AuthProvider {
-                    override fun requestPin(pluginId: String): ByteArray {
-                        // Dispatches on the FFI-supplied `pluginId` - the
-                        // authoritative signal for which plugin this
-                        // particular call is actually for. Previously this
-                        // guessed from `activePluginId` (the dev-screen's
-                        // currently-selected tab), which has nothing to do
-                        // with which plugin a real credential-issuance
-                        // operation is using: confirmed via live hardware
-                        // testing, real FIDO2 issuance silently sent the
-                        // fixed R2PS test PIN ("test-pin-1234", 13 bytes) to
-                        // the authenticator because the dev-screen tab
-                        // happened to be on something else - the
-                        // authenticator correctly rejected it as
-                        // PIN_INVALID every time, with nothing indicating
-                        // why the wrong PIN kept getting sent.
-                        return when (pluginId) {
-                            "fido2" -> requestFido2Pin()
-                            else -> "test-pin-1234".toByteArray()
-                        }
-                    }
-                    // The SDK does the confirmation, the length check and the retry; this only shows what it asks.
-                    override fun requestPin(request: org.siros.sdk.keystore.PinRequest): ByteArray = when (request.pluginId) {
-                        "fido2" -> requestFido2Pin(request)
-                        else -> requestPin(request.pluginId)
-                    }
+                    override fun requestPin(pluginId: String): ByteArray =
+                        requestPluginPin(org.siros.sdk.keystore.PinRequest.Enter(pluginId))
+
+                    // Every plugin, including R2PS, requires the user's real
+                    // secret. There is deliberately no repository-known fallback.
+                    override fun requestPin(request: org.siros.sdk.keystore.PinRequest): ByteArray =
+                        requestPluginPin(request)
 
                     override fun requestWebauthnAssertion(
                         pluginId: String,
