@@ -184,9 +184,12 @@ class MdocDeviceResponseBuilder(
         nameSpaces: Map<String, List<NamespaceItem>>,
         disclosedClaims: List<String>,
     ): Map<String, List<NamespaceItem>> {
-        val disclosed = disclosedClaims.toSet()
-        return nameSpaces.mapValues { (_, items) ->
-            items.filter { it.item.elementIdentifier in disclosed }
+        val legacyNames = disclosedClaims.filter { org.siros.sdk.credentials.DisclosureClaimPath.decode(it) == null }.toSet()
+        val fullPaths = disclosedClaims.mapNotNull(org.siros.sdk.credentials.DisclosureClaimPath::decode).toSet()
+        return nameSpaces.mapValues { (namespace, items) ->
+            items.filter { item ->
+                item.item.elementIdentifier in legacyNames || listOf(namespace, item.item.elementIdentifier) in fullPaths
+            }
         }.filterValues { it.isNotEmpty() }
     }
 

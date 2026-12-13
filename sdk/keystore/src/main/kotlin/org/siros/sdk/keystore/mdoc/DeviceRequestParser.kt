@@ -35,8 +35,10 @@ object DeviceRequestParser {
         /** The exact tag-24-wrapped `itemsRequest` CBOR bytes as they appeared on the wire - needed verbatim (not re-encoded) to reconstruct `ReaderAuthenticationBytes` via [MdocCose.buildReaderAuthenticationBytes]. */
         val itemsRequestTaggedBytes: ByteArray = ByteArray(0),
     ) {
-        /** Flattened element identifiers across all namespaces - the shape [MdocDeviceResponseBuilder]'s `disclosedClaims` expects. */
-        fun disclosedClaims(): List<String> = requestedItems.values.flatten()
+        /** Lossless (namespace, elementIdentifier) selections for the response builder. */
+        fun disclosedClaims(): List<String> = requestedItems.flatMap { (namespace, elements) ->
+            elements.map { org.siros.sdk.credentials.DisclosureClaimPath.encode(listOf(namespace, it)) }
+        }
     }
 
     fun parse(deviceRequestBytes: ByteArray): List<DocRequest> = try {

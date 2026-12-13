@@ -453,6 +453,34 @@ class JweKeystoreTest {
     }
 
     @Test
+    fun signVpToken_fullPathSelection_doesNotDiscloseSameNamedNestedClaim() = runTest {
+        val keystore = JweKeystore()
+        keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+        keystore.generateKey()
+        fun disclosure(name: String, value: String) = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""["salt-$value","$name","$value"]""".toByteArray())
+        fun digest(segment: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(segment.toByteArray(Charsets.US_ASCII)),
+        )
+        val personal = disclosure("given_name", "Alice")
+        val employment = disclosure("given_name", "EmployerName")
+        val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"personal":{"_sd":["${digest(personal)}"]},"employment":{"_sd":["${digest(employment)}"]},"_sd_alg":"sha-256"}""".toByteArray(),
+        )
+        val issuerJwt = "eyJhbGciOiJFUzI1NiJ9.$payload.c2ln"
+        val credential = "$issuerJwt~$personal~$employment~"
+
+        val parts = keystore.signVpToken(
+            credential,
+            listOf(org.siros.sdk.credentials.DisclosureClaimPath.encode(listOf("personal", "given_name"))),
+            "n",
+            "aud",
+        ).split("~")
+
+        assertEquals(listOf(personal), parts.drop(1).dropLast(1))
+    }
+
+    @Test
     fun signVpToken_preservesNullEmptyAndFilteredDisclosureSelection() = runTest {
         val keystore = JweKeystore()
         keystore.unlock(fakePrfOutput, ByteArray(0), hkdfSalt, hkdfInfo)

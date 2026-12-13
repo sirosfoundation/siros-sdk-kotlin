@@ -5048,7 +5048,7 @@ class SirosWallet private constructor(
         val tokensByQueryId = linkedMapOf<String, MutableList<String>>()
         for ((matchResult, cred) in selectedPairs) {
             val queryId = matchResult.queryId
-            val disclosedClaims = matchResult.requestedClaims.mapNotNull { it.lastOrNull() }
+            val disclosedClaims = matchResult.requestedClaims.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)
 
             val token = if (cred.format == "mso_mdoc") {
                 val credBytes = android.util.Base64.decode(
@@ -11628,6 +11628,9 @@ class SirosWallet private constructor(
         val claimsByCredentialId = matchResultByCredentialId.mapValues { (_, result) ->
             result.requestedClaims.mapNotNull { it.lastOrNull() }.distinct().toSet().ifEmpty { null }
         }
+        val consentClaimPathsByCredentialId = matchResultByCredentialId.mapValues { (_, result) ->
+            result.requestedClaims.map(org.siros.sdk.credentials.DisclosureClaimPath::encode).toSet()
+        }
         var matches = matchResultByCredentialId.map { (credentialId, result) ->
             org.siros.sdk.transport.wmp.openid4x.CredentialMatch(
                 credentialId = credentialId.toString(),
@@ -11704,7 +11707,7 @@ class SirosWallet private constructor(
             // This IS WMP's consent for this flow - see the no-dcql_query branch's identical comment above (including why
             // recordIfCurrent re-validates HERE rather than trusting requireLive's earlier, pre-suspension check).
             ticket.recordIfCurrent(ConsentRecord(matchResultByCredentialId.map { (credentialId, result) ->
-                ConsentedSelection(result.queryId, credentialId.toString(), claimsByCredentialId[credentialId])
+                ConsentedSelection(result.queryId, credentialId.toString(), consentClaimPathsByCredentialId[credentialId])
             }))
             return org.siros.sdk.transport.wmp.openid4x.MatchResult(matches = matches)
         }
@@ -12448,7 +12451,8 @@ class SirosWallet private constructor(
                             ConsentedSelection(
                                 resolvedMatchResultById[id]?.queryId,
                                 cred.id.toString(),
-                                resolvedMatchResultById[id]?.requestedClaims?.mapNotNull { it.lastOrNull() }?.distinct()?.toSet()?.ifEmpty { null },
+                                if (dcqlQuery == null) null else resolvedMatchResultById[id]?.requestedClaims
+                                    ?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.distinct()?.toSet(),
                             )
                         }
                     }))
@@ -14644,13 +14648,17 @@ class SirosWallet private constructor(
                     // handleDCAPIRequest's identical, already-correct
                     // `mapNotNull { it.lastOrNull() }`.
                     val requestedClaims = matchResult?.requestedClaims
-                        ?.mapNotNull { it.lastOrNull() }
+                        ?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)
                         ?.distinct()
                         ?: emptyList()
                     // Empty requestedClaims means the whole credential was consented (no DCQL claims array, or a
                     // non-DCQL match) - recorded as null, not an empty set: see ConsentedSelection's doc comment
                     // for why the two are not interchangeable downstream (mdoc's signer in particular).
-                    consentedSelections += ConsentedSelection(matchResult?.queryId, id.toString(), requestedClaims.toSet().ifEmpty { null })
+                    consentedSelections += ConsentedSelection(
+                        matchResult?.queryId,
+                        id.toString(),
+                        if (dcqlQuery == null) null else matchResult?.let { requestedClaims.toSet() },
+                    )
                 }
                 // The action names only the queries it answers - the record
                 // keeps the credential picks to the wallet itself. A

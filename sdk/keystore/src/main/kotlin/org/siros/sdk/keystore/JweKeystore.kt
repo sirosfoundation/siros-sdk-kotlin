@@ -999,12 +999,7 @@ class JweKeystore(
         val issuerJwt = parts[0]
         val disclosures = parts.drop(1).filter { it.isNotEmpty() }
 
-        // Filter disclosures if specific claims are requested
-        val selectedDisclosures = if (disclosedClaims == null) {
-            disclosures
-        } else {
-            filterDisclosures(disclosures, disclosedClaims)
-        }
+        val selectedDisclosures = SdJwtDisclosureFilter.select(credential, disclosedClaims)
 
         // Fail closed: never disclose (or silently strip) a protected claim.
         org.siros.sdk.credentials.CredentialDisclosureGuard.requireNoneProtectedSdJwt(credential, selectedDisclosures)
@@ -1076,28 +1071,6 @@ class JweKeystore(
         (json.parseToJsonElement(decoded) as? kotlinx.serialization.json.JsonObject)
             ?.get("cnf") as? kotlinx.serialization.json.JsonObject
     }.getOrNull()
-
-    /**
-     * Filter SD-JWT disclosures to only those matching the requested claim names.
-     *
-     * Each disclosure is a base64url-encoded JSON array: ["salt", "claim_name", "value"].
-     * We decode each, extract the claim name (index 1), and keep only those in [claimNames].
-     */
-    private fun filterDisclosures(disclosures: List<String>, claimNames: List<String>): List<String> {
-        val requested = claimNames.toSet()
-        return disclosures.filter { disclosure ->
-            try {
-                val decoded = Base64.getUrlDecoder().decode(disclosure)
-                val arr = json.parseToJsonElement(String(decoded, Charsets.UTF_8))
-                val claimName = arr.jsonArray.getOrNull(1)?.jsonPrimitive?.contentOrNull
-                claimName != null && claimName in requested
-            } catch (e: Exception) {
-                // If we can't parse a disclosure, include it to be safe
-                Timber.w(e, "Could not parse SD-JWT disclosure, including it")
-                true
-            }
-        }
-    }
 
     override suspend fun exportEncryptedContainer(): ByteArray = mutex.withLock {
         exportContainerLocked(extraPrfKey = null)
