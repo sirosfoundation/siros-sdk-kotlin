@@ -12,6 +12,8 @@ import org.siros.sdk.wallet.transaction.TransactionTestFixtures.FakeSource
 import org.siros.sdk.wallet.transaction.TransactionTestFixtures.metadata
 import org.siros.sdk.wallet.transaction.TransactionTestFixtures.raw
 import org.siros.sdk.wallet.transaction.TransactionTestFixtures.request
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Issuer-supplied schemas are validated against verifier-supplied payloads:
@@ -20,36 +22,26 @@ import org.siros.sdk.wallet.transaction.TransactionTestFixtures.request
  */
 class TransactionSchemaBoundsTest {
     private var savedTimeout = 0L
+    private lateinit var sharedPool: ExecutorService
+    private lateinit var testPool: ExecutorService
 
-    @Before fun lowerTimeout() { savedTimeout = TransactionSchemas.timeoutMillis; TransactionSchemas.timeoutMillis = 400 }
-    @After fun restoreTimeout() {
-        TransactionSchemas.timeoutMillis = savedTimeout
-        // This class deliberately leaves schema-validation worker threads
-        // churning: a timeout cannot STOP unbounded work (a catastrophic regex
-        // does not poll for interruption - that is the design under test, the
-        // pool's threads are daemons and a busy pool fails closed). Do not
-        // leak that churn into every LATER test class that shares the pool:
-        // wait until the pool ACCEPTS work again (one free thread is all a
-        // sequential validator needs), or Ts12SchemasTest & co flap on
-        // "Validation is busy" - a load- and order-dependent flake that the
-        // December triage's new tests happened to surface on CI.
-        val drainDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20)
-        while (System.nanoTime() < drainDeadline) {
-            try {
-                TransactionSchemas.validateBuiltIn(
-                    "urn:eudi:sca:payment:1",
-                    kotlinx.serialization.json.Json.parseToJsonElement(
-                        """{"transaction_id":"t","payee":{"name":"a","id":"b"},"currency":"EUR","amount":1}""",
-                    ),
-                )
-                return
-            } catch (e: TransactionSchemas.UnusableSchema) {
-                // Busy means the pool's threads are still churning; anything
-                // else is not a drain condition and must not be swallowed.
-                if (!e.message.orEmpty().contains("busy")) return
-                Thread.sleep(200)
-            }
+    @Before fun setUp() {
+        savedTimeout = TransactionSchemas.timeoutMillis
+        TransactionSchemas.timeoutMillis = 400
+        sharedPool = TransactionSchemas.pool
+        testPool = Executors.newFixedThreadPool(4) { runnable ->
+            Thread(runnable, "ts12-schema-validation-test").apply { isDaemon = true }
         }
+        TransactionSchemas.pool = testPool
+    }
+
+    @After fun tearDown() {
+        TransactionSchemas.timeoutMillis = savedTimeout
+        TransactionSchemas.pool = sharedPool
+        // A catastrophic regex does not poll for interruption, so this can
+        // leave a daemon worker churning. It is this test's own pool: no timed-
+        // out work can occupy the shared pool used by later test classes.
+        testPool.shutdownNow()
     }
 
     private val custom = "https://bank.example/trx"
@@ -73,9 +65,7 @@ class TransactionSchemaBoundsTest {
     // `^(a+)+$` is NOT slow on the JDK's regex engine (it optimises that shape); `^(.*a){25}$` is, on this JVM.
     // The bomb is calibrated to EXCEED the 400 ms class timeout everywhere but
     // still terminate in seconds (27 a's ≈ 1.6 s on a desktop, a few more on
-    // CI): the worker thread outlives the caller's timeout by design, and a
-    // longer bomb than that would keep the shared pool busy well into other
-    // test classes (see the @After drain).
+    // CI): the test-pool worker thread outlives the caller's timeout by design.
     @Test
     fun `a catastrophic regex times out and is refused`() {
         val schema = """{"type":"object","properties":{"a":{"type":"string","pattern":"^(.*a){25}${'$'}"}}}"""
