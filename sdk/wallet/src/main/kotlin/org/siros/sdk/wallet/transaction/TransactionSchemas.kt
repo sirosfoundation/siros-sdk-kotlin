@@ -103,7 +103,10 @@ internal object TransactionSchemas {
     @Volatile
     internal var timeoutMillis: Long = 3_000
 
-    private val pool: ExecutorService = ThreadPoolExecutor(
+    // Internal and replaceable only so tests that deliberately abandon timed-out
+    // work can use their own pool instead of poisoning the process-wide one.
+    @Volatile
+    internal var pool: ExecutorService = ThreadPoolExecutor(
         0, 4, 30, TimeUnit.SECONDS, SynchronousQueue(),
         { r -> Thread(r, "ts12-schema-validation").apply { isDaemon = true } },
         ThreadPoolExecutor.AbortPolicy(),

@@ -5,6 +5,16 @@ All notable changes to the SIROS SDK for Android will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.2] - 2026-12-14
+
+### Security
+
+- **The full in-depth security review's remediation (#490)** — 17 findings fixed with guarding tests, covering consent/disclosure/trust and fetch/sample hardening:
+  - **Consent and disclosure**: sample-app claim deselection now actually controls what is presented (previously cosmetic — the SDK rebuilt consent from the full original request); an empty SD-JWT disclosure selection no longer means "disclose all" (three states: unrestricted, disclose none, filtered); the DC API honors the OS picker's selection instead of presenting every eligible match; signed DC API requests are origin-bound (no cross-origin replay); mdoc namespaces and nested claim paths are preserved end to end, so same-named claims in another namespace are no longer disclosed; non-disclosable attributes (nym_auth secrets, VCTM `sd == "never"`) are never emitted in raw presentations; omitting the optional event listener no longer turns presentation into automatic consent.
+  - **Issuer and trust verification**: SD-JWT issuer JWS is verified against the resolved trusted issuer key before storage in both completion paths (with disclosure-digest validation); the mdoc issuerAuth/COSE trust gate now runs in the WMP completion path too (previously bypassed).
+  - **Sample app**: no longer auto-answers `tx_code` (prompts the user for the out-of-band code); sensitive logging is disabled/redacted in release; WMP resumption tokens and client secrets are stored encrypted; the hardcoded R2PS PIN is removed (real user-mediated PIN required).
+  - **Fetch and parsing robustness**: logo, metadata, and SVG-template fetching is restricted to public HTTPS with address policies (no blind SSRF to loopback/private networks) and bounded streaming (no unbounded buffering); SVG templates go through the same sanitizer/rasterizer as logos with size and integrity checks; malformed or unrequested SD-JWT disclosures fail closed instead of being included.
+
 ## [0.31.1] - 2026-12-12
 
 ### Fixed
