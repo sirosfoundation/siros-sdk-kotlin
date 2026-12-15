@@ -168,8 +168,8 @@ class OpenID4xTypedAskTest {
         peer.use(
             OpenID4xProfile(
                 OpenID4xConfig(
-                    onSigningKey = { parent, keyId ->
-                        when (keyId) {
+                    onSigningKey = { parent, params ->
+                        when (params.keyId) {
                             "kid-9" -> {
                                 assertEquals("p-1", parent)
                                 EngineSigningKeyResult(
@@ -199,6 +199,52 @@ class OpenID4xTypedAskTest {
         )
         assertNull(noKey["jwk"])
         assertTrue("the no-key answer is the empty object the engine reads as a bare proof header", noKey.isEmpty())
+        peer.close()
+    }
+
+    @Test
+    fun aSigningKeyAskCarriesTheAlgorithmAndTheFreshRuleToTheHandler() = runBlocking {
+        // #270: the ask's own members - `algorithm` (the engine negotiated
+        // ES384) and `fresh` (the OID4VCI batch rule) - must reach the
+        // handler, or the wallet answers a linkable P-256 default key to an
+        // ES384 batch.
+        val transport = FakeTransport()
+        val peer = WmpPeer(WmpSession(transport, config = WmpSessionConfig(requestTimeoutMs = 5_000)))
+        val seen = mutableListOf<Pair<String?, Boolean>>()
+        val algorithms = mutableListOf<String?>()
+        peer.use(
+            OpenID4xProfile(
+                OpenID4xConfig(
+                    onSigningKey = { _, params ->
+                        seen.add(params.keyId to params.fresh)
+                        algorithms.add(params.algorithm)
+                        EngineSigningKeyResult(
+                            jwk = kotlinx.serialization.json.buildJsonObject {
+                                put("kty", JsonPrimitive("EC"))
+                                put("crv", JsonPrimitive("P-384"))
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+        connected(transport, peer)
+
+        transport.driveAsk(
+            "p-2::signing_key::1",
+            engineAsk(
+                "p-2::signing_key::1", "signing_key",
+                """{"flow_id":"p-2","key_id":null,"algorithm":"ES384","fresh":true}""",
+            ),
+        )
+        // A pre-ES384 ask (no algorithm, no fresh) still decodes: the legacy
+        // resolution is the wallet's own default.
+        transport.driveAsk(
+            "p-2::signing_key::2",
+            engineAsk("p-2::signing_key::2", "signing_key", """{"flow_id":"p-2","key_id":null}"""),
+        )
+        assertEquals(listOf(null to true, null to false), seen)
+        assertEquals(listOf("ES384", null), algorithms)
         peer.close()
     }
 

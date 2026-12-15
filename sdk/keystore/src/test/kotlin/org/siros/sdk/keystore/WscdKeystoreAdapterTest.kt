@@ -5,6 +5,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.serialization.json.jsonPrimitive
 import org.siros.sdk.credentials.KeystoreException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -325,6 +326,53 @@ class WscdKeystoreAdapterTest {
 
         assertEquals(96, adapter.signJwsSignature("k384", "a.b".toByteArray(), "ES384")!!.size)
         assertEquals(null, adapter.signJwsSignature("k384", "a.b".toByteArray(), "ES256"))
+    }
+
+    @Test
+    fun publicKeyJwk_honoursTheAskedAlgorithmNotTheFirstListedKey() = runTest {
+        // #492: the engine negotiates the key's algorithm; a wrong-algorithm
+        // key must NOT be answered, and the default is NOT "whatever is
+        // listed first" - the keystore picks a key OF the asked algorithm.
+        val signer = createMockSigner()
+        coEvery { signer.listKeys() } returns listOf(
+            SignerKeyInfo("k256", "ES256"),
+            SignerKeyInfo("k384", "ES384"),
+        )
+        coEvery { signer.exportPublicKey("k384") } returns """{"kty":"EC","crv":"P-384","kid":"k384"}""".toByteArray()
+        val adapter = WscdKeystoreAdapter(signer)
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+
+        val es384 = adapter.publicKeyJwk(null, "ES384", false)
+        assertEquals("k384", es384?.keyId)
+        assertEquals("P-384", es384?.publicKeyJWK?.get("crv")?.jsonPrimitive?.content)
+        // A named key of another algorithm is a refusal, never a substitution.
+        assertEquals(null, adapter.publicKeyJwk("k256", "ES384", false))
+        assertEquals(null, adapter.publicKeyJwk("missing", "ES384", false))
+        // No matching key at all: nothing invented.
+        assertEquals(null, adapter.publicKeyJwk(null, "ES512", false))
+    }
+
+    @Test
+    fun publicKeyJwk_freshAnswersANewKeyPerAsk() = runTest {
+        // The OID4VCI batch rule: each credential binds to its OWN key, so
+        // a fresh ask generates a key per ask - two asks never share one.
+        val signer = createMockSigner()
+        val generated = mutableListOf<String>()
+        var counter = 0
+        coEvery { signer.generateKey(any()) } answers {
+            counter += 1
+            "fresh-$counter".also { generated.add(it) }
+        }
+        coEvery { signer.exportPublicKey(any()) } answers {
+            """{"kty":"EC","crv":"P-256","kid":"${firstArg<String>()}"}""".toByteArray()
+        }
+        val adapter = WscdKeystoreAdapter(signer)
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+
+        val first = adapter.publicKeyJwk(null, "ES256", fresh = true)
+        val second = adapter.publicKeyJwk(null, "ES256", fresh = true)
+        assertEquals(listOf("fresh-1", "fresh-2"), generated)
+        org.junit.Assert.assertNotEquals(first?.keyId, second?.keyId)
     }
 
     @Test

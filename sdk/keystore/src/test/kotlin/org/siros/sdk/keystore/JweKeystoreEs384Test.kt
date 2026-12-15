@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -91,6 +92,51 @@ class JweKeystoreEs384Test {
                 assertEquals("unsupported_algorithm", e.errorCode)
             }
         }
+    }
+
+    @Test
+    fun aSigningKeyAsk_honoursTheAskedAlgorithm_notTheDefaultP256Key() = runTest {
+        // #492 (wallet-core #270): the engine negotiates the key's algorithm,
+        // and the ask carries it. An ES384 ask answers a P-384 key - created
+        // when the keystore holds none - never the ES256 default.
+        val keystore = unlocked()
+        assertEquals("P-256", keystore.publicKeyJwk(null, "ES256", false)!!.publicKeyJWK["crv"]!!.jsonPrimitive.content)
+
+        val es384 = keystore.publicKeyJwk(null, "ES384", false)!!
+        assertEquals("P-384", es384.publicKeyJWK["crv"]!!.jsonPrimitive.content)
+        // The published key is the key that signs: the pair of asks stays
+        // consistent (an unnamed sign ask of the same algorithm resolves it).
+        assertEquals(96, keystore.signJwsSignature(es384.keyId, "a.b".toByteArray(), "ES384").size)
+
+        // A named key of another algorithm is refused, never substituted -
+        // the proof header the engine builds names the ask's algorithm.
+        val p256 = keystore.generateKey("ES256")
+        assertEquals(null, keystore.publicKeyJwk(p256, "ES384", false))
+        assertEquals(null, keystore.publicKeyJwk("missing", "ES384", false))
+        // An algorithm this keystore cannot make is refused like [generateKey]
+        // refuses it - thrown, never answered with a key on another curve.
+        try {
+            keystore.publicKeyJwk(null, "ES512", false)
+            fail("answered an ES512 ask")
+        } catch (e: KeystoreException) {
+            assertEquals("unsupported_algorithm", e.errorCode)
+        }
+    }
+
+    @Test
+    fun aFreshSigningKeyAsk_generatesANewKeyPerAsk() = runTest {
+        // The OID4VCI batch rule (SDJWT-10.1): each credential in a batch
+        // binds to its OWN key. `fresh` generates one key per ask - two asks
+        // never share a key, so the credentials cannot be linked by one.
+        val keystore = unlocked()
+        val first = keystore.publicKeyJwk(null, "ES384", true)!!
+        val second = keystore.publicKeyJwk(null, "ES384", true)!!
+        assertNotEquals(first.keyId, second.keyId)
+        assertNotEquals(first.publicKeyJWK, second.publicKeyJWK)
+        // A fresh key is a real key: the engine's later sign ask with its
+        // kid and the asked algorithm signs with it.
+        assertEquals(96, keystore.signJwsSignature(first.keyId, "a.b".toByteArray(), "ES384").size)
+        assertEquals(96, keystore.signJwsSignature(second.keyId, "a.b".toByteArray(), "ES384").size)
     }
 
     @Test

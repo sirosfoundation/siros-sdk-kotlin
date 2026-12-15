@@ -422,8 +422,14 @@ data class OpenID4xConfig(
     // negative (no key, no DPoP proof, no attestation).
     /** The bare `sign` ask: sign [EngineSignParams.toSignBytes] with the key [EngineSignParams.keyId] names. */
     val onProofSign: (suspend (parentFlowId: String, params: EngineSignParams) -> ByteArray)? = null,
-    /** The `signing_key` ask: the named key's public JWK, or null for "no such key". */
-    val onSigningKey: (suspend (parentFlowId: String, keyId: String?) -> EngineSigningKeyResult)? = null,
+    /**
+     * The `signing_key` ask: the named key's public JWK, or null for "no such
+     * key". The whole ask (`EngineSigningKeyParams`) rides the callback - the
+     * key `key_id` names, the `algorithm` the engine negotiated (the answered
+     * key must sign with it), and the `fresh` batch rule (a fresh key per
+     * ask, so batch credentials do not share a linkable key).
+     */
+    val onSigningKey: (suspend (parentFlowId: String, params: EngineSigningKeyParams) -> EngineSigningKeyResult)? = null,
     /** The `consent` ask: whether the user consents to the claims/purpose. `false` is the decline path, never an error. */
     val onConsent: (suspend (parentFlowId: String, params: EngineConsentParams) -> Boolean)? = null,
     /** The `tx_code` ask: the transaction code the user entered. */
@@ -1041,7 +1047,10 @@ class OpenID4xProfile(
             return
         }
         try {
-            val result = handler.invoke(parentFlowId, params.keyId)
+            // The whole ask rides the callback (#270): key_id, the negotiated
+            // algorithm, and the fresh batch rule - the wallet's key selection
+            // honours all three.
+            val result = handler.invoke(parentFlowId, params)
             // An empty object is a legal "no such key": the engine keeps the proof header bare.
             answerComplete(sub, buildJsonObject {
                 result.jwk?.let { put("jwk", it) }

@@ -48,8 +48,24 @@ interface WmpEngineAskHandler {
     /** The bare `sign` ask: sign the raw bytes with the named key (null = the wallet's default proof key). */
     suspend fun requestSign(flowId: String, toSign: ByteArray, keyId: String?, algorithm: String): ByteArray
 
-    /** The `signing_key` ask: the named key's public JWK, or null for "no such key". */
-    suspend fun requestSigningKey(flowId: String, keyId: String?): EngineSigningKeyResult
+    /**
+     * The `signing_key` ask: the named key's public JWK, or null for "no such key".
+     *
+     * [algorithm] is the JWS algorithm the engine negotiated (`ES256`/P-256 or
+     * `ES384`/P-384): the answered key MUST sign with it - a key of another
+     * algorithm is a refusal (null), never an answer, whatever the engine
+     * does with a proof header naming a key that cannot produce the flow's
+     * signature. [fresh] is the OID4VCI batch rule (each credential in a
+     * batch binds to its own key, so the same key across credentials would
+     * make them linkable): the answer is a freshly generated key per ask,
+     * never a previously returned one.
+     */
+    suspend fun requestSigningKey(
+        flowId: String,
+        keyId: String?,
+        algorithm: String,
+        fresh: Boolean,
+    ): EngineSigningKeyResult
 
     /**
      * The `match` ask: the wallet's DCQL match. The payload is the profile-shaped
@@ -176,6 +192,8 @@ class UniFfiEngineAskHost(
             )
         }
         val result = handler.requestMatch(params.flowId, payload)
+        // wmp #102: `handle` is gone from the engine's MatchResult (the
+        // selection the wallet returned IS the answer; nothing echoes back).
         return uniffi.engine_adapter_sdk.MatchResult(
             selections = result.matches.map { m ->
                 uniffi.engine_adapter_sdk.VpSelection(
@@ -184,7 +202,6 @@ class UniFfiEngineAskHost(
                     disclosedClaims = m.disclosedClaims ?: emptyList(),
                 )
             },
-            handle = null,
         )
     }
 
@@ -205,7 +222,10 @@ class UniFfiEngineAskHost(
                 responseUri = params.responseUri,
                 verifierJwkThumbprint = params.verifierJwkThumbprint,
                 transactionData = params.transactionData,
-                selectionHandle = params.selectionHandle,
+                // wmp #102: the engine retired `selection_handle` (the wallet
+                // answers from the selection IT recorded for the parent flow),
+                // and v0.18.5's bindings carry the retirement - nothing to
+                // pass through any more.
             ),
         )
         return uniffi.engine_adapter_sdk.VpResult(
@@ -235,6 +255,11 @@ class UniFfiEngineAskHost(
         uniffi.engine_adapter_sdk.ConsentResult(
             consented = handler.requestConsent(
                 params.flowId,
+                // v0.18.5's ConsentParams carries the VERIFIED verifier this
+                // disclosure is for; the SDK's consent ask keeps the wallet's
+                // own trust context (the match ask's `verifier` member, the
+                // same engine data one step earlier) as the consent UI's
+                // subject, so the member is not re-threaded here.
                 org.siros.sdk.transport.wmp.openid4x.EngineConsentParams(
                     flowId = params.flowId,
                     purpose = params.purpose,
@@ -250,7 +275,12 @@ class UniFfiEngineAskHost(
 
     override suspend fun requestSigningKey(params: uniffi.engine_adapter_sdk.SigningKeyParams): uniffi.engine_adapter_sdk.SigningKeyResult =
         uniffi.engine_adapter_sdk.SigningKeyResult(
-            jwk = handler.requestSigningKey(params.flowId, params.keyId)?.jwk?.toString()
+            // The ask's own algorithm and freshness travel with it (#270):
+            // the engine negotiated ES384 and marks the batch-issuance asks
+            // fresh, and the wallet honours both - a P-256 default key is
+            // never answered to an ES384 ask, and a fresh ask never reuses
+            // a key a previous credential already binds to.
+            jwk = handler.requestSigningKey(params.flowId, params.keyId, params.algorithm, params.fresh)?.jwk?.toString()
                 // The JWK travels as a JSON string over UniFFI; "no key" is the empty string.
                 ?: "",
         )
@@ -307,6 +337,9 @@ class UniFfiEngineAskHost(
                 credentialConfigurationId = params.credentialConfigurationId,
                 alg = params.alg,
                 enc = params.enc,
+                // Spec #32 (WMP OpenID4x §3.1.5.1, since the v0.18.5
+                // bindings): the engine says whether the pair is required.
+                required = params.required,
             ),
         ) ?: throw uniffi.engine_adapter_sdk.SdkException.Cannot(
             "response-encryption keys are engine-held on this wallet",

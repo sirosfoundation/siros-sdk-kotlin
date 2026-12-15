@@ -411,6 +411,11 @@ object SirosCredentialRegistry {
                     title = cred.metadata?.name ?: cred.format,
                     subtitle = cred.metadata?.issuer?.name ?: "",
                     iconId = iconId,
+                    // The wallet-state ids (matcher v0.13.1's K3): what the
+                    // picker's pick payload names and the re-plan resolves
+                    // against - the real ids, so a pick round-trips.
+                    credentialId = cred.id.toULong(),
+                    instanceId = cred.instanceId.toULong(),
                     claims = CredentialUtils.extractClaims(cred).map { claim ->
                         FfiClaim(
                             // A list, not a dotted string. ISO mdoc namespaces

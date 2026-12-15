@@ -17302,7 +17302,7 @@ class SirosWalletTest {
     fun aBareSignAsk_signifiesWithTheDefaultProofKeyItPublished() = runTest(dispatcher) {
         val keystore = mockk<KeystoreManager>(relaxed = true)
         every { keystore.isUnlocked } returns false
-        coEvery { keystore.publicKeyJwk(null) } returns org.siros.sdk.keystore.KeypairInfo(
+        coEvery { keystore.publicKeyJwk(null, "ES256", false) } returns org.siros.sdk.keystore.KeypairInfo(
             keyId = "proof-1",
             publicKeyJWK = kotlinx.serialization.json.buildJsonObject { put("kty", kotlinx.serialization.json.JsonPrimitive("EC")) },
         )
@@ -17317,8 +17317,9 @@ class SirosWalletTest {
             ),
         )
         assertTrue("the signature is the named key's, not a re-encoded JWS", answer is ByteArray && (answer as ByteArray).contentEquals(byteArrayOf(9, 8, 7)))
-        // The pair of asks stays consistent: the wallet published THIS key.
-        coVerify(exactly = 1) { keystore.publicKeyJwk(null) }
+        // The pair of asks stays consistent: the wallet published THIS key -
+        // resolved by the ask's own algorithm (#492), not the bare default.
+        coVerify(exactly = 1) { keystore.publicKeyJwk(null, "ES256", false) }
     }
 
     @Test
@@ -17329,12 +17330,79 @@ class SirosWalletTest {
             put("kty", kotlinx.serialization.json.JsonPrimitive("EC"))
             put("kid", kotlinx.serialization.json.JsonPrimitive("proof-1"))
         }
-        coEvery { keystore.publicKeyJwk("proof-1") } returns org.siros.sdk.keystore.KeypairInfo("proof-1", jwk)
+        coEvery { keystore.publicKeyJwk("proof-1", "ES256", false) } returns org.siros.sdk.keystore.KeypairInfo("proof-1", jwk)
         val wallet = typedAskWallet(keystore = keystore)
 
-        val answer = invokeHandler(wallet, "handleWmpSigningKey", "p-4", "proof-1")
+        val answer = invokeHandler(wallet, "handleWmpSigningKey", "p-4", "proof-1", "ES256", false)
             as org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult
         assertEquals(jwk, answer.jwk)
+    }
+
+    @Test
+    fun anEs384SigningKeyAsk_publishesTheKeystoreP384KeyNotTheDefault() = runTest(dispatcher) {
+        // #270/#492: the engine negotiates ES384; the ask's algorithm drives
+        // the keystore's selection, and whatever the default P-256 key is,
+        // it is NOT the answer. The wallet hands the algorithm through.
+        val keystore = mockk<KeystoreManager>(relaxed = true)
+        every { keystore.isUnlocked } returns false
+        val p384 = kotlinx.serialization.json.buildJsonObject {
+            put("kty", kotlinx.serialization.json.JsonPrimitive("EC"))
+            put("crv", kotlinx.serialization.json.JsonPrimitive("P-384"))
+        }
+        coEvery { keystore.publicKeyJwk(null, "ES384", false) } returns org.siros.sdk.keystore.KeypairInfo("p384-1", p384)
+        val wallet = typedAskWallet(keystore = keystore)
+
+        val answer = invokeHandler(wallet, "handleWmpSigningKey", "p-5", null, "ES384", false)
+            as org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult
+        assertEquals(p384, answer.jwk)
+        // The legacy two-argument surface is not the path any more: the
+        // algorithm-less ask shape is, and the algorithm rides it.
+        coVerify(exactly = 1) { keystore.publicKeyJwk(null, "ES384", false) }
+        coVerify(exactly = 0) { keystore.publicKeyJwk(any<String>()) }
+    }
+
+    @Test
+    fun aFreshSigningKeyAskPublishesANewKeyPerCredential() = runTest(dispatcher) {
+        // The OID4VCI batch rule (#492): `fresh` means one NEW key per ask,
+        // so the credentials of a batch do not share (and are not made
+        // linkable by) one key. Two asks, two distinct keys.
+        val keystore = mockk<KeystoreManager>(relaxed = true)
+        every { keystore.isUnlocked } returns false
+        val jwkFor = { kid: String ->
+            kotlinx.serialization.json.buildJsonObject {
+                put("kty", kotlinx.serialization.json.JsonPrimitive("EC"))
+                put("kid", kotlinx.serialization.json.JsonPrimitive(kid))
+            }
+        }
+        coEvery { keystore.publicKeyJwk(null, "ES256", true) } returns
+            org.siros.sdk.keystore.KeypairInfo("batch-1", jwkFor("batch-1")) andThen
+            org.siros.sdk.keystore.KeypairInfo("batch-2", jwkFor("batch-2"))
+        val wallet = typedAskWallet(keystore = keystore)
+
+        val first = invokeHandler(wallet, "handleWmpSigningKey", "p-6", null, "ES256", true)
+            as org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult
+        val second = invokeHandler(wallet, "handleWmpSigningKey", "p-6", null, "ES256", true)
+            as org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult
+        assertEquals("batch-1", first.jwk?.get("kid")?.jsonPrimitive?.content)
+        assertEquals("batch-2", second.jwk?.get("kid")?.jsonPrimitive?.content)
+        assertNotEquals("the two credentials of a batch must not share a key", first.jwk, second.jwk)
+        coVerify(exactly = 2) { keystore.publicKeyJwk(null, "ES256", true) }
+    }
+
+    @Test
+    fun aSigningKeyAskTheKeystoreCannotAnswerKeepsTheProofHeaderBare() = runTest(dispatcher) {
+        // A key of the wrong algorithm is never answered (the engine's header
+        // names the ask's algorithm): the refusal is the null JWK, and the
+        // engine proceeds with a bare header.
+        val keystore = mockk<KeystoreManager>(relaxed = true)
+        every { keystore.isUnlocked } returns false
+        coEvery { keystore.publicKeyJwk("p256-only", "ES384", false) } returns null
+        val wallet = typedAskWallet(keystore = keystore)
+
+        val answer = invokeHandler(wallet, "handleWmpSigningKey", "p-7", "p256-only", "ES384", false)
+            as org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult
+        assertNull(answer.jwk)
+        coVerify(exactly = 1) { keystore.publicKeyJwk("p256-only", "ES384", false) }
     }
 
     @Test
