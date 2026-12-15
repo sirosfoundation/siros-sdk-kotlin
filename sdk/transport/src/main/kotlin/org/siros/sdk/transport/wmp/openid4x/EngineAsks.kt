@@ -276,6 +276,15 @@ data class EngineDpopProofParams(
     @SerialName("access_token") val accessToken: String? = null,
     /** A server-issued DPoP nonce; "" when the server sent none. */
     val nonce: String? = null,
+    /**
+     * The JWS algorithms the proof may use (RFC 9449 §5.1): the intersection of the
+     * authorization server's `dpop_signing_alg_values_supported` and the wallet's
+     * preference, most preferred first. Null/empty: unconstrained (a legacy engine,
+     * an AS that publishes no list) — the key signs as before. A key that signs
+     * none of them answers "unavailable" (the empty proof), never a proof the AS
+     * would reject (wallet-core #404).
+     */
+    val algorithms: List<String>? = null,
 )
 
 /** The answer to an [EngineDpopProofParams]: the proof, or null for "unavailable" (the engine falls back). */
@@ -298,6 +307,15 @@ data class EngineAttestationParams(
     @SerialName("client_id") val clientId: String? = null,
     /** The AS's attestation challenge when it advertised one; "" otherwise. */
     val challenge: String? = null,
+    /**
+     * The JWS algorithms the PoP may use: the intersection of the authorization
+     * server's `client_attestation_pop_signing_alg_values_supported`
+     * (draft-ietf-oauth-attestation-based-client-auth §5.1) and the wallet's
+     * preference, most preferred first. Null/empty: unconstrained, as above. A key
+     * that signs none of them omits the attestation entirely (best-effort), never a
+     * PoP the AS would reject (wallet-core #404).
+     */
+    val algorithms: List<String>? = null,
 )
 
 /** The answer to an [EngineAttestationParams]: the WIA and PoP JWTs; nulls = "no attestation". */

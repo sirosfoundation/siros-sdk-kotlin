@@ -450,7 +450,19 @@ class OpenID4xTypedAskTest {
                         assertEquals("p-6", parent)
                         assertEquals("POST", params.htm)
                         assertEquals("https://as.example/token", params.htu)
-                        if (params.keyId == "dpop-1") EngineDpopProofResult(proof = "proof.jwt") else EngineDpopProofResult(proof = null)
+                        if (params.keyId == "dpop-1") {
+                            // Wallet-core #404 (RFC 9449 §5.1): the negotiated
+                            // algorithms ride the ask's `algorithms`, most preferred
+                            // first - the handler refuses a key that signs none.
+                            assertEquals(listOf("ES384"), params.algorithms)
+                            EngineDpopProofResult(proof = "proof.jwt")
+                        } else {
+                            // The unavailable ask carries no list: the decode
+                            // reads null = unconstrained (the legacy shape).
+                            assertEquals(null, params.keyId)
+                            assertEquals(null, params.algorithms)
+                            EngineDpopProofResult(proof = null)
+                        }
                     },
                 ),
             ),
@@ -461,7 +473,7 @@ class OpenID4xTypedAskTest {
             "p-6::dpop_proof::1",
             engineAsk(
                 "p-6::dpop_proof::1", "dpop_proof",
-                """{"flow_id":"p-6","key_id":"dpop-1","htm":"POST","htu":"https://as.example/token","access_token":"","nonce":""}""",
+                """{"flow_id":"p-6","key_id":"dpop-1","htm":"POST","htu":"https://as.example/token","access_token":"","nonce":"","algorithms":["ES384"]}""",
             ),
         )
         assertEquals(JsonPrimitive("proof.jwt"), withProof["proof"])
@@ -474,6 +486,39 @@ class OpenID4xTypedAskTest {
             ),
         )
         assertEquals(JsonPrimitive(""), unavailable["proof"])
+        peer.close()
+    }
+
+    /**
+     * Wallet-core #404: a `dpop_proof` ask without `algorithms` (a legacy
+     * engine, an AS that publishes no list) decodes as the unconstrained
+     * ask - the handler signs as before, never refusing on a list that
+     * was never sent.
+     */
+    @Test
+    fun aDpopProofAskWithoutAlgorithmsDecodesAsUnconstrained() = runBlocking {
+        val transport = FakeTransport()
+        val peer = WmpPeer(WmpSession(transport, config = WmpSessionConfig(requestTimeoutMs = 5_000)))
+        peer.use(
+            OpenID4xProfile(
+                OpenID4xConfig(
+                    onDpopProof = { _, params ->
+                        assertEquals(null, params.algorithms)
+                        EngineDpopProofResult(proof = "proof.jwt")
+                    },
+                ),
+            ),
+        )
+        connected(transport, peer)
+
+        val (_, withProof) = transport.driveAsk(
+            "p-8::dpop_proof::1",
+            engineAsk(
+                "p-8::dpop_proof::1", "dpop_proof",
+                """{"flow_id":"p-8","key_id":"dpop-1","htm":"POST","htu":"https://as.example/token","access_token":"","nonce":""}""",
+            ),
+        )
+        assertEquals(JsonPrimitive("proof.jwt"), withProof["proof"])
         peer.close()
     }
 
@@ -490,6 +535,10 @@ class OpenID4xTypedAskTest {
                         assertEquals("p-7", parent)
                         assertEquals("https://as.example/token", params.audience)
                         assertEquals("client-1", params.clientId)
+                        // Wallet-core #404
+                        // (`client_attestation_pop_signing_alg_values_supported`):
+                        // the PoP's algorithms ride the ask.
+                        assertEquals(listOf("ES384", "ES256"), params.algorithms)
                         EngineAttestationResult(wia = "wia.jwt", pop = "pop.jwt")
                     },
                 ),
@@ -501,7 +550,7 @@ class OpenID4xTypedAskTest {
             "p-7::attestation::1",
             engineAsk(
                 "p-7::attestation::1", "attestation",
-                """{"flow_id":"p-7","audience":"https://as.example/token","client_id":"client-1","challenge":""}""",
+                """{"flow_id":"p-7","audience":"https://as.example/token","client_id":"client-1","challenge":"","algorithms":["ES384","ES256"]}""",
             ),
         )
         assertEquals(JsonPrimitive("wia.jwt"), result["wia"])

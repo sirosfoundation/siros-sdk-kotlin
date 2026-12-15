@@ -17434,6 +17434,134 @@ class SirosWalletTest {
         assertEquals(expected, athSlot.captured)
     }
 
+    /**
+     * Wallet-core #404: the ask's `algorithms` (RFC 9449 §5.1 - the intersection of the
+     * AS's `dpop_signing_alg_values_supported` and the wallet's preference) constrain the
+     * proof. A device key that signs none of them answers "unavailable" (the empty proof),
+     * never a proof the AS would reject the request over - the engine falls back to its own
+     * key on the negotiated curve. The named key is never asked to sign.
+     */
+    @Test
+    fun aDpopProofAsk_refusesWhenTheKeySignsNoneOfTheNegotiatedAlgorithms() = runTest(dispatcher) {
+        val keystore = mockk<KeystoreManager>(relaxed = true)
+        every { keystore.isUnlocked } returns false
+        every { keystore.listKeys() } returns listOf(KeyInfo("dpop-1", "ES256", 0L))
+        coEvery {
+            keystore.generateDPoPProof(keyId = any(), htm = any(), htu = any(), nonce = any(), accessTokenHash = any())
+        } returns "proof.jwt"
+        val wallet = typedAskWallet(keystore = keystore)
+
+        // The AS listed ES384 only; the wallet's key is ES256 (P-256).
+        val refusal = invokeHandler(
+            wallet, "handleWmpDpopProof", "p-6",
+            org.siros.sdk.transport.wmp.openid4x.EngineDpopProofParams(
+                flowId = "p-6", keyId = "dpop-1", htm = "POST", htu = "https://issuer.example/token",
+                accessToken = "raw-token", nonce = "n1",
+                algorithms = listOf("ES384"),
+            ),
+        ) as org.siros.sdk.transport.wmp.openid4x.EngineDpopProofResult
+
+        assertNull(refusal.proof)
+        coVerify(exactly = 0) { keystore.generateDPoPProof(any(), any(), any(), any(), any()) }
+
+        // A list that names the key's own algorithm produces the proof as before,
+        // and a missing/empty list constrains nothing (the legacy ask).
+        val match = invokeHandler(
+            wallet, "handleWmpDpopProof", "p-7",
+            org.siros.sdk.transport.wmp.openid4x.EngineDpopProofParams(
+                flowId = "p-7", keyId = "dpop-1", htm = "POST", htu = "https://issuer.example/token",
+                accessToken = "raw-token", nonce = "n1",
+                algorithms = listOf("ES384", "ES256"),
+            ),
+        ) as org.siros.sdk.transport.wmp.openid4x.EngineDpopProofResult
+        assertEquals("proof.jwt", match.proof)
+        val unconstrained = invokeHandler(
+            wallet, "handleWmpDpopProof", "p-8",
+            org.siros.sdk.transport.wmp.openid4x.EngineDpopProofParams(
+                flowId = "p-8", keyId = "dpop-1", htm = "POST", htu = "https://issuer.example/token",
+                accessToken = "raw-token", nonce = "n1",
+            ),
+        ) as org.siros.sdk.transport.wmp.openid4x.EngineDpopProofResult
+        assertEquals("proof.jwt", unconstrained.proof)
+    }
+
+    /**
+     * Wallet-core #404, the attestation ask's twin: the PoP must be signed with one of
+     * `client_attestation_pop_signing_alg_values_supported` (draft-ietf-oauth-attestation-
+     * based-client-auth §5.1). An instance key that signs none of them omits the whole pair
+     * (best-effort), never a PoP the AS would reject the request over.
+     */
+    @Test
+    fun anAttestationAsk_refusesWhenTheInstanceKeySignsNoneOfThePoPAlgorithms() = runTest(dispatcher) {
+        val sessionStore = mockk<SessionStore>(relaxed = true)
+        every { sessionStore.instanceKeyId } returns "instance-key-1"
+        val keystore = mockk<KeystoreManager>(relaxed = true)
+        every { keystore.isUnlocked } returns true
+        every { keystore.listKeys() } returns listOf(KeyInfo("instance-key-1", "ES256", 0L))
+        coEvery {
+            keystore.generateKeyProof(keyId = any(), typ = any(), issuer = any(), audience = any(), extraClaims = any())
+        } returns "pop-jwt"
+        val apiClient = mockk<BackendApiClient>(relaxed = true)
+        coEvery { apiClient.requestWIAChallenge() } returns buildJsonObject { put("challenge", "chal-1") }
+        coEvery {
+            apiClient.generateWIA(pop = any(), challenge = "chal-1", clientId = any(), nativeAttestation = any())
+        } returns fakeJwtWithExp(System.currentTimeMillis() / 1000 + 3600)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "sessionStore" to sessionStore,
+            "keystore" to keystore,
+            "apiClient" to apiClient,
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com", redirectUri = "siros-sample://callback"),
+            "json" to Json { ignoreUnknownKeys = true },
+            "httpClient" to OkHttpClient(),
+        )
+        invokeConnectEngine(wallet, "app-token")
+        advanceUntilIdle()
+
+        // The AS lists ES384 only for the PoP; the wallet's instance key is ES256 (P-256).
+        val refusal = invokeHandler(
+            wallet, "handleWmpAttestation", "p-9",
+            org.siros.sdk.transport.wmp.openid4x.EngineAttestationParams(
+                flowId = "p-9",
+                audience = "https://as.example",
+                clientId = "siros-sample://callback",
+                challenge = "chal-1",
+                algorithms = listOf("ES384"),
+            ),
+        ) as org.siros.sdk.transport.wmp.openid4x.EngineAttestationResult
+
+        assertNull(refusal.wia)
+        assertNull(refusal.pop)
+        coVerify(exactly = 0) {
+            keystore.generateKeyProof(keyId = any(), typ = any(), issuer = any(), audience = any(), extraClaims = any())
+        }
+
+        // A list that names the key's own algorithm attests as before; a
+        // missing list constrains nothing (the legacy ask).
+        val attest = invokeHandler(
+            wallet, "handleWmpAttestation", "p-10",
+            org.siros.sdk.transport.wmp.openid4x.EngineAttestationParams(
+                flowId = "p-10",
+                audience = "https://as.example",
+                clientId = "siros-sample://callback",
+                challenge = "chal-1",
+                algorithms = listOf("ES256"),
+            ),
+        ) as org.siros.sdk.transport.wmp.openid4x.EngineAttestationResult
+        assertNotNull(attest.wia)
+        assertEquals("pop-jwt", attest.pop)
+        coVerify(exactly = 1) {
+            keystore.generateKeyProof(
+                keyId = "instance-key-1",
+                typ = "oauth-client-attestation-pop+jwt",
+                issuer = "siros-sample://callback",
+                audience = "https://as.example",
+                extraClaims = any(),
+            )
+        }
+    }
+
     @Test
     fun anAuthorizationAskWithoutItsPrecedingProgress_stillHandsTheUrlOver() = runTest(dispatcher) {
         val listener = mockk<WalletEventListener>(relaxed = true)

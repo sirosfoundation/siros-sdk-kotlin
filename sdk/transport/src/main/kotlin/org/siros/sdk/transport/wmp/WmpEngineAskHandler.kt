@@ -240,6 +240,10 @@ class UniFfiEngineAskHost(
         uniffi.engine_adapter_sdk.DpopProofResult(
             proof = handler.requestDpopProof(
                 params.flowId,
+                // v0.18.5's DpopProofParams carries no algorithms list
+                // (wallet-core #404 lands after it): the SDK ask reads
+                // null = unconstrained until the bindings regenerate with
+                // it, and the remote typed ask already carries it.
                 org.siros.sdk.transport.wmp.openid4x.EngineDpopProofParams(
                     flowId = params.flowId,
                     keyId = params.keyId,

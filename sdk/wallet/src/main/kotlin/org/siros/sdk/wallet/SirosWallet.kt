@@ -3952,6 +3952,13 @@ class SirosWallet private constructor(
         val htu: String? = null,
         val dpopNonce: String? = null,
         val ath: String? = null,
+        /**
+         * The algorithms the client-attestation PoP may use
+         * (`client_attestation_pop_signing_alg_values_supported`,
+         * draft-ietf-oauth-attestation-based-client-auth §5.1 - wallet-core
+         * #404), most preferred first; null/empty: unconstrained.
+         */
+        val popAlgorithms: List<String>? = null,
     )
 
     /**
@@ -4007,14 +4014,31 @@ class SirosWallet private constructor(
                 // current instance key; a hint for a retained, superseded key goes out unattested, like any other
                 // best-effort WIA miss.
                 val attestsCurrentKey = !hinted || keyId == ensureInstanceKeyId()
-                if (attestsCurrentKey) {
+                // The PoP's algorithm must be one the AS accepts
+                // (`client_attestation_pop_signing_alg_values_supported`,
+                // draft-ietf-oauth-attestation-based-client-auth §5.1 - wallet-core
+                // #404): a key that signs none of them omits the whole pair -
+                // best-effort, never a PoP the AS would reject the request over.
+                // Null/empty: unconstrained (a legacy engine, an AS that publishes
+                // no list).
+                val popAlgorithms = req.popAlgorithms.orEmpty().filter { it.isNotBlank() }
+                val popKeySignsOne = popAlgorithms.isEmpty() || (
+                    keystore.listKeys().find { it.keyId == keyId }?.algorithm in popAlgorithms
+                    )
+                if (attestsCurrentKey && !popKeySignsOne) {
+                    Timber.w(
+                        "sign_client_auth for flow $flowId: the instance key $keyId signs none of the " +
+                            "attestation PoP algorithms the AS accepts ($popAlgorithms); answering unattested",
+                    )
+                }
+                if (attestsCurrentKey && popKeySignsOne) {
                     wia = ensureWalletInstanceAttestation()
                     if (wia == null) {
                         Timber.d("No Wallet Instance Attestation available for flow $flowId; answering sign_client_auth unattested")
                     } else {
                         pop = buildClientAttestationPoP(audience, clientId)
                     }
-                } else {
+                } else if (!attestsCurrentKey) {
                     Timber.d(
                         "sign_client_auth for flow $flowId: DPoP key $keyId is a retained, non-current instance key; " +
                             "omitting attestation rather than attesting a different (the current) key",
@@ -10064,6 +10088,14 @@ class SirosWallet private constructor(
      * ask's `access_token` is the raw token - RFC 9449's `ath` is its SHA-256, and
      * the wallet computes it (the engine never sees the hash input's pre-image
      * requirement wrong: it simply does not hash for the client-held key).
+     *
+     * The ask's `algorithms` (RFC 9449 §5.1 - wallet-core #404) are the algorithms
+     * the authorization server's `dpop_signing_alg_values_supported` and the
+     * wallet's preference share, most preferred first; null/empty constrains
+     * nothing (a legacy engine, an AS that publishes no list). A named key that
+     * signs none of them answers "unavailable" (the empty proof) - the engine
+     * falls back to its own key on the negotiated curve - never a proof the AS
+     * would reject the request over.
      */
     private suspend fun handleWmpDpopProof(
         parentFlowId: String,
@@ -10078,6 +10110,19 @@ class SirosWallet private constructor(
             java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
         }
         val proof = try {
+            // RFC 9449 §5.1 (wallet-core #404): the key must sign one of the
+            // algorithms the ask names - the AS rejects any other `alg`.
+            val algorithms = params.algorithms.orEmpty().filter { it.isNotBlank() }
+            if (algorithms.isNotEmpty()) {
+                val keyAlgorithm = keystore.listKeys().find { it.keyId == keyId }?.algorithm
+                if (keyAlgorithm == null || keyAlgorithm !in algorithms) {
+                    Timber.w(
+                        "The client-held DPoP key $keyId signs $keyAlgorithm, none of the algorithms the flow " +
+                            "$parentFlowId negotiated ($algorithms); answering unavailable",
+                    )
+                    return org.siros.sdk.transport.wmp.openid4x.EngineDpopProofResult(proof = null)
+                }
+            }
             keystore.generateDPoPProof(
                 keyId = keyId,
                 htm = htm,
@@ -10099,7 +10144,9 @@ class SirosWallet private constructor(
     /**
      * The `attestation` ask: the OAuth client attestation (WIA + PoP) for the
      * issuer's authorization server - the same [buildClientAuth] the legacy
-     * `request_attestation` drives.
+     * `request_attestation` drives. The ask's `algorithms`
+     * (`client_attestation_pop_signing_alg_values_supported`, wallet-core #404)
+     * constrain the PoP: a key that signs none of them omits the attestation.
      */
     private suspend fun handleWmpAttestation(
         parentFlowId: String,
@@ -10110,6 +10157,7 @@ class SirosWallet private constructor(
             ClientAuthRequest(
                 audience = params.audience,
                 issuer = params.clientId,
+                popAlgorithms = params.algorithms,
             ),
         )
         return org.siros.sdk.transport.wmp.openid4x.EngineAttestationResult(
