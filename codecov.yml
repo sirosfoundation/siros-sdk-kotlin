@@ -1,0 +1,19 @@
+# The vendored UniFFI bindings (`uniffi/engine_adapter_sdk`,
+# `uniffi/siros_dc_matcher_ffi`, `uniffi/siros_wscd_manager`,
+# `uniffi/nymauth_native`, ...) are byte-verified copies of what the native
+# releases' bindgen emits - regenerated WHOLESALE on every pin bump and never
+# hand-edited (the #396 rule: the AAR's version and the vendored bindings move
+# together). They are JNA surface, not unit-test material: their lines only
+# execute where the native library loads (a device with WALLET_CORE_NATIVE
+# present), which plain CI never has. Counted, a wholesale regeneration swamps
+# the patch denominator and fails codecov/patch for every bindings bump,
+# whatever the hand-written delta's own coverage - found on the wallet-core
+# v0.18.5 + siros-dc-matcher v0.13.1 bump (#493), whose hand-written delta is
+# guarded by tests while its bindings regenerated 37k lines.
+#
+# SonarCloud already treats **/uniffi/** as generated (sonar-project.properties
+# cpd exclusions); this mirrors that for Codecov.
+ignore:
+  - "sdk/transport/src/main/kotlin/uniffi"
+  - "sdk/credentials/src/main/kotlin/uniffi"
+  - "sdk/keystore/src/main/kotlin/uniffi"
