@@ -2770,6 +2770,10 @@ data class ConsentParams (
      */
     var `flowId`: kotlin.String, 
     /**
+     * The verified verifier this disclosure is for.
+     */
+    var `verifier`: VerifierInfo, 
+    /**
      * What the verifier asks for.
      */
     var `purpose`: kotlin.String, 
@@ -2793,6 +2797,7 @@ public object FfiConverterTypeConsentParams: FfiConverterRustBuffer<ConsentParam
     override fun read(buf: ByteBuffer): ConsentParams {
         return ConsentParams(
             FfiConverterString.read(buf),
+            FfiConverterTypeVerifierInfo.read(buf),
             FfiConverterString.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
@@ -2801,6 +2806,7 @@ public object FfiConverterTypeConsentParams: FfiConverterRustBuffer<ConsentParam
 
     override fun allocationSize(value: ConsentParams) = (
             FfiConverterString.allocationSize(value.`flowId`) +
+            FfiConverterTypeVerifierInfo.allocationSize(value.`verifier`) +
             FfiConverterString.allocationSize(value.`purpose`) +
             FfiConverterSequenceString.allocationSize(value.`requestedClaims`) +
             FfiConverterSequenceString.allocationSize(value.`transactionData`)
@@ -2808,6 +2814,7 @@ public object FfiConverterTypeConsentParams: FfiConverterRustBuffer<ConsentParam
 
     override fun write(value: ConsentParams, buf: ByteBuffer) {
             FfiConverterString.write(value.`flowId`, buf)
+            FfiConverterTypeVerifierInfo.write(value.`verifier`, buf)
             FfiConverterString.write(value.`purpose`, buf)
             FfiConverterSequenceString.write(value.`requestedClaims`, buf)
             FfiConverterSequenceString.write(value.`transactionData`, buf)
@@ -3762,12 +3769,7 @@ data class MatchResult (
     /**
      * The selected credentials; empty means nothing matched.
      */
-    var `selections`: List<VpSelection>, 
-    /**
-     * The transport's opaque selection handle (WMP OpenID4x 3.2.3.1),
-     * when it issued one; the engine passes it through unchanged.
-     */
-    var `handle`: kotlin.String?
+    var `selections`: List<VpSelection>
 ) {
     
     companion object
@@ -3780,18 +3782,15 @@ public object FfiConverterTypeMatchResult: FfiConverterRustBuffer<MatchResult> {
     override fun read(buf: ByteBuffer): MatchResult {
         return MatchResult(
             FfiConverterSequenceTypeVpSelection.read(buf),
-            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: MatchResult) = (
-            FfiConverterSequenceTypeVpSelection.allocationSize(value.`selections`) +
-            FfiConverterOptionalString.allocationSize(value.`handle`)
+            FfiConverterSequenceTypeVpSelection.allocationSize(value.`selections`)
     )
 
     override fun write(value: MatchResult, buf: ByteBuffer) {
             FfiConverterSequenceTypeVpSelection.write(value.`selections`, buf)
-            FfiConverterOptionalString.write(value.`handle`, buf)
     }
 }
 
@@ -4167,7 +4166,15 @@ data class ResponseEncryptionKeyParams (
     /**
      * The negotiated content-encryption method.
      */
-    var `enc`: kotlin.String
+    var `enc`: kotlin.String, 
+    /**
+     * Whether the client may decline the key (WMP OpenID4x §3.1.5.1,
+     * spec #32): true when the issuer requires encryption, or when
+     * the configuration's `auxiliary_data_supported.to_wallet` lists
+     * a Secret Values type (Credential Auxiliary Data §7.1); false
+     * otherwise.
+     */
+    var `required`: kotlin.Boolean
 ) {
     
     companion object
@@ -4183,6 +4190,7 @@ public object FfiConverterTypeResponseEncryptionKeyParams: FfiConverterRustBuffe
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -4190,7 +4198,8 @@ public object FfiConverterTypeResponseEncryptionKeyParams: FfiConverterRustBuffe
             FfiConverterString.allocationSize(value.`flowId`) +
             FfiConverterString.allocationSize(value.`credentialConfigurationId`) +
             FfiConverterString.allocationSize(value.`alg`) +
-            FfiConverterString.allocationSize(value.`enc`)
+            FfiConverterString.allocationSize(value.`enc`) +
+            FfiConverterBoolean.allocationSize(value.`required`)
     )
 
     override fun write(value: ResponseEncryptionKeyParams, buf: ByteBuffer) {
@@ -4198,6 +4207,7 @@ public object FfiConverterTypeResponseEncryptionKeyParams: FfiConverterRustBuffe
             FfiConverterString.write(value.`credentialConfigurationId`, buf)
             FfiConverterString.write(value.`alg`, buf)
             FfiConverterString.write(value.`enc`, buf)
+            FfiConverterBoolean.write(value.`required`, buf)
     }
 }
 
@@ -4614,11 +4624,6 @@ data class VpParams (
      */
     var `dcqlQuery`: kotlin.String?, 
     /**
-     * The transport's selection handle, as the match answer carried
-     * it (WMP OpenID4x 3.2.3.1): passed through unchanged.
-     */
-    var `selectionHandle`: kotlin.String?, 
-    /**
      * The request as the engine verified it — the wallet's ZK policy
      * gate and the JARM audience read it. Absent for a request the
      * engine did not verify. Mirrors `engine_ports::VpVerifiedRequest`.
@@ -4650,7 +4655,6 @@ public object FfiConverterTypeVpParams: FfiConverterRustBuffer<VpParams> {
             FfiConverterString.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalString.read(buf),
-            FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypeVpVerifiedRequest.read(buf),
             FfiConverterOptionalTypeVpResponseEncryption.read(buf),
         )
@@ -4666,7 +4670,6 @@ public object FfiConverterTypeVpParams: FfiConverterRustBuffer<VpParams> {
             FfiConverterString.allocationSize(value.`verifierSessionId`) +
             FfiConverterSequenceString.allocationSize(value.`transactionData`) +
             FfiConverterOptionalString.allocationSize(value.`dcqlQuery`) +
-            FfiConverterOptionalString.allocationSize(value.`selectionHandle`) +
             FfiConverterOptionalTypeVpVerifiedRequest.allocationSize(value.`verifiedRequest`) +
             FfiConverterOptionalTypeVpResponseEncryption.allocationSize(value.`responseEncryption`)
     )
@@ -4681,7 +4684,6 @@ public object FfiConverterTypeVpParams: FfiConverterRustBuffer<VpParams> {
             FfiConverterString.write(value.`verifierSessionId`, buf)
             FfiConverterSequenceString.write(value.`transactionData`, buf)
             FfiConverterOptionalString.write(value.`dcqlQuery`, buf)
-            FfiConverterOptionalString.write(value.`selectionHandle`, buf)
             FfiConverterOptionalTypeVpVerifiedRequest.write(value.`verifiedRequest`, buf)
             FfiConverterOptionalTypeVpResponseEncryption.write(value.`responseEncryption`, buf)
     }
@@ -5375,6 +5377,18 @@ sealed class SdkException: kotlin.Exception() {
     }
     
     /**
+     * The operation is not implemented by this PDP/host. Maps to
+     * `PdpError::NotImplemented` (the only answer that uses the ARF
+     * entitlement grace) rather than to a transport/evaluator error,
+     * which would fail the flow closed.
+     */
+    class NotImplemented(
+        ) : SdkException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
      * An internal error.
      */
     class Internal(
@@ -5407,7 +5421,8 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
             4 -> SdkException.Cannot(
                 FfiConverterString.read(buf),
                 )
-            5 -> SdkException.Internal()
+            5 -> SdkException.NotImplemented()
+            6 -> SdkException.Internal()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -5431,6 +5446,10 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterString.allocationSize(value.v1)
+            )
+            is SdkException.NotImplemented -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
             )
             is SdkException.Internal -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -5459,8 +5478,12 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
                 FfiConverterString.write(value.v1, buf)
                 Unit
             }
-            is SdkException.Internal -> {
+            is SdkException.NotImplemented -> {
                 buf.putInt(5)
+                Unit
+            }
+            is SdkException.Internal -> {
+                buf.putInt(6)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

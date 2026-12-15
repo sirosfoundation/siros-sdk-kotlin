@@ -47,8 +47,10 @@ val zkCredLongfellowVersion: String = providers.gradleProperty("zkCredLongfellow
 // which puts this version in ~/.m2.
 val nymauthNativeVersion: String = providers.gradleProperty("nymauthNativeVersion").getOrElse("0.2.0")
 
-// The shared DCQL matcher: siros-dc-matcher v0.11.0 (merge 09ac62fb). Its Kotlin bindings are vendored below (uniffi/).
-val sirosDcMatcherVersion: String = providers.gradleProperty("sirosDcMatcherVersion").getOrElse("0.11.0")
+// The shared DCQL matcher: siros-dc-matcher v0.13.1 (the wallet-core
+// v0.18.5 security-audit re-pin over v0.13.0's presentation-engine switch
+// and algorithm range — #62/#64; released 2026-12-15). Its Kotlin bindings are vendored below (uniffi/).
+val sirosDcMatcherVersion: String = providers.gradleProperty("sirosDcMatcherVersion").getOrElse("0.13.1")
 
 /**
  * Fails the build up front, with the coordinates and the way out, instead of a bare resolution error deep in a compile

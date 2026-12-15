@@ -433,6 +433,60 @@ class WscdKeystoreAdapter private constructor(
         }
     }
 
+    override suspend fun publicKeyJwk(keyId: String?, algorithm: String?, fresh: Boolean): KeypairInfo? {
+        // The #270 ask: the algorithm the engine negotiated and the OID4VCI
+        // batch rule ride the ask, and BOTH are honoured - a key of another
+        // algorithm is never answered (the proof header the engine builds
+        // names the ask's algorithm), and a fresh ask never reuses a key
+        // another credential already binds to (that is what would make a
+        // batch linkable).
+        return try {
+            checkUnlocked()
+            if (fresh) {
+                // One fresh key per ask, on the asked algorithm - generated
+                // through the same gate every key creation passes, and
+                // persisted with it (see [generateKey]), so the engine's
+                // later `sign` ask naming this kid reaches the same key.
+                val newKeyId = generateKey(algorithm ?: "ES256")
+                val jwkBytes = signer.exportPublicKey(newKeyId)
+                val jwkElement = kotlinx.serialization.json.Json.parseToJsonElement(String(jwkBytes, Charsets.UTF_8))
+                return KeypairInfo(
+                    keyId = newKeyId,
+                    publicKeyJWK = (jwkElement as? kotlinx.serialization.json.JsonObject) ?: return null,
+                )
+            }
+            val keys = signer.listKeys()
+            val key = if (keyId != null) {
+                keys.firstOrNull { it.keyId == keyId } ?: return null
+            } else {
+                // The default proof key OF THE ASKED ALGORITHM - never the
+                // bare first key: an ES384 ask must not be answered with the
+                // P-256 key that happens to be listed first.
+                val candidates = if (algorithm != null) {
+                    keys.filter { key -> jwsAlgorithm(key.algorithm) == jwsAlgorithm(algorithm) }
+                } else {
+                    keys
+                }
+                candidates.firstOrNull() ?: return null
+            }
+            // The key the ask names must sign with the asked algorithm -
+            // the same refusal [signJwsSignature] makes, as a nil answer.
+            if (algorithm != null && jwsAlgorithm(key.algorithm) != jwsAlgorithm(algorithm)) {
+                return null
+            }
+            val jwkBytes = signer.exportPublicKey(key.keyId)
+            val jwkElement = kotlinx.serialization.json.Json.parseToJsonElement(String(jwkBytes, Charsets.UTF_8))
+            KeypairInfo(
+                keyId = key.keyId,
+                publicKeyJWK = (jwkElement as? kotlinx.serialization.json.JsonObject) ?: return null,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
 
     /** The pre-DIIP call shape: this keystore's own profile decides. */
     override suspend fun generateProof(audience: String, nonce: String, freshKey: Boolean): String =

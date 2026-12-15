@@ -789,6 +789,49 @@ class JweKeystore(
         )
     }
 
+    override suspend fun publicKeyJwk(keyId: String?, algorithm: String?, fresh: Boolean): KeypairInfo? = mutex.withLock {
+        requireUnlocked()
+        // The curve the ask names; an algorithm this keystore cannot make is
+        // refused here, never answered with a key on another curve.
+        val curve = algorithm?.let { EcCurve.fromJwsAlgorithm(it) }
+        if (fresh) {
+            // The OID4VCI batch rule (SDJWT-10.1): each credential in a batch
+            // binds to its OWN key, so the answer is a FRESH key per ask -
+            // never one a previous ask (or any stored credential) already
+            // binds to, which is what would make the batch linkable.
+            val key = registerNewKey(curve ?: EcCurve.P256)
+            return@withLock KeypairInfo(
+                keyId = key.keyID,
+                publicKeyJWK = StoredKeypair.Ec2(key).publicJwk(),
+            )
+        }
+        val key = if (keyId != null) {
+            keys[keyId] ?: return null
+        } else {
+            // The default proof key OF THE ASKED CURVE (the first stored EC2
+            // key on it), created when the keystore holds none of that
+            // algorithm - the same resolution the unnamed `sign` ask of the
+            // same algorithm pairs with. Null algorithm keeps the legacy
+            // resolution: the default proof key, whatever it signs with.
+            when (curve) {
+                null -> defaultSigningKey() ?: StoredKeypair.Ec2(registerNewKey())
+                else -> keys.values.firstOrNull {
+                    it.form == KeyForm.EC2 && it.asEc2()?.let { ec -> EcCurve.of(ec) } == curve
+                } ?: StoredKeypair.Ec2(registerNewKey(curve))
+            }
+        }
+        // A key of another algorithm is never answered: the proof header the
+        // engine builds names [algorithm], and a key that cannot produce that
+        // signature would fail the flow at the issuer (#270).
+        if (curve != null && (key.asEc2()?.let { EcCurve.of(it) } != curve)) {
+            return null
+        }
+        KeypairInfo(
+            keyId = key.keyId ?: keyId ?: return null,
+            publicKeyJWK = key.publicJwk(),
+        )
+    }
+
     /** The pre-DIIP call shape: this keystore's own profile decides. */
     override suspend fun generateProof(audience: String, nonce: String, freshKey: Boolean): String =
         generateProof(audience, nonce, freshKey, holderBinding = null)

@@ -7707,9 +7707,14 @@ class SirosWallet private constructor(
             )
         }
 
-        override suspend fun requestSigningKey(flowId: String, keyId: String?): org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult {
+        override suspend fun requestSigningKey(
+            flowId: String,
+            keyId: String?,
+            algorithm: String,
+            fresh: Boolean,
+        ): org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult {
             requireLive()
-            return handleWmpSigningKey(flowId, keyId)
+            return handleWmpSigningKey(flowId, keyId, algorithm, fresh)
         }
 
         override suspend fun requestMatch(flowId: String, params: kotlinx.serialization.json.JsonObject?): org.siros.sdk.transport.wmp.openid4x.MatchResult {
@@ -9591,9 +9596,9 @@ class SirosWallet private constructor(
                     requireLive()
                     withContext(peerJob) { handleWmpProofSign(parent, params) }
                 },
-                onSigningKey = { parent, keyId ->
+                onSigningKey = { parent, params ->
                     requireLive()
-                    withContext(peerJob) { handleWmpSigningKey(parent, keyId) }
+                    withContext(peerJob) { handleWmpSigningKey(parent, params.keyId, params.algorithm, params.fresh) }
                 },
                 onConsent = { parent, params ->
                     requireLive()
@@ -9834,7 +9839,7 @@ class SirosWallet private constructor(
         val requestedKey = params.keyId
         val keyId = when (requestedKey) {
             "client-auth" -> ensureInstanceKeyId()
-            else -> requestedKey ?: keystore.publicKeyJwk(null)?.keyId
+            else -> requestedKey ?: keystore.publicKeyJwk(null, params.algorithm, false)?.keyId
                 ?: throw WalletException("This keystore cannot name its default proof key for an unnamed sign ask")
         }
         val signature = keystore.signJwsSignature(keyId, params.toSignBytes, params.algorithm ?: "ES256")
@@ -9847,10 +9852,20 @@ class SirosWallet private constructor(
     private suspend fun handleWmpSigningKey(
         parentFlowId: String,
         keyId: String?,
+        algorithm: String?,
+        fresh: Boolean,
     ): org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult {
-        val key = keystore.publicKeyJwk(keyId)
+        // The ask's algorithm and freshness (#270) drive the keystore's key
+        // selection: a key of another algorithm is never published (the proof
+        // header the engine builds names the ask's algorithm), and a fresh
+        // ask is a NEW key per ask - batch issuance's credentials each bind
+        // to their own key, so the same key across them would link them.
+        val key = keystore.publicKeyJwk(keyId, algorithm, fresh)
         if (key == null) {
-            Timber.w("No public JWK for the signing_key ask (key=${keyId ?: "default"}) - the proof header stays bare")
+            Timber.w(
+                "No public JWK for the signing_key ask (key=${keyId ?: "default"}, " +
+                    "algorithm=${algorithm ?: "any"}, fresh=$fresh) - the proof header stays bare",
+            )
             return org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult(jwk = null)
         }
         return org.siros.sdk.transport.wmp.openid4x.EngineSigningKeyResult(jwk = key.publicKeyJWK)
@@ -9872,7 +9887,10 @@ class SirosWallet private constructor(
         val request = org.siros.sdk.transport.CredentialResponseEncryptionRequest(
             alg = params.alg,
             enc = params.enc,
-            required = true,
+            // The ask's own §3.1.5.1 member since the v0.18.5 bindings (spec
+            // #32) - no longer assumed true: an issuer that makes the pair
+            // optional is answered as such.
+            required = params.required,
         )
         // The parent flow's key state (the ask rides the issuance flow's
         // child): the public JWK goes to the engine for the request's offer;

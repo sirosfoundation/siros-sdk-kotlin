@@ -59,6 +59,22 @@ data class EngineSigningKeyParams(
     @SerialName("flow_id") val flowId: String? = null,
     /** The key to publish; null = the wallet's default proof key. */
     @SerialName("key_id") val keyId: String? = null,
+    /**
+     * The JWS algorithm the key must sign with (wallet-core #270): `ES256`
+     * (P-256) or `ES384` (P-384) — the algorithm the engine negotiated from
+     * what the peer advertised. A key of another algorithm must NOT be
+     * answered (the proof header would name a key that cannot produce the
+     * signature the flow expects); the wallet refuses instead. Null on the
+     * pre-ES384 asks, where the wallet's own default decided.
+     */
+    val algorithm: String? = null,
+    /**
+     * Whether the answer must be a FRESH key (wallet-core #270, the OID4VCI
+     * batch rule: each credential in a batch binds to its own key —
+     * SDJWT-10.1 — so the same key across credentials would make them
+     * linkable). Default false (the ask predating the member).
+     */
+    val fresh: Boolean = false,
 )
 
 /** The answer to an [EngineSigningKeyParams]: the public JWK, or null for "no key". */
@@ -83,6 +99,15 @@ data class EngineResponseEncryptionKeyParams(
     @SerialName("alg") val alg: String = "",
     /** The negotiated content-encryption method. */
     @SerialName("enc") val enc: String = "",
+    /**
+     * Whether the client may decline the key (WMP OpenID4x §3.1.5.1, spec
+     * #32): true when the issuer requires encryption, or when the
+     * configuration's `auxiliary_data_supported.to_wallet` lists a Secret
+     * Values type (Credential Auxiliary Data §7.1). Default true — the
+     * pre-§3.1.5.1 asks carried no member, and an ask at all meant the pair
+     * was required.
+     */
+    @SerialName("required") val required: Boolean = true,
 )
 
 /** The answer to an [EngineResponseEncryptionKeyParams]: the public JWK of the wallet-held pair. */
@@ -181,8 +206,9 @@ data class EngineVpParams(
     @SerialName("verifier_jwk_thumbprint") val verifierJwkThumbprint: String? = null,
     /** Raw base64url transaction_data entries, hashed into the KB-JWT. */
     @SerialName("transaction_data") val transactionData: List<String> = emptyList(),
-    /** The match answer's opaque handle, passed through untouched. */
-    @SerialName("selection_handle") val selectionHandle: String? = null,
+    // `selection_handle` is gone (wmp #102, wallet-core v0.18.5 carries its
+    // side of the retirement): the wallet answers from the selection IT
+    // recorded for the parent flow, and the engine no longer echoes a handle.
     /**
      * The request as the engine verified it (wallet-core #33, v0.2.4): the
      * wallet's ZK policy gate reads `signed` AND

@@ -152,6 +152,11 @@ internal object SharedDcqlMatcher {
         title = cred.metadata?.name ?: cred.format,
         subtitle = cred.metadata?.issuer?.name ?: "",
         iconId = null,
+        // The wallet-state ids (matcher v0.13.1's K3): what the picker's
+        // pick payload names and the re-plan resolves against - the real
+        // ids, so a pick round-trips.
+        credentialId = cred.id.toULong(),
+        instanceId = cred.instanceId.toULong(),
         claims = buildFfiClaims(cred),
     )
 

@@ -2640,7 +2640,7 @@ public abstract interface class org/siros/sdk/transport/wmp/WmpEngineAskHandler 
 	public abstract fun requestMatch (Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun requestResponseEncryptionKey (Ljava/lang/String;Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun requestSign (Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public abstract fun requestSigningKey (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun requestSigningKey (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun requestTxCode (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun requestVp (Ljava/lang/String;Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
@@ -3432,19 +3432,21 @@ public final class org/siros/sdk/transport/wmp/openid4x/EngineDpopProofResult {
 public final class org/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams {
 	public static final field Companion Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams;
-	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams;
+	public final fun component5 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/EngineResponseEncryptionKeyParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlg ()Ljava/lang/String;
 	public final fun getCredentialConfigurationId ()Ljava/lang/String;
 	public final fun getEnc ()Ljava/lang/String;
 	public final fun getFlowId ()Ljava/lang/String;
+	public final fun getRequired ()Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -3514,14 +3516,18 @@ public final class org/siros/sdk/transport/wmp/openid4x/EngineSignParams$Compani
 public final class org/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams {
 	public static final field Companion Lorg/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lorg/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams;
-	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Lorg/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/EngineSigningKeyParams;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlgorithm ()Ljava/lang/String;
 	public final fun getFlowId ()Ljava/lang/String;
+	public final fun getFresh ()Z
 	public final fun getKeyId ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -3558,27 +3564,25 @@ public final class org/siros/sdk/transport/wmp/openid4x/EngineSigningKeyResult {
 public final class org/siros/sdk/transport/wmp/openid4x/EngineVpParams {
 	public static final field Companion Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component10 ()Lorg/siros/sdk/transport/ResponseEncryptionRequest;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Ljava/lang/String;
 	public final fun component6 ()Ljava/lang/String;
 	public final fun component7 ()Ljava/util/List;
-	public final fun component8 ()Ljava/lang/String;
-	public final fun component9 ()Lorg/siros/sdk/transport/VerifiedRequest;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;)Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams;
-	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams;
+	public final fun component8 ()Lorg/siros/sdk/transport/VerifiedRequest;
+	public final fun component9 ()Lorg/siros/sdk/transport/ResponseEncryptionRequest;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;)Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams;
+	public static synthetic fun copy$default (Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lorg/siros/sdk/transport/VerifiedRequest;Lorg/siros/sdk/transport/ResponseEncryptionRequest;ILjava/lang/Object;)Lorg/siros/sdk/transport/wmp/openid4x/EngineVpParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAudience ()Ljava/lang/String;
 	public final fun getFlowId ()Ljava/lang/String;
 	public final fun getNonce ()Ljava/lang/String;
 	public final fun getResponseEncryption ()Lorg/siros/sdk/transport/ResponseEncryptionRequest;
 	public final fun getResponseUri ()Ljava/lang/String;
-	public final fun getSelectionHandle ()Ljava/lang/String;
 	public final fun getSelections ()Ljava/util/List;
 	public final fun getTransactionData ()Ljava/util/List;
 	public final fun getVerifiedRequest ()Lorg/siros/sdk/transport/VerifiedRequest;
@@ -4267,23 +4271,26 @@ public final class uniffi/engine_adapter_sdk/ClientIdScheme$Companion {
 
 public final class uniffi/engine_adapter_sdk/ConsentParams {
 	public static final field Companion Luniffi/engine_adapter_sdk/ConsentParams$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Luniffi/engine_adapter_sdk/VerifierInfo;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/util/List;
+	public final fun component2 ()Luniffi/engine_adapter_sdk/VerifierInfo;
+	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Luniffi/engine_adapter_sdk/ConsentParams;
-	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/ConsentParams;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/ConsentParams;
+	public final fun component5 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Luniffi/engine_adapter_sdk/VerifierInfo;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Luniffi/engine_adapter_sdk/ConsentParams;
+	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/ConsentParams;Ljava/lang/String;Luniffi/engine_adapter_sdk/VerifierInfo;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/ConsentParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFlowId ()Ljava/lang/String;
 	public final fun getPurpose ()Ljava/lang/String;
 	public final fun getRequestedClaims ()Ljava/util/List;
 	public final fun getTransactionData ()Ljava/util/List;
+	public final fun getVerifier ()Luniffi/engine_adapter_sdk/VerifierInfo;
 	public fun hashCode ()I
 	public final fun setFlowId (Ljava/lang/String;)V
 	public final fun setPurpose (Ljava/lang/String;)V
 	public final fun setRequestedClaims (Ljava/util/List;)V
 	public final fun setTransactionData (Ljava/util/List;)V
+	public final fun setVerifier (Luniffi/engine_adapter_sdk/VerifierInfo;)V
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -6315,16 +6322,13 @@ public final class uniffi/engine_adapter_sdk/MatchParams$Companion {
 
 public final class uniffi/engine_adapter_sdk/MatchResult {
 	public static final field Companion Luniffi/engine_adapter_sdk/MatchResult$Companion;
-	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/List;)V
 	public final fun component1 ()Ljava/util/List;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/util/List;Ljava/lang/String;)Luniffi/engine_adapter_sdk/MatchResult;
-	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/MatchResult;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/MatchResult;
+	public final fun copy (Ljava/util/List;)Luniffi/engine_adapter_sdk/MatchResult;
+	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/MatchResult;Ljava/util/List;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/MatchResult;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getHandle ()Ljava/lang/String;
 	public final fun getSelections ()Ljava/util/List;
 	public fun hashCode ()I
-	public final fun setHandle (Ljava/lang/String;)V
 	public final fun setSelections (Ljava/util/List;)V
 	public fun toString ()Ljava/lang/String;
 }
@@ -6544,23 +6548,26 @@ public final class uniffi/engine_adapter_sdk/ResolveResponse$Companion {
 
 public final class uniffi/engine_adapter_sdk/ResponseEncryptionKeyParams {
 	public static final field Companion Luniffi/engine_adapter_sdk/ResponseEncryptionKeyParams$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Luniffi/engine_adapter_sdk/ResponseEncryptionKeyParams;
-	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/ResponseEncryptionKeyParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/ResponseEncryptionKeyParams;
+	public final fun component5 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Luniffi/engine_adapter_sdk/ResponseEncryptionKeyParams;
+	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/ResponseEncryptionKeyParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Luniffi/engine_adapter_sdk/ResponseEncryptionKeyParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlg ()Ljava/lang/String;
 	public final fun getCredentialConfigurationId ()Ljava/lang/String;
 	public final fun getEnc ()Ljava/lang/String;
 	public final fun getFlowId ()Ljava/lang/String;
+	public final fun getRequired ()Z
 	public fun hashCode ()I
 	public final fun setAlg (Ljava/lang/String;)V
 	public final fun setCredentialConfigurationId (Ljava/lang/String;)V
 	public final fun setEnc (Ljava/lang/String;)V
 	public final fun setFlowId (Ljava/lang/String;)V
+	public final fun setRequired (Z)V
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -6635,6 +6642,11 @@ public final class uniffi/engine_adapter_sdk/SdkException$Internal : uniffi/engi
 }
 
 public final class uniffi/engine_adapter_sdk/SdkException$NetworkRefused : uniffi/engine_adapter_sdk/SdkException {
+	public fun <init> ()V
+	public fun getMessage ()Ljava/lang/String;
+}
+
+public final class uniffi/engine_adapter_sdk/SdkException$NotImplemented : uniffi/engine_adapter_sdk/SdkException {
 	public fun <init> ()V
 	public fun getMessage ()Ljava/lang/String;
 }
@@ -6813,11 +6825,10 @@ public final class uniffi/engine_adapter_sdk/VerifierInfo$Companion {
 
 public final class uniffi/engine_adapter_sdk/VpParams {
 	public static final field Companion Luniffi/engine_adapter_sdk/VpParams$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component10 ()Ljava/lang/String;
-	public final fun component11 ()Luniffi/engine_adapter_sdk/VpVerifiedRequest;
-	public final fun component12 ()Luniffi/engine_adapter_sdk/VpResponseEncryption;
+	public final fun component10 ()Luniffi/engine_adapter_sdk/VpVerifiedRequest;
+	public final fun component11 ()Luniffi/engine_adapter_sdk/VpResponseEncryption;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/util/List;
@@ -6826,8 +6837,8 @@ public final class uniffi/engine_adapter_sdk/VpParams {
 	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ljava/util/List;
 	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)Luniffi/engine_adapter_sdk/VpParams;
-	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/VpParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/VpParams;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;)Luniffi/engine_adapter_sdk/VpParams;
+	public static synthetic fun copy$default (Luniffi/engine_adapter_sdk/VpParams;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Luniffi/engine_adapter_sdk/VpVerifiedRequest;Luniffi/engine_adapter_sdk/VpResponseEncryption;ILjava/lang/Object;)Luniffi/engine_adapter_sdk/VpParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAudience ()Ljava/lang/String;
 	public final fun getDcqlQuery ()Ljava/lang/String;
@@ -6835,7 +6846,6 @@ public final class uniffi/engine_adapter_sdk/VpParams {
 	public final fun getNonce ()Ljava/lang/String;
 	public final fun getResponseEncryption ()Luniffi/engine_adapter_sdk/VpResponseEncryption;
 	public final fun getResponseUri ()Ljava/lang/String;
-	public final fun getSelectionHandle ()Ljava/lang/String;
 	public final fun getSelections ()Ljava/util/List;
 	public final fun getTransactionData ()Ljava/util/List;
 	public final fun getVerifiedRequest ()Luniffi/engine_adapter_sdk/VpVerifiedRequest;
@@ -6848,7 +6858,6 @@ public final class uniffi/engine_adapter_sdk/VpParams {
 	public final fun setNonce (Ljava/lang/String;)V
 	public final fun setResponseEncryption (Luniffi/engine_adapter_sdk/VpResponseEncryption;)V
 	public final fun setResponseUri (Ljava/lang/String;)V
-	public final fun setSelectionHandle (Ljava/lang/String;)V
 	public final fun setSelections (Ljava/util/List;)V
 	public final fun setTransactionData (Ljava/util/List;)V
 	public final fun setVerifiedRequest (Luniffi/engine_adapter_sdk/VpVerifiedRequest;)V
