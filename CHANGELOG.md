@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - apiCheck: `api/*.api` recorded via `./gradlew apiDump` (the delta is the bindings plus the new `publicKeyJwk(keyId, algorithm, fresh)` surface).
   - `codecov.yml` (new): the vendored `uniffi/` bindings are ignored as generated code, mirroring SonarCloud's `**/uniffi/**` cpd exclusion — a wholesale bindings regeneration (37k lines on this bump) otherwise swamps the patch denominator and fails codecov/patch for every pin bump, whatever the hand-written delta's own coverage.
 
+### Changed
+
+- **wallet-core v0.18.5 → v0.19.0** (the client-held DPoP round + the algorithm-agility fixes, released 2026-12-16): `gradle.properties`'s `walletCoreVersion` and the AAR it pins (`org.siros:siros-wallet-core`, GitHub Packages per release tag) move with the vendored `uniffi.engine_adapter_sdk` bindings, per the #396 pairing rule.
+  - The vendored `uniffi.engine_adapter_sdk` bindings regenerate from the v0.19.0 release's `bindings.zip` (byte-verified against it): `AttestationParams` and `DpopProofParams` gain `algorithms` (the JWS algorithms the PoP may use, most preferred first — the intersection of the authorization server's `client_attestation_pop_signing_alg_values_supported` / `dpop_signing_alg_values_supported` and the wallet's preference; empty = unconstrained) — the FFI side of wallet-core #404/#405, closing the gap #494's `EngineDpopProofParams`/`EngineAttestationParams` left "null until the next wallet-core release pin" (the local UniFFI carrier reads the real lists now). Wallet-core #403's agility round (#397 Ed448's COSE alg, #398 the response keys' curves, #399 the PKCS#11 key's algorithm) and #401/#402 are engine-internal — no further FFI surface.
+  - apiCheck: `sdk/transport/api/transport.api` recorded via `./gradlew apiDump` (the records are reachable from `UniFfiEngineAskHost`'s signatures, so the dump moves with them).
+
 ## [0.31.2] - 2026-12-14
 
 ### Security

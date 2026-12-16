@@ -2627,7 +2627,16 @@ data class AttestationParams (
     /**
      * The server-provided challenge, when the AS demanded one.
      */
-    var `challenge`: kotlin.String
+    var `challenge`: kotlin.String, 
+    /**
+     * The JWS algorithms the PoP may use: the intersection of the
+     * authorization server's
+     * `client_attestation_pop_signing_alg_values_supported`
+     * (draft-ietf-oauth-attestation-based-client-auth §5.1) and the
+     * wallet's preference, most preferred first. Empty: unconstrained
+     * (#404).
+     */
+    var `algorithms`: List<kotlin.String>
 ) {
     
     companion object
@@ -2643,6 +2652,7 @@ public object FfiConverterTypeAttestationParams: FfiConverterRustBuffer<Attestat
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -2650,7 +2660,8 @@ public object FfiConverterTypeAttestationParams: FfiConverterRustBuffer<Attestat
             FfiConverterString.allocationSize(value.`flowId`) +
             FfiConverterString.allocationSize(value.`audience`) +
             FfiConverterString.allocationSize(value.`clientId`) +
-            FfiConverterString.allocationSize(value.`challenge`)
+            FfiConverterString.allocationSize(value.`challenge`) +
+            FfiConverterSequenceString.allocationSize(value.`algorithms`)
     )
 
     override fun write(value: AttestationParams, buf: ByteBuffer) {
@@ -2658,6 +2669,7 @@ public object FfiConverterTypeAttestationParams: FfiConverterRustBuffer<Attestat
             FfiConverterString.write(value.`audience`, buf)
             FfiConverterString.write(value.`clientId`, buf)
             FfiConverterString.write(value.`challenge`, buf)
+            FfiConverterSequenceString.write(value.`algorithms`, buf)
     }
 }
 
@@ -3065,7 +3077,15 @@ data class DpopProofParams (
     /**
      * The server-provided DPoP nonce, when one was demanded.
      */
-    var `nonce`: kotlin.String
+    var `nonce`: kotlin.String, 
+    /**
+     * The JWS algorithms the proof may use (RFC 9449 §5.1), most
+     * preferred first — the intersection of the authorization server's
+     * `dpop_signing_alg_values_supported` and the wallet's preference.
+     * Empty: unconstrained (an AS that publishes no list); a host whose
+     * device key matches none of them refuses (#404).
+     */
+    var `algorithms`: List<kotlin.String>
 ) {
     
     companion object
@@ -3083,6 +3103,7 @@ public object FfiConverterTypeDpopProofParams: FfiConverterRustBuffer<DpopProofP
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -3092,7 +3113,8 @@ public object FfiConverterTypeDpopProofParams: FfiConverterRustBuffer<DpopProofP
             FfiConverterString.allocationSize(value.`htm`) +
             FfiConverterString.allocationSize(value.`htu`) +
             FfiConverterString.allocationSize(value.`accessToken`) +
-            FfiConverterString.allocationSize(value.`nonce`)
+            FfiConverterString.allocationSize(value.`nonce`) +
+            FfiConverterSequenceString.allocationSize(value.`algorithms`)
     )
 
     override fun write(value: DpopProofParams, buf: ByteBuffer) {
@@ -3102,6 +3124,7 @@ public object FfiConverterTypeDpopProofParams: FfiConverterRustBuffer<DpopProofP
             FfiConverterString.write(value.`htu`, buf)
             FfiConverterString.write(value.`accessToken`, buf)
             FfiConverterString.write(value.`nonce`, buf)
+            FfiConverterSequenceString.write(value.`algorithms`, buf)
     }
 }
 

@@ -240,10 +240,13 @@ class UniFfiEngineAskHost(
         uniffi.engine_adapter_sdk.DpopProofResult(
             proof = handler.requestDpopProof(
                 params.flowId,
-                // v0.18.5's DpopProofParams carries no algorithms list
-                // (wallet-core #404 lands after it): the SDK ask reads
-                // null = unconstrained until the bindings regenerate with
-                // it, and the remote typed ask already carries it.
+                // v0.19.0's DpopProofParams carries the negotiated
+                // algorithms (wallet-core #404/#405 — the field #494's
+                // typed ask threaded ahead of the bindings): the list
+                // passes through now, so the wallet's DPoP key check
+                // sees the engine's negotiation in local mode too.
+                // Empty = unconstrained, same as null (a legacy engine,
+                // an AS that publishes no list).
                 org.siros.sdk.transport.wmp.openid4x.EngineDpopProofParams(
                     flowId = params.flowId,
                     keyId = params.keyId,
@@ -251,6 +254,7 @@ class UniFfiEngineAskHost(
                     htu = params.htu,
                     accessToken = params.accessToken,
                     nonce = params.nonce,
+                    algorithms = params.algorithms,
                 ),
             ).proof ?: "",
         )
@@ -292,11 +296,18 @@ class UniFfiEngineAskHost(
     override suspend fun requestAttestation(params: uniffi.engine_adapter_sdk.AttestationParams): uniffi.engine_adapter_sdk.AttestationResult {
         val result = handler.requestAttestation(
             params.flowId,
+            // v0.19.0's AttestationParams carries the negotiated PoP
+            // algorithms (wallet-core #404/#405 — the field #494's typed
+            // ask threaded ahead of the bindings): the list passes
+            // through now, so the wallet's PoP pair check sees the
+            // engine's negotiation in local mode too. Empty =
+            // unconstrained, same as null.
             org.siros.sdk.transport.wmp.openid4x.EngineAttestationParams(
                 flowId = params.flowId,
                 audience = params.audience,
                 clientId = params.clientId,
                 challenge = params.challenge,
+                algorithms = params.algorithms,
             ),
         )
         return uniffi.engine_adapter_sdk.AttestationResult(
