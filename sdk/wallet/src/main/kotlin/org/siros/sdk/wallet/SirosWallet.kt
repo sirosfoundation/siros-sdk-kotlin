@@ -246,6 +246,9 @@ private fun randomUint32Id(): Long {
     return if (value == 0L) 1L else value
 }
 
+private const val NO_SELECT_CREDENTIALS_RECORDED = "No select_credentials was recorded for this flow"
+private const val NO_SELECT_CREDENTIALS_QUERY_NOT_OFFERED = "The consent selection names a query that was not offered"
+
 class SirosWallet private constructor(
     private val activity: Activity,
     private val config: WalletConfig,
@@ -3209,11 +3212,10 @@ class SirosWallet private constructor(
         }
 
         if (document == null) {
-            // Nothing was applied, so nothing was tampered with - but say so,
-            // because a credential asking to be checked and not being checked
-            // is exactly the state this method exists to make visible.
+            // The issuer declared an authenticity check. It has not run unless
+            // the pinned document was actually resolved and matched.
             Timber.w("Credential pinned vct#integrity but no type metadata could be resolved to check it against")
-            return VctIntegrityCheck.ACCEPTED
+            return VctIntegrityCheck(reason = "The issuer's pinned type metadata could not be resolved")
         }
 
         Timber.e("Type metadata for '${document.vctm.vct}' does not match the issuer's vct#integrity")
@@ -11241,7 +11243,7 @@ class SirosWallet private constructor(
                 val recorded = consentRecordsByFlow[flowId] ?: run {
                     Timber.w("sign_presentation for flow $flowId has no recorded selection - failing the sub-flow")
                     reportSignFailure(flowId, "Request not completed")
-                    throw WalletException("No select_credentials was recorded for this flow")
+                    throw WalletException(NO_SELECT_CREDENTIALS_RECORDED)
                 }
                 if (recorded.selections.isEmpty()) {
                     // A recorded consent to present no credential: the bare VP
@@ -11365,7 +11367,7 @@ class SirosWallet private constructor(
      */
     private fun recordedSelections(flowId: String): List<ConsentedSelection> =
         consentRecordsByFlow[flowId]?.selections
-            ?: throw WalletException("No select_credentials was recorded for this flow")
+            ?: throw WalletException(NO_SELECT_CREDENTIALS_RECORDED)
 
     /**
      * The `sign_presentation` of a request carrying `transaction_data`, on the
@@ -11427,7 +11429,7 @@ class SirosWallet private constructor(
         if (selections == null) {
             // No recorded select_credentials for this flow: the sub-flow fails
             // (never a `rejected` refusal).
-            throw WalletException("No select_credentials was recorded for this flow")
+            throw WalletException(NO_SELECT_CREDENTIALS_RECORDED)
         }
         val tokens = mutableListOf<Pair<String?, String>>()
         for ((sel, cred) in selected) {
@@ -12483,23 +12485,13 @@ class SirosWallet private constructor(
                         val cred = allCreds.find { it.id == id }
                             ?: throw WalletException("The selected credential is no longer stored")
                         val resolved = resolvedMatchResultById[id]
-                        val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
-                            it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
-                        }) ?: throw WalletException("The consent selection names a query that was not offered")
-                        val finalPaths = if (returned.queryId == null) {
-                            if (dcqlQuery == null) null else matchResult?.requestedClaims
-                        } else {
-                            val requested = matchResult.requestedClaims.toSet()
-                            returned.claimPaths?.also { paths ->
-                                if (paths.any { it !in requested }) {
-                                    throw WalletException("The consent selection names a claim that was not requested")
-                                }
-                            }
-                        }
-                        ConsentedSelection(
-                            matchResult?.queryId,
-                            cred.id.toString(),
-                            finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
+                        consentedSelectionPaths(
+                            returned,
+                            resolved,
+                            answeredQueries,
+                            id,
+                            listener is ClaimAwareCredentialSelectionListener,
+                            dcqlQuery != null,
                         )
                     }))
                     val matches = selectedIds.mapNotNull { id ->
@@ -14417,6 +14409,45 @@ class SirosWallet private constructor(
         }
     }
 
+    private fun consentedSelectionPaths(
+        returned: PresentationConsentSelection,
+        resolved: CredentialMatcher.MatchResult?,
+        answeredQueries: List<CredentialMatcher.MatchResult>,
+        id: Long,
+        claimAware: Boolean,
+        hasDcqlQuery: Boolean,
+    ): ConsentedSelection {
+        val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
+            it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
+        }) ?: throw WalletException(NO_SELECT_CREDENTIALS_QUERY_NOT_OFFERED)
+        val finalPaths = consentClaimPaths(returned, claimAware, matchResult, hasDcqlQuery)
+        return ConsentedSelection(
+            matchResult.queryId,
+            id.toString(),
+            finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
+        )
+    }
+
+    private fun consentClaimPaths(
+        returned: PresentationConsentSelection,
+        claimAware: Boolean,
+        matchResult: CredentialMatcher.MatchResult,
+        hasDcqlQuery: Boolean,
+    ): Collection<List<String>>? {
+        // Only legacy id-only answers inherit the original DCQL set. A
+        // claim-aware answer is authoritative even when its query id is null.
+        if (!claimAware && returned.queryId == null) {
+            return if (hasDcqlQuery) matchResult.requestedClaims else null
+        }
+        val requested = matchResult.requestedClaims.toSet()
+        returned.claimPaths?.also { paths ->
+            if (paths.any { it !in requested }) {
+                throw WalletException("The consent selection names a claim that was not requested")
+            }
+        }
+        return returned.claimPaths
+    }
+
     private suspend fun requestConsentSelections(
         listener: WalletEventListener,
         request: PresentationRequest,
@@ -14712,23 +14743,13 @@ class SirosWallet private constructor(
                     val id = returned.credentialId
                     allCreds.find { it.id == id } ?: throw WalletException("The selected credential is no longer stored")
                     val resolved = resolvedMatchResultById[id]
-                    val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
-                        it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
-                    }) ?: throw WalletException("The consent selection names a query that was not offered")
-                    val finalPaths = if (returned.queryId == null) {
-                        if (dcqlQuery == null) null else matchResult.requestedClaims
-                    } else {
-                        val requested = matchResult.requestedClaims.toSet()
-                        returned.claimPaths?.also { paths ->
-                            if (paths.any { it !in requested }) {
-                                throw WalletException("The consent selection names a claim that was not requested")
-                            }
-                        }
-                    }
-                    ConsentedSelection(
-                        matchResult.queryId,
-                        id.toString(),
-                        finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
+                    consentedSelectionPaths(
+                        returned,
+                        resolved,
+                        answeredQueries,
+                        id,
+                        listener is ClaimAwareCredentialSelectionListener,
+                        dcqlQuery != null,
                     )
                 }
                 // The action names only the queries it answers - the record

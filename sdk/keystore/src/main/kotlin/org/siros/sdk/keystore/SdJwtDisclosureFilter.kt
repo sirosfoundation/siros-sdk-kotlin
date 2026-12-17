@@ -25,7 +25,7 @@ internal object SdJwtDisclosureFilter {
         val legacyNames = disclosedClaims.filter { DisclosureClaimPath.decode(it) == null }.toSet()
         val requestedPaths = disclosedClaims.mapNotNull(DisclosureClaimPath::decode)
         val placements = placements(parts.first(), disclosures.mapNotNull(::decode))
-        return disclosures.filter { segment ->
+        val selected = disclosures.filter { segment ->
             val placement = placements[segment]
             if (placement != null) {
                 (placement.disclosure.name in legacyNames) || requestedPaths.any { requested ->
@@ -39,7 +39,36 @@ internal object SdJwtDisclosureFilter {
                 decode(segment)?.name in legacyNames
             }
         }
+
+        // A disclosure is an indivisible, digest-signed byte string. Including
+        // one for a nested selection also reveals every plaintext sibling in
+        // its value. An ancestor is therefore safe only when the selection
+        // authorizes its complete plaintext exposure closure.
+        require(selected.all { segment ->
+            val placement = placements[segment] ?: return@all true
+            placement.disclosure.name in legacyNames || plaintextLeaves(placement.disclosure.value, placement.path).all { exposed ->
+                requestedPaths.any { requested -> covers(requested, exposed) }
+            }
+        }) { "The selection would expose plaintext claims outside the consented paths" }
+        return selected
     }
+
+    private fun plaintextLeaves(value: JsonElement, path: List<String>): List<List<String>> = when (value) {
+        is JsonObject -> {
+            if (value.size == 1 && value["..."] is JsonPrimitive) {
+                emptyList()
+            } else {
+                value.filterKeys { it != "_sd" && it != "_sd_alg" }.flatMap { (name, child) ->
+                    plaintextLeaves(child, path + name)
+                }
+            }
+        }
+        is JsonArray -> value.flatMapIndexed { index, child -> plaintextLeaves(child, path + index.toString()) }
+        else -> listOf(path)
+    }
+
+    private fun covers(selected: List<String>, exposed: List<String>): Boolean =
+        selected.size <= exposed.size && selected == exposed.take(selected.size)
 
     private fun pathsOverlap(a: List<String>, b: List<String>): Boolean {
         val shortest = minOf(a.size, b.size)

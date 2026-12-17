@@ -10213,6 +10213,76 @@ class SirosWalletTest {
         )
     }
 
+    private fun credentialWithUnresolvableVctIntegrity(): String {
+        val pin = "sha256-" + java.util.Base64.getEncoder().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest("metadata unavailable".toByteArray()),
+        )
+        val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"vct":"urn:eudi:pid:1","vct#integrity":"$pin","exp":9999999999}""".toByteArray(),
+        )
+        return "eyJhbGciOiJub25lIn0.$payload."
+    }
+
+    private fun unavailableVctmFetcher() = org.siros.sdk.credentials.VctmFetcher(
+        httpGet = { throw java.io.IOException("metadata source unavailable") },
+    )
+
+    @Test
+    fun legacyFlowComplete_unresolvableVctIntegrity_storesNothingAndSendsNoAcceptance() = runTest(dispatcher) {
+        val s = deliveredScenario(
+            listOf(deliveredResult(credential = credentialWithUnresolvableVctIntegrity())),
+            extraFields = listOf("vctmFetcher" to unavailableVctmFetcher()),
+        )
+        repeat(20) {
+            runBlocking(Dispatchers.Default) { kotlinx.coroutines.delay(50) }
+            advanceUntilIdle()
+        }
+
+        assertNothingStored(s)
+        verify(exactly = 0) {
+            s.engine.sendCredentialNotification(any(), any(), CredentialNotificationEvent.ACCEPTED, any())
+        }
+    }
+
+    @Test
+    fun wmpFlowComplete_unresolvableVctIntegrity_storesNothingAndSendsNoAcceptance() = runTest(dispatcher) {
+        val store = FakeCredentialStore(mutableListOf())
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        val peer = mockk<org.siros.sdk.transport.wmp.WmpPeer>(relaxed = true)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "u", displayName = "d")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "credentialStore" to store,
+            "keystore" to mockk<KeystoreManager>(relaxed = true),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "secretSeedAdvertised" to advertisedSelections(false),
+            "eventListener" to listener,
+            "vctmFetcher" to unavailableVctmFetcher(),
+            "activeOffer" to org.siros.sdk.credentials.CredentialOffer(
+                credentialConfigurationId = "pid",
+                credentialIssuerIdentifier = "https://issuer.example",
+                credentialName = "PID",
+                issuerName = "Issuer",
+                vct = "urn:eudi:pid:1",
+            ),
+            "wmpPeer" to peer,
+        )
+
+        wallet.onWmpFlowCompleteForTest("flow-missing-vctm", buildJsonObject {
+            put("format", JsonPrimitive("dc+sd-jwt"))
+            put("credential", JsonPrimitive(credentialWithUnresolvableVctIntegrity()))
+            put("notification_id", JsonPrimitive("n9"))
+            put("credential_issuer", JsonPrimitive("https://issuer.example"))
+        })
+        advanceUntilIdle()
+
+        assertTrue(store.getAll().isEmpty())
+        verify(exactly = 0) { listener.onCredentialReceived(any()) }
+        coVerify(exactly = 0) {
+            peer.startFlow(flowType = "credential_notification", flowId = any(), params = any())
+        }
+    }
+
     // ── deleteAccount (SID-AUTH-06, go-wallet-backend#352) ──────────
 
     private class DeleteFixture {
@@ -13322,6 +13392,7 @@ class SirosWalletTest {
         issuerTrust: org.siros.sdk.transport.engine.IssuerTrustReport? = null,
         /** False: the wallet has no active offer (a replayed or resumed completion in a fresh wallet). */
         withOffer: Boolean = true,
+        extraFields: List<Pair<String, Any?>> = emptyList(),
     ): DeliveredScenario {
         val flowId = "flow-delivered"
         val completeFlow = MutableSharedFlow<FlowCompleteMessage>()
@@ -13372,6 +13443,7 @@ class SirosWalletTest {
             "secretSeedAdvertised" to advertisedSelections(advertised ?: (encrypted && metadata?.members?.containsKey(deliveredMember) == true)),
         )
         if (renewalSourceBatchId != null) fields += "pendingRenewalSourceBatchId" to renewalSourceBatchId
+        fields += extraFields
         if (withOffer) {
             fields += "activeOffer" to org.siros.sdk.credentials.CredentialOffer(
                 credentialConfigurationId = "nym", credentialIssuerIdentifier = "https://issuer.example", credentialName = "Nym", issuerName = "Issuer",
@@ -15096,7 +15168,22 @@ class SirosWalletTest {
     }
 
     @Test
-    fun claimAwareConsent_deselectedClaimIsAbsentFromActualVp() = runTest(dispatcher) {
+    fun claimAwareConsent_deselectedClaimIsAbsentFromActualVp() =
+        assertClaimAwareConsentSelection("pid", setOf(listOf("given_name")), listOf("given_name"))
+
+    @Test
+    fun claimAwareConsent_nullQueryIdAndEmptyClaims_disclosesNothing() =
+        assertClaimAwareConsentSelection(null, emptySet(), emptyList())
+
+    @Test
+    fun claimAwareConsent_nullQueryIdAndPartialClaims_disclosesExactlyTheSelection() =
+        assertClaimAwareConsentSelection(null, setOf(listOf("given_name")), listOf("given_name"))
+
+    private fun assertClaimAwareConsentSelection(
+        queryId: String?,
+        selectedClaims: Set<List<String>>,
+        expectedClaims: List<String>,
+    ) = runTest(dispatcher) {
         fun disclosure(name: String, value: String) = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString("""["salt-$name","$name","$value"]""".toByteArray())
         fun digest(segment: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
@@ -15127,7 +15214,7 @@ class SirosWalletTest {
             override suspend fun onCredentialSelectionRequiredWithClaims(
                 request: PresentationRequest,
             ): List<PresentationConsentSelection> = listOf(
-                PresentationConsentSelection(7L, "pid", setOf(listOf("given_name"))),
+                PresentationConsentSelection(7L, queryId, selectedClaims),
             )
         }
         val matchFlow = MutableSharedFlow<MatchRequestMessage>()
@@ -15189,8 +15276,10 @@ class SirosWalletTest {
         val vp = slot<String>()
         verify(exactly = 1) { engine.sendSignResponse(flowId = "flow-consent", vpToken = capture(vp), messageId = "msg-consent") }
         val disclosures = vp.captured.split("~").drop(1).dropLast(1)
-        assertEquals(listOf(givenName), disclosures)
-        assertFalse(vp.captured.contains(birthDate))
+        val expectedDisclosures = expectedClaims.map { if (it == "given_name") givenName else birthDate }
+        assertEquals(expectedDisclosures, disclosures)
+        if ("birth_date" !in expectedClaims) assertFalse(vp.captured.contains(birthDate))
+        if ("given_name" !in expectedClaims) assertFalse(vp.captured.contains(givenName))
     }
 
     @Test

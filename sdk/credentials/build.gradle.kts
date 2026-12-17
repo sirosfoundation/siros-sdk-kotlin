@@ -52,6 +52,27 @@ val nymauthNativeVersion: String = providers.gradleProperty("nymauthNativeVersio
 // and algorithm range — #62/#64; released 2026-12-15). Its Kotlin bindings are vendored below (uniffi/).
 val sirosDcMatcherVersion: String = providers.gradleProperty("sirosDcMatcherVersion").getOrElse("0.13.1")
 
+// Robolectric otherwise downloads its Android runtime directly from repo1.maven.org while tests are running.
+// Resolve both configured runtimes through Gradle instead, then point its offline resolver at the staged jars.
+val robolectricAndroidAll14 = configurations.create("robolectricAndroidAll14") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+val robolectricAndroidAll15 = configurations.create("robolectricAndroidAll15") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+val robolectricDependencyDir = layout.buildDirectory.dir("robolectric/android-all")
+val stageRobolectricAndroidAll = tasks.register<Sync>("stageRobolectricAndroidAll") {
+    from(robolectricAndroidAll14, robolectricAndroidAll15)
+    into(robolectricDependencyDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(stageRobolectricAndroidAll)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDependencyDir.get().asFile)
+}
+
 /**
  * Fails the build up front, with the coordinates and the way out, instead of a bare resolution error deep in a compile
  * task (or, worse, quietly using an AAR that has no nymauth entry points: ~/.m2 can hold an older build of the same
@@ -191,6 +212,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    robolectricAndroidAll14("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricAndroidAll15("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.okhttp.tls)
     testImplementation(libs.mockk)

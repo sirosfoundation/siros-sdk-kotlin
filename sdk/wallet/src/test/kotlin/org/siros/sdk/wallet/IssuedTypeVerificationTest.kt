@@ -222,12 +222,13 @@ class IssuedTypeVerificationTest {
     }
 
     @Test
-    fun acceptsWhenNoMetadataWasResolvedToCheck() = runTest {
-        // Nothing was applied, so nothing was tampered with.
+    fun refusesWhenNoMetadataWasResolvedToCheck() = runTest {
+        // The issuer declared a check; its declared authenticity must not be
+        // skipped merely because no metadata source produced a document.
         val w = wallet()
         setField(w, "activeVctmDocument", null)
         val raw = sdJwt("urn:eudi:pid:1", digestOf("""{"vct":"urn:eudi:pid:1"}"""))
-        assertNull(refusalReason(callSuspending(w, "verifyVctIntegrity", "dc+sd-jwt", payloadOf(raw), field(w, "activeOffer"), field(w, "activeVctmDocument"))))
+        assertNotNull(refusalReason(callSuspending(w, "verifyVctIntegrity", "dc+sd-jwt", payloadOf(raw), field(w, "activeOffer"), field(w, "activeVctmDocument"))))
     }
 
     @Test

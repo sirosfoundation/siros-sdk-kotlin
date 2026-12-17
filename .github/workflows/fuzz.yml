@@ -43,12 +43,15 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: fuzz-${{ github.ref }}
   cancel-in-progress: true
 
 env:
+  # Several harnesses compile against the package-hosted native bindings.
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   # Keep instrumentation (and fuzzing overhead) on the SDK's own code.
   JAZZER_INSTRUMENTATION_INCLUDES: "org.siros.**"
 
