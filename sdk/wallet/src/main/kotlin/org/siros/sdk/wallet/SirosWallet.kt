@@ -12485,23 +12485,12 @@ class SirosWallet private constructor(
                         val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
                             it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
                         }) ?: throw WalletException("The consent selection names a query that was not offered")
-                        val finalPaths = if (listener is ClaimAwareCredentialSelectionListener) {
-                            val requested = matchResult.requestedClaims.toSet()
-                            returned.claimPaths?.also { paths ->
-                                if (paths.any { it !in requested }) {
-                                    throw WalletException("The consent selection names a claim that was not requested")
-                                }
-                            }
-                        } else if (returned.queryId == null) {
-                            if (dcqlQuery == null) null else matchResult.requestedClaims
-                        } else {
-                            val requested = matchResult.requestedClaims.toSet()
-                            returned.claimPaths?.also { paths ->
-                                if (paths.any { it !in requested }) {
-                                    throw WalletException("The consent selection names a claim that was not requested")
-                                }
-                            }
-                        }
+                        val finalPaths = consentClaimPaths(
+                            returned,
+                            listener is ClaimAwareCredentialSelectionListener,
+                            matchResult,
+                            hasDcqlQuery = dcqlQuery != null,
+                        )
                         ConsentedSelection(
                             matchResult?.queryId,
                             cred.id.toString(),
@@ -14423,6 +14412,26 @@ class SirosWallet private constructor(
         }
     }
 
+    private fun consentClaimPaths(
+        returned: PresentationConsentSelection,
+        claimAware: Boolean,
+        matchResult: CredentialMatcher.MatchResult,
+        hasDcqlQuery: Boolean,
+    ): Collection<List<String>>? {
+        // Only legacy id-only answers inherit the original DCQL set. A
+        // claim-aware answer is authoritative even when its query id is null.
+        if (!claimAware && returned.queryId == null) {
+            return if (hasDcqlQuery) matchResult.requestedClaims else null
+        }
+        val requested = matchResult.requestedClaims.toSet()
+        returned.claimPaths?.also { paths ->
+            if (paths.any { it !in requested }) {
+                throw WalletException("The consent selection names a claim that was not requested")
+            }
+        }
+        return returned.claimPaths
+    }
+
     private suspend fun requestConsentSelections(
         listener: WalletEventListener,
         request: PresentationRequest,
@@ -14721,23 +14730,12 @@ class SirosWallet private constructor(
                     val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
                         it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
                     }) ?: throw WalletException("The consent selection names a query that was not offered")
-                    val finalPaths = if (listener is ClaimAwareCredentialSelectionListener) {
-                        val requested = matchResult.requestedClaims.toSet()
-                        returned.claimPaths?.also { paths ->
-                            if (paths.any { it !in requested }) {
-                                throw WalletException("The consent selection names a claim that was not requested")
-                            }
-                        }
-                    } else if (returned.queryId == null) {
-                        if (dcqlQuery == null) null else matchResult.requestedClaims
-                    } else {
-                        val requested = matchResult.requestedClaims.toSet()
-                        returned.claimPaths?.also { paths ->
-                            if (paths.any { it !in requested }) {
-                                throw WalletException("The consent selection names a claim that was not requested")
-                            }
-                        }
-                    }
+                    val finalPaths = consentClaimPaths(
+                        returned,
+                        listener is ClaimAwareCredentialSelectionListener,
+                        matchResult,
+                        hasDcqlQuery = dcqlQuery != null,
+                    )
                     ConsentedSelection(
                         matchResult.queryId,
                         id.toString(),
