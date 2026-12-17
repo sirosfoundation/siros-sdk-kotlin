@@ -15096,7 +15096,22 @@ class SirosWalletTest {
     }
 
     @Test
-    fun claimAwareConsent_deselectedClaimIsAbsentFromActualVp() = runTest(dispatcher) {
+    fun claimAwareConsent_deselectedClaimIsAbsentFromActualVp() =
+        assertClaimAwareConsentSelection("pid", setOf(listOf("given_name")), listOf("given_name"))
+
+    @Test
+    fun claimAwareConsent_nullQueryIdAndEmptyClaims_disclosesNothing() =
+        assertClaimAwareConsentSelection(null, emptySet(), emptyList())
+
+    @Test
+    fun claimAwareConsent_nullQueryIdAndPartialClaims_disclosesExactlyTheSelection() =
+        assertClaimAwareConsentSelection(null, setOf(listOf("given_name")), listOf("given_name"))
+
+    private fun assertClaimAwareConsentSelection(
+        queryId: String?,
+        selectedClaims: Set<List<String>>,
+        expectedClaims: List<String>,
+    ) = runTest(dispatcher) {
         fun disclosure(name: String, value: String) = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString("""["salt-$name","$name","$value"]""".toByteArray())
         fun digest(segment: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
@@ -15127,7 +15142,7 @@ class SirosWalletTest {
             override suspend fun onCredentialSelectionRequiredWithClaims(
                 request: PresentationRequest,
             ): List<PresentationConsentSelection> = listOf(
-                PresentationConsentSelection(7L, "pid", setOf(listOf("given_name"))),
+                PresentationConsentSelection(7L, queryId, selectedClaims),
             )
         }
         val matchFlow = MutableSharedFlow<MatchRequestMessage>()
@@ -15189,8 +15204,10 @@ class SirosWalletTest {
         val vp = slot<String>()
         verify(exactly = 1) { engine.sendSignResponse(flowId = "flow-consent", vpToken = capture(vp), messageId = "msg-consent") }
         val disclosures = vp.captured.split("~").drop(1).dropLast(1)
-        assertEquals(listOf(givenName), disclosures)
-        assertFalse(vp.captured.contains(birthDate))
+        val expectedDisclosures = expectedClaims.map { if (it == "given_name") givenName else birthDate }
+        assertEquals(expectedDisclosures, disclosures)
+        if ("birth_date" !in expectedClaims) assertFalse(vp.captured.contains(birthDate))
+        if ("given_name" !in expectedClaims) assertFalse(vp.captured.contains(givenName))
     }
 
     @Test
