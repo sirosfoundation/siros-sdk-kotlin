@@ -12485,18 +12485,13 @@ class SirosWallet private constructor(
                         val cred = allCreds.find { it.id == id }
                             ?: throw WalletException("The selected credential is no longer stored")
                         val resolved = resolvedMatchResultById[id]
-                        val finalPaths = consentedSelectionPaths(
+                        val finalSelection = consentedSelectionPaths(
                             returned,
                             resolvedMatchResultById[id],
                             answeredQueries,
                             id,
                             listener is ClaimAwareCredentialSelectionListener,
                             dcqlQuery != null,
-                        )
-                        ConsentedSelection(
-                            matchResult?.queryId,
-                            cred.id.toString(),
-                            finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
                         )
                     }))
                     val matches = selectedIds.mapNotNull { id ->
@@ -14418,14 +14413,19 @@ class SirosWallet private constructor(
         returned: PresentationConsentSelection,
         resolved: CredentialMatcher.MatchResult?,
         answeredQueries: List<CredentialMatcher.MatchResult>,
-        id: String,
+        id: Long,
         claimAware: Boolean,
         hasDcqlQuery: Boolean,
-    ): Collection<List<String>>? {
+    ): ConsentedSelection {
         val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
             it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
         }) ?: throw WalletException(NO_SELECT_CREDENTIALS_QUERY_NOT_OFFERED)
-        return consentClaimPaths(returned, claimAware, matchResult, hasDcqlQuery)
+        val finalPaths = consentClaimPaths(returned, claimAware, matchResult, hasDcqlQuery)
+        return ConsentedSelection(
+            matchResult.queryId,
+            id.toString(),
+            finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
+        )
     }
 
     private fun consentClaimPaths(
@@ -14743,18 +14743,13 @@ class SirosWallet private constructor(
                     val id = returned.credentialId
                     allCreds.find { it.id == id } ?: throw WalletException("The selected credential is no longer stored")
                     val resolved = resolvedMatchResultById[id]
-                    val finalPaths = consentedSelectionPaths(
+                    val finalSelection = consentedSelectionPaths(
                         returned,
                         resolvedMatchResultById[id],
                         answeredQueries,
                         id,
                         listener is ClaimAwareCredentialSelectionListener,
                         dcqlQuery != null,
-                    )
-                    ConsentedSelection(
-                        matchResult.queryId,
-                        id.toString(),
-                        finalPaths?.map(org.siros.sdk.credentials.DisclosureClaimPath::encode)?.toSet(),
                     )
                 }
                 // The action names only the queries it answers - the record
