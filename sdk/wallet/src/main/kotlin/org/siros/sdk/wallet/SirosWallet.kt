@@ -12485,9 +12485,9 @@ class SirosWallet private constructor(
                         val cred = allCreds.find { it.id == id }
                             ?: throw WalletException("The selected credential is no longer stored")
                         val resolved = resolvedMatchResultById[id]
-                        val finalSelection = consentedSelectionPaths(
+                        consentedSelectionPaths(
                             returned,
-                            resolvedMatchResultById[id],
+                            resolved,
                             answeredQueries,
                             id,
                             listener is ClaimAwareCredentialSelectionListener,
@@ -14743,9 +14743,9 @@ class SirosWallet private constructor(
                     val id = returned.credentialId
                     allCreds.find { it.id == id } ?: throw WalletException("The selected credential is no longer stored")
                     val resolved = resolvedMatchResultById[id]
-                    val finalSelection = consentedSelectionPaths(
+                    consentedSelectionPaths(
                         returned,
-                        resolvedMatchResultById[id],
+                        resolved,
                         answeredQueries,
                         id,
                         listener is ClaimAwareCredentialSelectionListener,
