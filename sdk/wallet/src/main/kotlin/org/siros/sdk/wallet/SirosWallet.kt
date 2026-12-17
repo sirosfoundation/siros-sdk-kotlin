@@ -3209,11 +3209,10 @@ class SirosWallet private constructor(
         }
 
         if (document == null) {
-            // Nothing was applied, so nothing was tampered with - but say so,
-            // because a credential asking to be checked and not being checked
-            // is exactly the state this method exists to make visible.
+            // The issuer declared an authenticity check. It has not run unless
+            // the pinned document was actually resolved and matched.
             Timber.w("Credential pinned vct#integrity but no type metadata could be resolved to check it against")
-            return VctIntegrityCheck.ACCEPTED
+            return VctIntegrityCheck(reason = "The issuer's pinned type metadata could not be resolved")
         }
 
         Timber.e("Type metadata for '${document.vctm.vct}' does not match the issuer's vct#integrity")
