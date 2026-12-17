@@ -246,6 +246,9 @@ private fun randomUint32Id(): Long {
     return if (value == 0L) 1L else value
 }
 
+private const val NO_SELECT_CREDENTIALS_RECORDED = "No select_credentials was recorded for this flow"
+private const val NO_SELECT_CREDENTIALS_QUERY_NOT_OFFERED = "The consent selection names a query that was not offered"
+
 class SirosWallet private constructor(
     private val activity: Activity,
     private val config: WalletConfig,
@@ -11240,7 +11243,7 @@ class SirosWallet private constructor(
                 val recorded = consentRecordsByFlow[flowId] ?: run {
                     Timber.w("sign_presentation for flow $flowId has no recorded selection - failing the sub-flow")
                     reportSignFailure(flowId, "Request not completed")
-                    throw WalletException("No select_credentials was recorded for this flow")
+                    throw WalletException(NO_SELECT_CREDENTIALS_RECORDED)
                 }
                 if (recorded.selections.isEmpty()) {
                     // A recorded consent to present no credential: the bare VP
@@ -11364,7 +11367,7 @@ class SirosWallet private constructor(
      */
     private fun recordedSelections(flowId: String): List<ConsentedSelection> =
         consentRecordsByFlow[flowId]?.selections
-            ?: throw WalletException("No select_credentials was recorded for this flow")
+            ?: throw WalletException(NO_SELECT_CREDENTIALS_RECORDED)
 
     /**
      * The `sign_presentation` of a request carrying `transaction_data`, on the
@@ -11426,7 +11429,7 @@ class SirosWallet private constructor(
         if (selections == null) {
             // No recorded select_credentials for this flow: the sub-flow fails
             // (never a `rejected` refusal).
-            throw WalletException("No select_credentials was recorded for this flow")
+            throw WalletException(NO_SELECT_CREDENTIALS_RECORDED)
         }
         val tokens = mutableListOf<Pair<String?, String>>()
         for ((sel, cred) in selected) {
@@ -12482,14 +12485,13 @@ class SirosWallet private constructor(
                         val cred = allCreds.find { it.id == id }
                             ?: throw WalletException("The selected credential is no longer stored")
                         val resolved = resolvedMatchResultById[id]
-                        val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
-                            it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
-                        }) ?: throw WalletException("The consent selection names a query that was not offered")
-                        val finalPaths = consentClaimPaths(
+                        val finalPaths = consentedSelectionPaths(
                             returned,
+                            resolvedMatchResultById[id],
+                            answeredQueries,
+                            id,
                             listener is ClaimAwareCredentialSelectionListener,
-                            matchResult,
-                            hasDcqlQuery = dcqlQuery != null,
+                            dcqlQuery != null,
                         )
                         ConsentedSelection(
                             matchResult?.queryId,
@@ -14412,6 +14414,20 @@ class SirosWallet private constructor(
         }
     }
 
+    private fun consentedSelectionPaths(
+        returned: PresentationConsentSelection,
+        resolved: CredentialMatcher.MatchResult?,
+        answeredQueries: List<CredentialMatcher.MatchResult>,
+        id: String,
+        claimAware: Boolean,
+        hasDcqlQuery: Boolean,
+    ): Collection<List<String>>? {
+        val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
+            it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
+        }) ?: throw WalletException(NO_SELECT_CREDENTIALS_QUERY_NOT_OFFERED)
+        return consentClaimPaths(returned, claimAware, matchResult, hasDcqlQuery)
+    }
+
     private fun consentClaimPaths(
         returned: PresentationConsentSelection,
         claimAware: Boolean,
@@ -14727,14 +14743,13 @@ class SirosWallet private constructor(
                     val id = returned.credentialId
                     allCreds.find { it.id == id } ?: throw WalletException("The selected credential is no longer stored")
                     val resolved = resolvedMatchResultById[id]
-                    val matchResult = (if (returned.queryId == null) resolved else answeredQueries.firstOrNull {
-                        it.queryId == returned.queryId && it.candidates.any { candidate -> candidate.id == id }
-                    }) ?: throw WalletException("The consent selection names a query that was not offered")
-                    val finalPaths = consentClaimPaths(
+                    val finalPaths = consentedSelectionPaths(
                         returned,
+                        resolvedMatchResultById[id],
+                        answeredQueries,
+                        id,
                         listener is ClaimAwareCredentialSelectionListener,
-                        matchResult,
-                        hasDcqlQuery = dcqlQuery != null,
+                        dcqlQuery != null,
                     )
                     ConsentedSelection(
                         matchResult.queryId,
