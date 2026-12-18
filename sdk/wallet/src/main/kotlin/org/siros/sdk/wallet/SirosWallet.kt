@@ -7470,7 +7470,7 @@ class SirosWallet private constructor(
                 if (useJoinBearer) joinBearerFor(record.providerUrl) else null
             },
         )
-        val peer = createWmpPeerFromTransport(transport, org.siros.sdk.transport.wmp.WmpSessionConfig())
+        val peer = createWmpPeerFromTransport(transport, org.siros.sdk.transport.wmp.WmpSessionConfig(), ::handleReauthenticationRequired)
         return try {
             try {
                 peer.resume(record.sessionId, record.resumptionToken)
@@ -8020,6 +8020,7 @@ class SirosWallet private constructor(
                         org.siros.sdk.transport.wmp.WmpSessionConfig(
                             mtlsBinding = (provider as? WmpEngineProvider.RemoteHttpSse)?.mtlsBinding,
                         ),
+                        ::handleReauthenticationRequired,
                     )
                     // The endpoint surface (issue #77): the provider's own
                     // URLs, captured for connectedWmpEndpoints' report.
@@ -10599,7 +10600,7 @@ class SirosWallet private constructor(
                     joinBearerFor(provider)
                 },
             )
-            val peer = createWmpPeerFromTransport(transport, org.siros.sdk.transport.wmp.WmpSessionConfig())
+            val peer = createWmpPeerFromTransport(transport, org.siros.sdk.transport.wmp.WmpSessionConfig(), ::handleReauthenticationRequired)
             // Cancellation-safe: a cancel mid-join (the back arrow, any
             // navigation away) must not leave a poisoned cache — the nonce is
             // single-use, spent by the create below; a cached half-joined
@@ -11655,6 +11656,16 @@ class SirosWallet private constructor(
         // `.jsonObject` throws on that - the same crash #150 fixed in the
         // legacy transport's credential_selection handler.
         val dcqlQuery = payload?.get("dcql_query") as? JsonObject
+        if (dcqlQuery != null && CredentialMatcher.isCircuitZkRequest(dcqlQuery)) {
+            // Match-time parity with legacy: this wallet's retired pre-core proof stack cannot
+            // answer zkp_req. Refuse the whole request here, never offer a partial plain match and
+            // fail only at the later sign step (#399). The Rust core owns any future ZK planning.
+            Timber.i("WMP match request for flow $flowId: zkp_req is not answerable by this wallet")
+            return org.siros.sdk.transport.wmp.openid4x.MatchResult(
+                matches = emptyList(),
+                noMatchReason = org.siros.sdk.transport.engine.NoMatchCodes.REQUEST_NOT_ANSWERABLE,
+            )
+        }
         if (dcqlQuery == null) {
             // No query to match against: every credential is still a
             // candidate, which is what this handler always answered. The bug
@@ -15050,8 +15061,15 @@ class SirosWallet private constructor(
          * default) reaches the session create's `auth` — see
          * [WmpSessionConfig.mtlsBinding].
          */
-        internal var createWmpPeerFromTransport: (org.siros.sdk.transport.Transport, org.siros.sdk.transport.wmp.WmpSessionConfig) -> org.siros.sdk.transport.wmp.WmpPeer = { transport, config ->
-            org.siros.sdk.transport.wmp.WmpPeer(org.siros.sdk.transport.wmp.WmpSession(transport, config = config))
+        internal var createWmpPeerFromTransport: (
+            org.siros.sdk.transport.Transport,
+            org.siros.sdk.transport.wmp.WmpSessionConfig,
+            () -> Unit,
+        ) -> org.siros.sdk.transport.wmp.WmpPeer = { transport, config, onAuthenticationRefused ->
+            org.siros.sdk.transport.wmp.WmpPeer(
+                org.siros.sdk.transport.wmp.WmpSession(transport, config = config),
+                onAuthenticationRefused = onAuthenticationRefused,
+            )
         }
 
         internal var createEngineSession: (String, String) -> WalletEngineSession =

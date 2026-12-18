@@ -7978,6 +7978,35 @@ class SirosWalletTest {
     }
 
     @Test
+    fun wmpMatchRequest_zkpReqIsRefusedAtMatchTimeNotAtSigning() = runBlocking {
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "scope" to CoroutineScope(dispatcher + SupervisorJob()),
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+            "credentialStore" to FakeCredentialStore(mutableListOf()),
+            "eventListener" to listener,
+        )
+        val payload = buildJsonObject {
+            put("dcql_query", buildJsonObject {
+                putJsonArray("credentials") {
+                    add(buildJsonObject {
+                        put("id", "q-zk")
+                        put("format", "zkp_req")
+                    })
+                }
+            })
+        }
+
+        val result = invokeWmpMatchRequest(wallet, "flow-zkp", payload)
+
+        assertTrue(result.matches.isEmpty())
+        assertEquals("request_not_answerable", result.noMatchReason)
+        coVerify(exactly = 0) { listener.onCredentialAmbiguity(any(), any()) }
+        coVerify(exactly = 0) { listener.onConsentRequested(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun wmpMatchRequest_recordsConsent_theWmpProfileHasNoSeparateInteractiveSelectionStep() = runBlocking {
         // Defence in depth (go-wallet-backend#502): the WMP profile has no onCredentialSelectionRequired call of its own -
         // whatever handleWmpMatchRequest offers IS the consent for this flow (there is no later, separate "ask the user"
@@ -12038,7 +12067,7 @@ class SirosWalletTest {
         every { peer.currentSessionId } returns "session-123"
         every { peer.currentResumptionToken } returns "rotated-token"
         val originalFactory = SirosWallet.createWmpPeerFromTransport
-        SirosWallet.createWmpPeerFromTransport = { _, _ -> peer }
+        SirosWallet.createWmpPeerFromTransport = { _, _, _ -> peer }
         try {
             val wallet = newWallet()
             val record = WmpJoinRecord(
@@ -12125,7 +12154,7 @@ class SirosWalletTest {
             )
         }
         val originalFactory = SirosWallet.createWmpPeerFromTransport
-        SirosWallet.createWmpPeerFromTransport = { _, _ -> peer }
+        SirosWallet.createWmpPeerFromTransport = { _, _, _ -> peer }
         try {
             val wallet = newWallet()
             val record = WmpJoinRecord(
@@ -17905,7 +17934,7 @@ class SirosWalletTest {
         every { peer.use(any()) } just runs
         coEvery { peer.connect(any(), any(), any()) } just runs
         val previous = SirosWallet.createWmpPeerFromTransport
-        SirosWallet.createWmpPeerFromTransport = { transport, _ ->
+        SirosWallet.createWmpPeerFromTransport = { transport, _, _ ->
             captured = transport
             peer
         }
@@ -17978,7 +18007,7 @@ class SirosWalletTest {
         val transports = mutableListOf<org.siros.sdk.transport.Transport>()
         val previous = SirosWallet.createWmpPeerFromTransport
         var next = 0
-        SirosWallet.createWmpPeerFromTransport = { transport, _ ->
+        SirosWallet.createWmpPeerFromTransport = { transport, _, _ ->
             transports.add(transport)
             peers[next++]  // (removeFirst() needs a newer stdlib than the runtime's)
         }
