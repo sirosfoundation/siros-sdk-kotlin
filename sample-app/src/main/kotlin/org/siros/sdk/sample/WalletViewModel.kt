@@ -2954,12 +2954,22 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
      * a logged-in wallet to read it from - see [restoreFido2PluginState] -
      * and callers that already hold it (e.g. [enrollWscd]) pass it in.
      *
-     * @param savedState the privatedata-synced key state to restore (see
-     *   [SirosWallet.wscdCredentials]), or null to register the plugin with
-     *   no keys. Callers that generate a NEW key must re-save via
-     *   [saveFido2PluginState] afterward - this function only restores.
+     * @param savedState the base64url-encoded, sealed key state synced via
+     *   privatedata (see [SirosWallet.wscdCredentials]), or null to register
+     *   the plugin with no keys. Callers that generate a NEW key must re-save
+     *   via [saveFido2PluginState] afterward - this function only restores.
+     * @param stateKey the same account-owned 32-byte key that sealed
+     *   [savedState], required exactly when saved state is supplied. Legacy
+     *   v0.15 plaintext is not decoded as a fallback: v0.16 rejects it.
      */
-    private fun registerFido2OnSigner(manager: WscdManager, savedState: String? = null) = synchronized(fido2RegisteredTransport) {
+    private fun registerFido2OnSigner(
+        manager: WscdManager,
+        savedState: String? = null,
+        stateKey: ByteArray? = null,
+    ) = synchronized(fido2RegisteredTransport) {
+        require((savedState == null) == (stateKey == null)) {
+            "FIDO2 saved state and its state key must be supplied together"
+        }
         // The check-and-write on fido2RegisteredTransport must be atomic as
         // a whole, not just each individual map op (synchronizedMap already
         // makes those thread-safe on their own) - a genuine concurrent call
@@ -2978,10 +2988,11 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             Fido2TransportMode.USB -> UsbCtap2Transport(activity.applicationContext)
             Fido2TransportMode.NFC -> NfcCtap2Transport(activity)
         }
-        if (savedState != null) {
-            manager.registerFido2PluginWithState(transport, savedState.toByteArray(Charsets.UTF_8))
+        if (savedState != null && stateKey != null) {
+            val sealedState = java.util.Base64.getUrlDecoder().decode(savedState)
+            manager.registerFido2PluginWithState(transport, sealedState, stateKey)
             fido2StateRestored.add(manager)
-            Log.i(TAG, "FIDO2 previewSign plugin restored from saved state (transport=$mode)")
+            Log.i(TAG, "FIDO2 previewSign plugin restored from sealed saved state (transport=$mode)")
         } else {
             manager.registerFido2Plugin(transport)
             // A fresh plugin instance (this is a re-registration for a new
@@ -2992,6 +3003,11 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             Log.i(TAG, "FIDO2 previewSign plugin registered (transport=$mode)")
         }
         fido2RegisteredTransport[manager] = mode
+    }
+
+    /** Fetch the persisted state key before using the sealed state it protects. */
+    private suspend fun restoreFido2OnSigner(manager: WscdManager, savedState: String) {
+        registerFido2OnSigner(manager, savedState, wallet.wscdStateKey())
     }
 
     /**
@@ -3022,7 +3038,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             val pending = synchronized(fido2RegisteredTransport) {
                 fido2RegisteredTransport.keys.filter { it !in fido2StateRestored }
             }
-            pending.forEach { registerFido2OnSigner(it, savedState) }
+            pending.forEach { restoreFido2OnSigner(it, savedState) }
         }
     }
 
@@ -3041,7 +3057,10 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
      */
     private suspend fun saveFido2PluginState(manager: WscdManager) {
         try {
-            wallet.saveWscdCredentials("fido2", String(manager.exportFido2State(), Charsets.UTF_8))
+            val stateKey = wallet.wscdStateKey()
+            val sealedState = manager.exportFido2State(stateKey)
+            val encodedState = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(sealedState)
+            wallet.saveWscdCredentials("fido2", encodedState)
             // What this manager holds IS now the saved state; a later
             // restore pass must not re-register it from an older copy.
             synchronized(fido2RegisteredTransport) { fido2StateRestored.add(manager) }
@@ -3078,7 +3097,8 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                     // With saved state, so the export after enrolment carries
                     // the keys already held for this account, not just the
                     // new one.
-                    registerFido2OnSigner(manager, savedFido2State())
+                    savedFido2State()?.let { restoreFido2OnSigner(manager, it) }
+                        ?: registerFido2OnSigner(manager)
                 }
                 if (pluginId == "fido2") {
                     // Discover, then ask: the SDK describes the key (no PIN dialog), shows the dialog that fits it, re-describes
@@ -3984,16 +4004,13 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
      */
     private fun buildWscdKeystore(pluginId: String, trackAsDiagnosticSigner: Boolean): org.siros.sdk.keystore.KeystoreManager? =
         try {
-            // The softkey plugin's OWN durable backing (the security
-            // invariant, 2026-11-15): every generated key is durable BEFORE
-            // generate_key returns - the plugin writes its container through
-            // to this file inside the mutating critical section, so an app
-            // restart can never orphan a stored credential's bound key (the
-            // 2026-11-14 on-device loss). Empty would be the volatile
-            // historic behaviour.
+            // Softkey material uses WscdKeystoreAdapter's PRF-protected,
+            // synced privatedata container. v0.16's plaintext development
+            // file remains explicitly disabled in the production sample.
             val wscdConfig = FfiWscdConfig(
                 defaultPlugin = pluginId,
-                softkeyKeysFile = java.io.File(activity.filesDir, "wscd_softkey_keys.json").absolutePath,
+                softkeyKeysFile = "",
+                allowPlaintextSoftkeyFile = false,
             )
             val signer = UniFFISigner(
                 wscdConfig,

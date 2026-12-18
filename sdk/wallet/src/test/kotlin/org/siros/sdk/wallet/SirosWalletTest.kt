@@ -348,6 +348,56 @@ class SirosWalletTest {
     }
 
     @Test
+    fun wscdStateKey_isPersistedAndSyncedBeforeItIsReturned() = runTest {
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val keystore = mockk<org.siros.sdk.keystore.WscdKeystoreAdapter>()
+        val sessionStore = mockk<SessionStore>(relaxed = true)
+        val apiClient = mockk<BackendApiClient>(relaxed = true)
+        var privateDataJwe: String? = null
+        every { keystore.isUnlocked } returns true
+        coEvery { keystore.getOrCreateWscdStateKey() } returns key
+        coEvery { keystore.exportEncryptedContainer() } returns """{"prfKeys":[],"jwe":"sealed-key-container"}""".toByteArray()
+        every { sessionStore.privateDataJwe } answers { privateDataJwe }
+        every { sessionStore.privateDataJwe = any() } answers { privateDataJwe = firstArg() }
+        coEvery { apiClient.updatePrivateData(any()) } returns buildJsonObject {}
+        val wallet = newWallet(
+            "keystore" to keystore,
+            "sessionStore" to sessionStore,
+            "apiClient" to apiClient,
+        )
+
+        assertArrayEquals(key, wallet.wscdStateKey())
+
+        coVerifyOrder {
+            keystore.getOrCreateWscdStateKey()
+            keystore.exportEncryptedContainer()
+            apiClient.updatePrivateData(any())
+        }
+        verify(exactly = 1) { sessionStore.privateDataJwe = """{"prfKeys":[],"jwe":"sealed-key-container"}""" }
+    }
+
+    @Test
+    fun wscdStateKey_syncFailureDoesNotReleaseTheKeyToItsCaller() = runTest {
+        val keystore = mockk<org.siros.sdk.keystore.WscdKeystoreAdapter>()
+        val sessionStore = mockk<SessionStore>(relaxed = true)
+        val apiClient = mockk<BackendApiClient>(relaxed = true)
+        val failure = RuntimeException("backend unavailable")
+        every { keystore.isUnlocked } returns true
+        coEvery { keystore.getOrCreateWscdStateKey() } returns ByteArray(32) { it.toByte() }
+        coEvery { keystore.exportEncryptedContainer() } returns """{"prfKeys":[],"jwe":"container"}""".toByteArray()
+        every { sessionStore.privateDataJwe } returns """{"prfKeys":[],"jwe":"container"}"""
+        coEvery { apiClient.updatePrivateData(any()) } throws failure
+        val wallet = newWallet(
+            "keystore" to keystore,
+            "sessionStore" to sessionStore,
+            "apiClient" to apiClient,
+        )
+
+        assertSame(failure, runCatching { wallet.wscdStateKey() }.exceptionOrNull())
+        coVerify(exactly = 1) { apiClient.updatePrivateData(any()) }
+    }
+
+    @Test
     fun deleteCredential_unsupportedSchemaVersion_persistsAndUploadsNothingAndIsReported() = runBlocking {
         val store = FakeCredentialStore(mutableListOf())
         val keystore = mockk<KeystoreManager>()

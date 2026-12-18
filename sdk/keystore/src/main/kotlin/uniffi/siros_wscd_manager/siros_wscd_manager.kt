@@ -696,10 +696,16 @@ internal interface UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod0 : com.
     fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod3 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`clientDataHash`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "generate", "certificateChain", "publicKeyJwk", "securityLevel", "userAuthenticationMethods", "sign", "aliases", "delete")
 internal open class UniffiVTableCallbackInterfaceFfiAndroidKeystoreCallback(
@@ -823,28 +829,34 @@ internal open class UniffiVTableCallbackInterfaceFfiProgressCallback(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "generateKey", "sign", "deleteKey")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "generateKey", "publicKey", "sign", "deleteKey", "assertKey")
 internal open class UniffiVTableCallbackInterfaceFfiSecureEnclaveCallback(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
     @JvmField internal var `generateKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod0? = null,
-    @JvmField internal var `sign`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1? = null,
-    @JvmField internal var `deleteKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod2? = null,
+    @JvmField internal var `publicKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1? = null,
+    @JvmField internal var `sign`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod2? = null,
+    @JvmField internal var `deleteKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod3? = null,
+    @JvmField internal var `assertKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod4? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
         `uniffiClone`: UniffiCallbackInterfaceClone? = null,
         `generateKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod0? = null,
-        `sign`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1? = null,
-        `deleteKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod2? = null,
-    ): UniffiVTableCallbackInterfaceFfiSecureEnclaveCallback(`uniffiFree`,`uniffiClone`,`generateKey`,`sign`,`deleteKey`,), Structure.ByValue
+        `publicKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1? = null,
+        `sign`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod2? = null,
+        `deleteKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod3? = null,
+        `assertKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod4? = null,
+    ): UniffiVTableCallbackInterfaceFfiSecureEnclaveCallback(`uniffiFree`,`uniffiClone`,`generateKey`,`publicKey`,`sign`,`deleteKey`,`assertKey`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceFfiSecureEnclaveCallback) {
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `generateKey` = other.`generateKey`
+        `publicKey` = other.`publicKey`
         `sign` = other.`sign`
         `deleteKey` = other.`deleteKey`
+        `assertKey` = other.`assertKey`
     }
 
 }
@@ -977,9 +989,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_generate_key(
     ): Int
+    external fun uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_public_key(
+    ): Int
     external fun uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_sign(
     ): Int
     external fun uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_delete_key(
+    ): Int
+    external fun uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_assert_key(
     ): Int
     external fun ffi_siros_wscd_manager_uniffi_contract_version(
     ): Int
@@ -1025,11 +1041,11 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_destroy_lifecycle(`ptr`: Long,`request`: RustBuffer.ByValue,`auth`: Long,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_android_keystore_state(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_android_keystore_state(`ptr`: Long,`stateKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_apple_secure_enclave_state(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_apple_secure_enclave_state(`ptr`: Long,`stateKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_fido2_state(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_fido2_state(`ptr`: Long,`stateKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_public_key(`ptr`: Long,`kid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1053,15 +1069,15 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_android_keystore_plugin(`ptr`: Long,`callback`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_android_keystore_plugin_with_state(`ptr`: Long,`callback`: Long,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_android_keystore_plugin_with_state(`ptr`: Long,`callback`: Long,`state`: RustBuffer.ByValue,`stateKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_apple_secure_enclave_plugin(`ptr`: Long,`callback`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_apple_secure_enclave_plugin_with_state(`ptr`: Long,`callback`: Long,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_apple_secure_enclave_plugin_with_state(`ptr`: Long,`callback`: Long,`state`: RustBuffer.ByValue,`stateKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_fido2_plugin(`ptr`: Long,`transport`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_fido2_plugin_with_state(`ptr`: Long,`transport`: Long,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_fido2_plugin_with_state(`ptr`: Long,`transport`: Long,`state`: RustBuffer.ByValue,`stateKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_register_lifecycle(`ptr`: Long,`request`: RustBuffer.ByValue,`auth`: Long,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1243,13 +1259,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_destroy_lifecycle() and 0xFFFF) != 3691) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_android_keystore_state() and 0xFFFF) != 11408) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_android_keystore_state() and 0xFFFF) != 19729) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_apple_secure_enclave_state() and 0xFFFF) != 39965) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_apple_secure_enclave_state() and 0xFFFF) != 10771) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_fido2_state() and 0xFFFF) != 64045) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_fido2_state() and 0xFFFF) != 3522) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_public_key() and 0xFFFF) != 16251) {
@@ -1285,19 +1301,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_android_keystore_plugin() and 0xFFFF) != 51641) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_android_keystore_plugin_with_state() and 0xFFFF) != 2276) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_android_keystore_plugin_with_state() and 0xFFFF) != 16128) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_apple_secure_enclave_plugin() and 0xFFFF) != 13381) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_apple_secure_enclave_plugin() and 0xFFFF) != 40302) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_apple_secure_enclave_plugin_with_state() and 0xFFFF) != 27780) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_apple_secure_enclave_plugin_with_state() and 0xFFFF) != 54452) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_fido2_plugin() and 0xFFFF) != 39324) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_fido2_plugin_with_state() and 0xFFFF) != 36526) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_fido2_plugin_with_state() and 0xFFFF) != 33750) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_lifecycle() and 0xFFFF) != 32083) {
@@ -1324,7 +1340,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_supported_key_forms() and 0xFFFF) != 25702) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_constructor_ffiwscdmanager_new() and 0xFFFF) != 9101) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_constructor_ffiwscdmanager_new() and 0xFFFF) != 60490) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_generate() and 0xFFFF) != 1229) {
@@ -1372,10 +1388,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_generate_key() and 0xFFFF) != 16748) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_sign() and 0xFFFF) != 53200) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_public_key() and 0xFFFF) != 22675) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_delete_key() and 0xFFFF) != 7889) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_sign() and 0xFFFF) != 27058) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_delete_key() and 0xFFFF) != 43485) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_assert_key() and 0xFFFF) != 8054) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1854,21 +1876,21 @@ public interface FfiWscdManagerInterface {
      * Export the Android Keystore plugin's key state for the host app to
      * persist and later restore via [`register_android_keystore_plugin_with_state`].
      */
-    fun `exportAndroidKeystoreState`(): kotlin.ByteArray
+    fun `exportAndroidKeystoreState`(`stateKey`: kotlin.ByteArray): kotlin.ByteArray
     
     /**
      * Export the Apple Secure Enclave plugin's key state (Keychain tags +
      * public keys) for the host app to persist and later restore via
      * [`register_apple_secure_enclave_plugin_with_state`].
      */
-    fun `exportAppleSecureEnclaveState`(): kotlin.ByteArray
+    fun `exportAppleSecureEnclaveState`(`stateKey`: kotlin.ByteArray): kotlin.ByteArray
     
     /**
      * Export the FIDO2 plugin's key state (credential handles + public
      * keys) for the host app to persist and later restore via
      * [`register_fido2_plugin_with_state`].
      */
-    fun `exportFido2State`(): kotlin.ByteArray
+    fun `exportFido2State`(`stateKey`: kotlin.ByteArray): kotlin.ByteArray
     
     /**
      * Export a key's public key as a JSON-encoded JWK string.
@@ -2000,16 +2022,16 @@ public interface FfiWscdManagerInterface {
      * key made by this plugin becomes unreachable (mirrors
      * [`register_fido2_plugin_with_state`]'s doc comment exactly).
      */
-    fun `registerAndroidKeystorePluginWithState`(`callback`: FfiAndroidKeystoreCallback, `state`: kotlin.ByteArray)
+    fun `registerAndroidKeystorePluginWithState`(`callback`: FfiAndroidKeystoreCallback, `state`: kotlin.ByteArray, `stateKey`: kotlin.ByteArray)
     
     /**
      * Register the Apple Secure Enclave (`apple-se`) plugin.
      *
      * The caller supplies a [`FfiSecureEnclaveCallback`] implementation
      * backed by CryptoKit's `SecureEnclave.P256.Signing.PrivateKey` + a
-     * Keychain tag. **Staged release:** keys this plugin generates carry
-     * no per-key attestation chain - see
-     * [`crate::callbacks::SecureEnclaveCallback`]'s doc comment.
+     * Keychain tag. Keys carry no per-key attestation chain; a provisioned
+     * App Attest key can instead supply assertion evidence through
+     * [`FfiSecureEnclaveCallback::assert_key`] (#140).
      */
     fun `registerAppleSecureEnclavePlugin`(`callback`: FfiSecureEnclaveCallback)
     
@@ -2023,7 +2045,7 @@ public interface FfiWscdManagerInterface {
      * metadata, but the manager has no record of the Keychain tag needed
      * to sign with it again).
      */
-    fun `registerAppleSecureEnclavePluginWithState`(`callback`: FfiSecureEnclaveCallback, `state`: kotlin.ByteArray)
+    fun `registerAppleSecureEnclavePluginWithState`(`callback`: FfiSecureEnclaveCallback, `state`: kotlin.ByteArray, `stateKey`: kotlin.ByteArray)
     
     /**
      * Register the FIDO2 previewSign (rawSign) plugin for hardware
@@ -2043,7 +2065,7 @@ public interface FfiWscdManagerInterface {
      * still exists in credential/session metadata, but the manager has no
      * record of the credential handle needed to sign with it again).
      */
-    fun `registerFido2PluginWithState`(`transport`: FfiCtap2Transport, `state`: kotlin.ByteArray)
+    fun `registerFido2PluginWithState`(`transport`: FfiCtap2Transport, `state`: kotlin.ByteArray, `stateKey`: kotlin.ByteArray)
     
     /**
      * Register lifecycle bindings for a context.
@@ -2136,7 +2158,7 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
     }
     constructor(`config`: FfiWscdConfig) :
         this(UniffiWithHandle, 
-    uniffiRustCall() { _status ->
+    uniffiRustCallWithError(FfiWscdException) { _status ->
     UniffiLib.uniffi_siros_wscd_manager_fn_constructor_ffiwscdmanager_new(
     
         
@@ -2347,13 +2369,14 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * Export the Android Keystore plugin's key state for the host app to
      * persist and later restore via [`register_android_keystore_plugin_with_state`].
      */
-    @Throws(FfiWscdException::class)override fun `exportAndroidKeystoreState`(): kotlin.ByteArray {
+    @Throws(FfiWscdException::class)override fun `exportAndroidKeystoreState`(`stateKey`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
     uniffiRustCallWithError(FfiWscdException) { _status ->
     UniffiLib.uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_android_keystore_state(
         it,
-        _status)
+        
+        FfiConverterByteArray.lower(`stateKey`),_status)
 }
     }
     )
@@ -2366,13 +2389,14 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * public keys) for the host app to persist and later restore via
      * [`register_apple_secure_enclave_plugin_with_state`].
      */
-    @Throws(FfiWscdException::class)override fun `exportAppleSecureEnclaveState`(): kotlin.ByteArray {
+    @Throws(FfiWscdException::class)override fun `exportAppleSecureEnclaveState`(`stateKey`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
     uniffiRustCallWithError(FfiWscdException) { _status ->
     UniffiLib.uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_apple_secure_enclave_state(
         it,
-        _status)
+        
+        FfiConverterByteArray.lower(`stateKey`),_status)
 }
     }
     )
@@ -2385,13 +2409,14 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * keys) for the host app to persist and later restore via
      * [`register_fido2_plugin_with_state`].
      */
-    @Throws(FfiWscdException::class)override fun `exportFido2State`(): kotlin.ByteArray {
+    @Throws(FfiWscdException::class)override fun `exportFido2State`(`stateKey`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
     uniffiRustCallWithError(FfiWscdException) { _status ->
     UniffiLib.uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_fido2_state(
         it,
-        _status)
+        
+        FfiConverterByteArray.lower(`stateKey`),_status)
 }
     }
     )
@@ -2682,7 +2707,7 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * key made by this plugin becomes unreachable (mirrors
      * [`register_fido2_plugin_with_state`]'s doc comment exactly).
      */
-    @Throws(FfiWscdException::class)override fun `registerAndroidKeystorePluginWithState`(`callback`: FfiAndroidKeystoreCallback, `state`: kotlin.ByteArray)
+    @Throws(FfiWscdException::class)override fun `registerAndroidKeystorePluginWithState`(`callback`: FfiAndroidKeystoreCallback, `state`: kotlin.ByteArray, `stateKey`: kotlin.ByteArray)
         = 
     callWithHandle {
     uniffiRustCallWithError(FfiWscdException) { _status ->
@@ -2690,7 +2715,8 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
         it,
         
         FfiConverterTypeFfiAndroidKeystoreCallback.lower(`callback`),
-        FfiConverterByteArray.lower(`state`),_status)
+        FfiConverterByteArray.lower(`state`),
+        FfiConverterByteArray.lower(`stateKey`),_status)
 }
     }
     
@@ -2702,9 +2728,9 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      *
      * The caller supplies a [`FfiSecureEnclaveCallback`] implementation
      * backed by CryptoKit's `SecureEnclave.P256.Signing.PrivateKey` + a
-     * Keychain tag. **Staged release:** keys this plugin generates carry
-     * no per-key attestation chain - see
-     * [`crate::callbacks::SecureEnclaveCallback`]'s doc comment.
+     * Keychain tag. Keys carry no per-key attestation chain; a provisioned
+     * App Attest key can instead supply assertion evidence through
+     * [`FfiSecureEnclaveCallback::assert_key`] (#140).
      */
     @Throws(FfiWscdException::class)override fun `registerAppleSecureEnclavePlugin`(`callback`: FfiSecureEnclaveCallback)
         = 
@@ -2730,7 +2756,7 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * metadata, but the manager has no record of the Keychain tag needed
      * to sign with it again).
      */
-    @Throws(FfiWscdException::class)override fun `registerAppleSecureEnclavePluginWithState`(`callback`: FfiSecureEnclaveCallback, `state`: kotlin.ByteArray)
+    @Throws(FfiWscdException::class)override fun `registerAppleSecureEnclavePluginWithState`(`callback`: FfiSecureEnclaveCallback, `state`: kotlin.ByteArray, `stateKey`: kotlin.ByteArray)
         = 
     callWithHandle {
     uniffiRustCallWithError(FfiWscdException) { _status ->
@@ -2738,7 +2764,8 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
         it,
         
         FfiConverterTypeFfiSecureEnclaveCallback.lower(`callback`),
-        FfiConverterByteArray.lower(`state`),_status)
+        FfiConverterByteArray.lower(`state`),
+        FfiConverterByteArray.lower(`stateKey`),_status)
 }
     }
     
@@ -2775,7 +2802,7 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * still exists in credential/session metadata, but the manager has no
      * record of the credential handle needed to sign with it again).
      */
-    @Throws(FfiWscdException::class)override fun `registerFido2PluginWithState`(`transport`: FfiCtap2Transport, `state`: kotlin.ByteArray)
+    @Throws(FfiWscdException::class)override fun `registerFido2PluginWithState`(`transport`: FfiCtap2Transport, `state`: kotlin.ByteArray, `stateKey`: kotlin.ByteArray)
         = 
     callWithHandle {
     uniffiRustCallWithError(FfiWscdException) { _status ->
@@ -2783,7 +2810,8 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
         it,
         
         FfiConverterTypeFfiCtap2Transport.lower(`transport`),
-        FfiConverterByteArray.lower(`state`),_status)
+        FfiConverterByteArray.lower(`state`),
+        FfiConverterByteArray.lower(`stateKey`),_status)
 }
     }
     
@@ -3077,6 +3105,50 @@ public object FfiConverterTypeFfiActivationOutcome: FfiConverterRustBuffer<FfiAc
     override fun write(value: FfiActivationOutcome, buf: ByteBuffer) {
             FfiConverterString.write(value.`contextId`, buf)
             FfiConverterTypeFfiLifecycleState.write(value.`state`, buf)
+    }
+}
+
+
+
+data class FfiAppAttestAssertion (
+    /**
+     * Identifier of the App Attest key recorded during WIA attestation.
+     */
+    var `keyId`: kotlin.ByteArray
+    , 
+    /**
+     * Raw `DCAppAttestService.generateAssertion` output.
+     */
+    var `assertion`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiAppAttestAssertion: FfiConverterRustBuffer<FfiAppAttestAssertion> {
+    override fun read(buf: ByteBuffer): FfiAppAttestAssertion {
+        return FfiAppAttestAssertion(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiAppAttestAssertion) = (
+            FfiConverterByteArray.allocationSize(value.`keyId`) +
+            FfiConverterByteArray.allocationSize(value.`assertion`)
+    )
+
+    override fun write(value: FfiAppAttestAssertion, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`keyId`, buf)
+            FfiConverterByteArray.write(value.`assertion`, buf)
     }
 }
 
@@ -4079,6 +4151,14 @@ data class FfiWscdConfig (
      * (hosts that own durability themselves through export/import).
      */
     var `softkeyKeysFile`: kotlin.String
+    , 
+    /**
+     * Explicit development/test opt-in for the legacy plaintext file above.
+     * Also requires the non-default `dev-plaintext-softkey-file` build feature.
+     * Production persistence is `export_softkey_container` followed by the
+     * caller's privatedata-spec/JWE wrapping with PRF-derived keys.
+     */
+    var `allowPlaintextSoftkeyFile`: kotlin.Boolean
     
 ){
     
@@ -4097,17 +4177,20 @@ public object FfiConverterTypeFfiWscdConfig: FfiConverterRustBuffer<FfiWscdConfi
         return FfiWscdConfig(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: FfiWscdConfig) = (
             FfiConverterString.allocationSize(value.`defaultPlugin`) +
-            FfiConverterString.allocationSize(value.`softkeyKeysFile`)
+            FfiConverterString.allocationSize(value.`softkeyKeysFile`) +
+            FfiConverterBoolean.allocationSize(value.`allowPlaintextSoftkeyFile`)
     )
 
     override fun write(value: FfiWscdConfig, buf: ByteBuffer) {
             FfiConverterString.write(value.`defaultPlugin`, buf)
             FfiConverterString.write(value.`softkeyKeysFile`, buf)
+            FfiConverterBoolean.write(value.`allowPlaintextSoftkeyFile`, buf)
     }
 }
 
@@ -6111,9 +6194,18 @@ public interface FfiSecureEnclaveCallback {
     
     fun `generateKey`(`keyTag`: kotlin.String): FfiSecureEnclavePublicKey
     
+    fun `publicKey`(`keyTag`: kotlin.String): FfiSecureEnclavePublicKey
+    
     fun `sign`(`keyTag`: kotlin.String, `data`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `deleteKey`(`keyTag`: kotlin.String)
+    
+    /**
+     * Generate an App Attest assertion over `client_data_hash` with the
+     * installation's existing `DCAppAttestService` key. Return `Unsupported`
+     * when no such key is provisioned or App Attest is unavailable.
+     */
+    fun `assertKey`(`keyTag`: kotlin.String, `clientDataHash`: kotlin.ByteArray): FfiAppAttestAssertion
     
     companion object
 }
@@ -6139,7 +6231,24 @@ internal object uniffiCallbackInterfaceFfiSecureEnclaveCallback {
             )
         }
     }
-    internal object `sign`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1 {
+    internal object `publicKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1 {
+        override fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeFfiSecureEnclaveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`publicKey`(
+                    FfiConverterString.lift(`keyTag`),
+                )
+            }
+            val writeReturn = { value: FfiSecureEnclavePublicKey -> uniffiOutReturn.setValue(FfiConverterTypeFfiSecureEnclavePublicKey.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: FfiWscdException -> FfiConverterTypeFfiWscdError.lower(e) }
+            )
+        }
+    }
+    internal object `sign`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod2 {
         override fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeFfiSecureEnclaveCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -6157,7 +6266,7 @@ internal object uniffiCallbackInterfaceFfiSecureEnclaveCallback {
             )
         }
     }
-    internal object `deleteKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod2 {
+    internal object `deleteKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod3 {
         override fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeFfiSecureEnclaveCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -6166,6 +6275,24 @@ internal object uniffiCallbackInterfaceFfiSecureEnclaveCallback {
                 )
             }
             val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: FfiWscdException -> FfiConverterTypeFfiWscdError.lower(e) }
+            )
+        }
+    }
+    internal object `assertKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod4 {
+        override fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`clientDataHash`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeFfiSecureEnclaveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`assertKey`(
+                    FfiConverterString.lift(`keyTag`),
+                    FfiConverterByteArray.lift(`clientDataHash`),
+                )
+            }
+            val writeReturn = { value: FfiAppAttestAssertion -> uniffiOutReturn.setValue(FfiConverterTypeFfiAppAttestAssertion.lower(value)) }
             uniffiTraitInterfaceCallWithError(
                 uniffiCallStatus,
                 makeCall,
@@ -6191,8 +6318,10 @@ internal object uniffiCallbackInterfaceFfiSecureEnclaveCallback {
         uniffiFree,
         uniffiClone,
         `generateKey`,
+        `publicKey`,
         `sign`,
         `deleteKey`,
+        `assertKey`,
     )
 
     // Registers the foreign callback with the Rust side.

@@ -29,15 +29,21 @@ interface WscdManager : SignerLifecycleManager {
      * `kid` still exists in credential/session metadata after an app
      * restart, but the plugin has no record of the credential handle
      * needed to sign with it again.
+     *
+     * [stateKey] must be the same caller-owned, exactly-32-byte key used to
+     * export [state]. The sealed state is authenticated: a wrong key,
+     * modified ciphertext, or legacy unsealed plaintext is rejected rather
+     * than imported.
      */
-    fun registerFido2PluginWithState(transport: Ctap2TransportProvider, state: ByteArray)
+    fun registerFido2PluginWithState(transport: Ctap2TransportProvider, state: ByteArray, stateKey: ByteArray)
 
     /**
-     * Export the FIDO2 plugin's current key state, to persist and later
-     * restore via [registerFido2PluginWithState]. Throws if the fido2
-     * plugin isn't registered.
+     * Export the FIDO2 plugin's current key state, authenticated and
+     * encrypted with the caller-owned, exactly-32-byte [stateKey], to persist
+     * and later restore via [registerFido2PluginWithState] with that same
+     * key. Throws if the fido2 plugin isn't registered.
      */
-    fun exportFido2State(): ByteArray
+    fun exportFido2State(stateKey: ByteArray): ByteArray
 
     /**
      * Read-only description of the FIDO2 authenticator behind the registered `fido2` plugin: what it is, whether it has a PIN,
@@ -82,19 +88,26 @@ interface WscdManager : SignerLifecycleManager {
      * credential/session metadata after an app restart, but the plugin has
      * no record of the alias needed to sign with it again - mirrors
      * [registerFido2PluginWithState]'s doc comment exactly.
+     *
+     * [stateKey] must be the same caller-owned, exactly-32-byte key used to
+     * export [state]. Legacy unsealed plaintext and ciphertext that fails
+     * authentication are rejected.
      */
     fun registerAndroidKeystorePluginWithState(
         state: ByteArray,
+        stateKey: ByteArray,
         backend: AndroidKeyStoreBackend = SystemAndroidKeyStore(),
         authenticator: UserAuthenticator? = null,
     )
 
     /**
-     * Export the Android Keystore plugin's current key state, to persist
-     * and later restore via [registerAndroidKeystorePluginWithState].
-     * Throws if the android-keystore plugin isn't registered.
+     * Export the Android Keystore plugin's current key state, authenticated
+     * and encrypted with the caller-owned, exactly-32-byte [stateKey], to
+     * persist and later restore via [registerAndroidKeystorePluginWithState]
+     * with that same key. Throws if the android-keystore plugin isn't
+     * registered.
      */
-    fun exportAndroidKeystoreState(): ByteArray
+    fun exportAndroidKeystoreState(stateKey: ByteArray): ByteArray
 
     /**
      * Generate a key with the Android Keystore plugin under a

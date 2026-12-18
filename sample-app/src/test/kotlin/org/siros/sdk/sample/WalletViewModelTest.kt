@@ -427,13 +427,17 @@ class WalletViewModelTest {
         val viewModel = allocateInstance(WalletViewModel::class.java) as WalletViewModel
         setField(viewModel, "_lifecycleState", MutableStateFlow<org.siros.sdk.keystore.LifecycleState?>(null))
         setField(viewModel, "_selectedPluginId", MutableStateFlow("softkey")) // the LIVE tab, switched after pluginId was captured
-        setField(viewModel, "wallet", mockk<SirosWallet>(relaxed = true))
+        val wallet = mockk<SirosWallet>(relaxed = true)
+        setField(viewModel, "wallet", wallet)
         val manager = mockk<org.siros.sdk.keystore.WscdManager>()
         val registered = slot<org.siros.sdk.keystore.RegisterLifecycleRequest>()
         val activated = slot<org.siros.sdk.keystore.ActivateLifecycleRequest>()
+        val stateKey = ByteArray(32) { (it + 1).toByte() }
+        val sealedState = byteArrayOf(1, 2, 3, -1)
+        coEvery { wallet.wscdStateKey() } returns stateKey
         coEvery { manager.registerLifecycle(capture(registered)) } returns org.siros.sdk.keystore.RegistrationOutcome("ctx-fido2", org.siros.sdk.keystore.LifecycleState.Registered)
         coEvery { manager.activateLifecycle(capture(activated)) } returns org.siros.sdk.keystore.ActivationOutcome("ctx-fido2", org.siros.sdk.keystore.LifecycleState.Active)
-        coEvery { manager.exportFido2State() } returns ByteArray(0)
+        coEvery { manager.exportFido2State(stateKey) } returns sealedState
 
         val method = viewModel::class.declaredMemberFunctions.first { it.name == "enrollCeremony" }
         method.isAccessible = true
@@ -441,5 +445,12 @@ class WalletViewModelTest {
 
         assertEquals("ctx-fido2", registered.captured.contextId)
         assertEquals("ctx-fido2", activated.captured.contextId)
+        verify(exactly = 1) { manager.exportFido2State(stateKey) }
+        coVerify(exactly = 1) {
+            wallet.saveWscdCredentials(
+                "fido2",
+                java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(sealedState),
+            )
+        }
     }
 }

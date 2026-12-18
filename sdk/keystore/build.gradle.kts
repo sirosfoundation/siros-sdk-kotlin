@@ -50,6 +50,15 @@ dependencies {
     // The AAR is built by `make aar` in the siros-wscd-manager crate.
     // For local development, publish to mavenLocal:
     //   cd siros-wscd-manager && make aar && make publish-local
+    // 0.16.0 (2026-12-18): BREAKING sealed plugin state — FIDO2/Android
+    // Keystore export and restore require a caller-owned 32-byte AES-256-GCM
+    // state key; legacy plaintext state is rejected. Also adds Secure Enclave
+    // public-key/assert callbacks and makes plaintext softkey files an
+    // explicit development-only opt-in (disabled by this SDK's hosts).
+    // 0.16.0 (2026-12-18): authenticated, encrypted hardware-plugin state;
+    // export/restore calls take the caller-owned 32-byte state key, plaintext
+    // softkey file backing requires an explicit development opt-in, and the
+    // Apple Secure Enclave callback gains public-key/App-Attest assertions.
     // 0.15.1 (2026-12-09): the generic FFI public key — `FfiPublicKey`
     // (Ec2/Okp/Akp, replacing the x/y-only FfiEcPublicKey), the
     // `FfiKeyForm` vocabulary with `supportedKeyForms(pluginId)`,
@@ -58,7 +67,7 @@ dependencies {
     // the FFI key-form vocabulary #480's key abstraction is fed by.
     // 0.15.0 (2026-12-09): ES384 software holder keys + the Android
     // Keystore callback bridge's ES384 API (siros-wscd-manager #172).
-    implementation("org.siros:siros-wscd-manager:0.15.1")
+    implementation("org.siros:siros-wscd-manager:0.16.0")
     // JNA is required by UniFFI-generated Kotlin bindings.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Circuits fetched from go-zk-circuits (see ZkCircuitClient, sdk/credentials)
