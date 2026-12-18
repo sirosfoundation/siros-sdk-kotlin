@@ -15848,9 +15848,11 @@ class SirosWalletTest {
     @Test
     fun aWmpCancel_releasesThatFlowsKeyAndOpenedResponseOnly() = runTest(dispatcher) {
         val blind = heldBlindIssuance()
+        val listener = mockk<WalletEventListener>(relaxed = true)
         val wallet = newWallet(
             "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
             "blindIssuance" to blind,
+            "eventListener" to listener,
         )
         val method = wallet::class.declaredMemberFunctions.first { it.name == "onWmpFlowCancel" }
         method.isAccessible = true
@@ -15859,6 +15861,7 @@ class SirosWalletTest {
         method.call(wallet, "flow-b", 0)
         assertFalse(blind.holdsKey("flow-b"))
         assertTrue("another flow is untouched", blind.holdsKey("flow-a"))
+        verify(exactly = 1) { listener.onFlowError("flow-b", "The remote party cancelled the flow", null) }
         method.call(wallet, "flow-a", 0)
         assertFalse(blind.holdsKey("flow-a"))
         assertEquals(null, blind.take("flow-a"))

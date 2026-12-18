@@ -9700,6 +9700,9 @@ class SirosWallet private constructor(
         // wallet scope, the class's own eventing pattern.
         resetIssuanceGuards()
         scope.launch { returnToReadyState() }
+        // Ready -> Ready emits nothing on a conflated StateFlow. Notify explicitly as the error
+        // path does, or a local-WMP refusal leaves the host's startup spinner up forever (#425).
+        eventListener?.onFlowError(flowId, "The remote party cancelled the flow")
     }
 
     /** A WMP flow failed: the listener is told, and the flow's response key, opened response and match/consent state are released. */

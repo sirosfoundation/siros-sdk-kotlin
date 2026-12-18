@@ -1237,12 +1237,42 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     val flowStarting: StateFlow<String?> = _flowStarting
 
     private var flowStartJob: Job? = null
+    private var currentFlowParty = FlowParty.UNKNOWN
+    private val flowStartDeadline = FlowStartDeadline(viewModelScope, onTimeout = ::onFlowStartTimeout)
+
+    private fun beginFlowStart(flowType: String, party: FlowParty) {
+        currentFlowParty = party
+        _flowStarting.value = flowType
+        flowStartDeadline.arm()
+    }
+
+    private fun finishFlowStart() {
+        flowStartDeadline.clear()
+        _flowStarting.value = null
+    }
+
+    private fun onFlowStartTimeout() {
+        val party = currentFlowParty
+        flowStartJob?.cancel()
+        flowStartJob = null
+        finishFlowStart()
+        // The remote flow may have registered just before the deadline. Refuse it as well; there
+        // is no engine flow left to complete after this terminal UI state.
+        wallet.cancelCurrentFlow()
+        val message = flowStartTimeoutMessage(party)
+        errorJournal.record(
+            title = activity.getString(R.string.error_journal_flow_title),
+            summary = message,
+            context = "flow start timeout",
+        )
+        _flowErrorDialog.value = FlowErrorInfo(message, canRetry = lastFlowRetry != null)
+    }
 
     /** Dismiss the "starting…" step (e.g. user tapped Cancel before any flow state arrived). */
     fun cancelFlowStarting() {
         flowStartJob?.cancel()
         flowStartJob = null
-        _flowStarting.value = null
+        finishFlowStart()
         // Best-effort: if the engine actually registered a flow just as this ran,
         // this also cancels it server-side; cancelCurrentFlow() is a no-op otherwise.
         wallet.cancelCurrentFlow()
@@ -1554,7 +1584,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 // A real subsequent state has arrived (FlowActive with the
                 // engine's first progress step, an Error, or a bounce back to
                 // Ready) - the transitional "starting…" step's job is done.
-                _flowStarting.value = null
+                finishFlowStart()
                 // Keep the DC API credential-provider registry (and the
                 // session it presents against) in sync with the wallet's
                 // actual state - see WalletSessionHolder's doc comment for
@@ -1881,7 +1911,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             override fun onFlowError(flowId: String, errorMessage: String, redirectUri: String?) {
                 Log.e(TAG, "Flow $flowId failed: $errorMessage")
                 // The same conflation hazard as onFlowComplete's fix.
-                _flowStarting.value = null
+                finishFlowStart()
                 // A refused or declined payment confirmation is worded here, in the app's own
                 // language; the SDK only reports the reason. A decline needs no error dialog.
                 val refusal = lastTransactionRefusal?.takeIf { it.first == flowId }?.second
@@ -1890,7 +1920,8 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                     receivedCredentialCount = 0
                     return
                 }
-                val shownMessage = refusal?.let { activity.getString(transactionRefusalMessageRes(it)) } ?: errorMessage
+                val refusalMessage = refusal?.let { activity.getString(transactionRefusalMessageRes(it)) } ?: errorMessage
+                val shownMessage = namedFlowError(currentFlowParty, refusalMessage)
                 // The journal: the flow error's raw engine message beside the
                 // wording the dialog shows (the dialog persists, the journal
                 // outlives it either way).
@@ -1925,9 +1956,10 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             /** A refusal the same request would meet again: the SDK's localised sentence and NO Retry. Only the fixed code is logged. */
             private fun showNonRetryableFlowError(flowId: String, message: String, code: String?) {
                 Log.e(TAG, "Flow $flowId refused by the issuer (non-retryable): $code")
+                finishFlowStart()
                 if (pendingAuthFlowId == flowId) pendingAuthFlowId = null
                 receivedCredentialCount = 0
-                _flowErrorDialog.value = FlowErrorInfo(message, canRetry = false)
+                _flowErrorDialog.value = FlowErrorInfo(namedFlowError(FlowParty.ISSUER, message), canRetry = false)
             }
 
             override fun onCredentialReceived(credential: StoredCredential) {
@@ -1945,7 +1977,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 // "contacting verifier" indicator would otherwise stay up
                 // forever (found on-device: a presentation matching nothing
                 // spun until the app was killed).
-                _flowStarting.value = null
+                finishFlowStart()
                 // Read BEFORE the clear below - the branch order matters:
                 // was a presentation started this session at all?
                 val wasPresentation = startedPresentationLinks.isNotEmpty()
@@ -2113,6 +2145,8 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     }
 
     fun startIssuance(credentialOfferUri: String) {
+        lastFlowRetry = { startIssuance(credentialOfferUri) }
+        beginFlowStart("issuance", FlowParty.ISSUER)
         viewModelScope.launch {
             try {
                 wallet.startIssuance(credentialOfferUri)
@@ -2122,18 +2156,22 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 // CancellationException and is one.
                 if (isSilentCancellation(e)) throw e
                 Log.e(TAG, "startIssuance failed", e)
-                reportError(localizedErrorMessage(e), cause = e)
+                finishFlowStart()
+                reportError(namedFlowError(FlowParty.ISSUER, localizedErrorMessage(e)), cause = e)
             }
         }
     }
 
     fun startPresentation(requestUri: String) {
+        lastFlowRetry = { startPresentation(requestUri) }
+        beginFlowStart("presentation", FlowParty.VERIFIER)
         viewModelScope.launch {
             try {
                 wallet.startPresentation(requestUri)
             } catch (e: Exception) {
                 Log.e(TAG, "startPresentation failed", e)
-                reportError(localizedErrorMessage(e), cause = e)
+                finishFlowStart()
+                reportError(namedFlowError(FlowParty.VERIFIER, localizedErrorMessage(e)), cause = e)
             }
         }
     }
@@ -2517,6 +2555,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
     private fun startIssuanceByOffer(offer: CredentialOffer, replacesBatchId: Long? = null) {
         lastFlowRetry = { startIssuanceByOffer(offer, replacesBatchId) }
+        beginFlowStart("issuance", FlowParty.ISSUER)
         viewModelScope.launch {
             try {
                 wallet.startIssuanceByOffer(offer, replacesBatchId)
@@ -2535,11 +2574,13 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                     // issuance → browser auth → credential received, while
                     // a second Renew tap mid-flight raised exactly this).
                     Log.i(TAG, "Issuance already in progress; ignoring the second start", e)
+                    finishFlowStart()
                     reportInfo(activity.getString(R.string.issuance_already_in_progress))
                     return@launch
                 }
                 Log.e(TAG, "Failed to start issuance for ${offer.credentialConfigurationId}", e)
-                reportError(e.message ?: "Failed to start issuance")
+                finishFlowStart()
+                reportError(namedFlowError(FlowParty.ISSUER, e.message ?: "Failed to start issuance"))
             }
         }
     }
@@ -3770,16 +3811,17 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         // copy (issuance vs. presentation) immediately, in the same frame the
         // scanner closes, instead of only after the network work below begins.
         val link = classifyDeepLink(uri, REDIRECT_SCHEME)
-        _flowStarting.value = when (link) {
-            is DeepLinkType.CredentialOffer -> "issuance"
+        val (flowType, party) = when (link) {
+            is DeepLinkType.CredentialOffer -> "issuance" to FlowParty.ISSUER
             // Issue #77: the invitation consume (a session bootstrap, not a
             // flow — but the same "working…" indicator reads).
-            is DeepLinkType.Invitation -> "invitation"
+            is DeepLinkType.Invitation -> "invitation" to FlowParty.INVITER
             // PresentationRequest, Unknown (fallback below treats it as a
             // presentation attempt), and AuthCallback (not reachable from a QR
             // scan in practice) all get the same generic "verifier" copy.
-            else -> "presentation"
+            else -> "presentation" to FlowParty.VERIFIER
         }
+        beginFlowStart(flowType, party)
 
         flowStartJob = viewModelScope.launch {
             try {
@@ -3806,7 +3848,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                         Log.i(TAG, "Routing to presentation")
                         // false: the SDK ignored a redelivered duplicate of a request already started; nothing will come through
                         // the wallet state for this attempt, so its "contacting the verifier" indicator must not stay up.
-                        if (wallet.startPresentation(link.uri)) startedPresentationLinks.add(link.uri) else _flowStarting.value = null
+                        if (wallet.startPresentation(link.uri)) startedPresentationLinks.add(link.uri) else finishFlowStart()
                     }
                     // Issue #77: the wallet-to-wallet invitation — the
                     // scanned QR bootstraps a session (the engine consumes
@@ -3825,20 +3867,20 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                             activity.getString(R.string.invite_joined),
                             context = "invitation",
                         )
-                        _flowStarting.value = null
+                        finishFlowStart()
                     }
                     else -> {
                         // Fallback: treat unclassified URIs as presentation requests
                         // (covers plain https://...?request_uri= patterns from QR codes)
                         Log.i(TAG, "Routing to presentation (unclassified)")
-                        if (wallet.startPresentation(uri)) startedPresentationLinks.add(uri) else _flowStarting.value = null
+                        if (wallet.startPresentation(uri)) startedPresentationLinks.add(uri) else finishFlowStart()
                     }
                 }
             } catch (e: Exception) {
                 if (isSilentCancellation(e)) throw e
                 Log.e(TAG, "QR/deep-link flow failed", e)
-                reportError(e.message ?: "QR flow failed")
-                _flowStarting.value = null
+                reportError(namedFlowError(currentFlowParty, e.message ?: "QR flow failed"))
+                finishFlowStart()
             }
         }
     }
