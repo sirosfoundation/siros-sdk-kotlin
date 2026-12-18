@@ -2198,6 +2198,124 @@ class SirosWalletTest {
         coVerify(exactly = 0) { listener.onIssuanceConsentRequired(any()) }
     }
 
+    private fun pluralOffer() = org.siros.sdk.credentials.CredentialOffer(
+        credentialConfigurationId = "pid",
+        credentialIssuerIdentifier = "https://issuer.example.com",
+        credentialName = "Personal ID",
+        issuerName = "Issuer",
+        credentialConfigurationIds = listOf("pid", "mdl"),
+    )
+
+    private fun apiWithPidMetadata(): BackendApiClient = mockk<BackendApiClient>().also { api ->
+        coEvery { api.resolveIssuer(any(), any()) } returns buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("trust_metadata") {
+                    put("credential_issuer", "https://issuer.example.com")
+                    putJsonObject("credential_configurations_supported") {
+                        putJsonObject("pid") {
+                            put("format", "dc+sd-jwt")
+                            putJsonObject("credential_metadata") {
+                                putJsonArray("display") {
+                                    add(buildJsonObject { put("name", "Personal ID") })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun chooseOnlyPid(listener: WalletEventListener) {
+        coEvery { listener.onIssuanceConsentRequired(any()) } returns listOf("pid")
+    }
+
+    private fun peerCapturingStart(startSlot: io.mockk.CapturingSlot<JsonObject?>): org.siros.sdk.transport.wmp.WmpPeer =
+        mockk<org.siros.sdk.transport.wmp.WmpPeer>(relaxed = true).also { peer ->
+            coEvery { peer.startFlow(any(), any(), captureNullable(startSlot)) } returns
+                org.siros.sdk.transport.wmp.FlowStartResult(flowId = "f-issuance", flowType = "oid4vci")
+        }
+
+    @Test
+    fun startIssuanceByOffer_wmpCarriesTheConsentedSubset() = runTest(dispatcher) {
+        val startSlot = slot<JsonObject?>()
+        val peer = peerCapturingStart(startSlot)
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        chooseOnlyPid(listener)
+        val wallet = typedAskWallet(
+            peer = peer,
+            listener = listener,
+            extra = arrayOf(
+                "config" to WalletConfig(
+                    backendUrl = "https://wallet.example.com",
+                    useWmpProtocol = true,
+                    issuanceSelectionPolicy = IssuanceSelectionPolicy.CHOOSE,
+                ),
+                "json" to Json { ignoreUnknownKeys = true },
+            ),
+        )
+
+        wallet.startIssuanceByOffer(pluralOffer())
+
+        assertEquals(listOf("pid"), startSlot.captured?.get("credential_configuration_ids")?.jsonArray?.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun startIssuance_inlineWmpOfferCarriesTheConsentedSubset() = runTest(dispatcher) {
+        val startSlot = slot<JsonObject?>()
+        val peer = peerCapturingStart(startSlot)
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        chooseOnlyPid(listener)
+        val apiClient = apiWithPidMetadata()
+        val wallet = typedAskWallet(
+            peer = peer,
+            listener = listener,
+            extra = arrayOf(
+                "config" to WalletConfig(
+                    backendUrl = "https://wallet.example.com",
+                    useWmpProtocol = true,
+                    issuanceSelectionPolicy = IssuanceSelectionPolicy.CHOOSE,
+                ),
+                "apiClient" to apiClient,
+                "json" to Json { ignoreUnknownKeys = true },
+            ),
+        )
+
+        wallet.startIssuance("""{"credential_issuer":"https://issuer.example.com","credential_configuration_ids":["pid","mdl"]}""")
+
+        assertEquals(listOf("pid"), startSlot.captured?.get("credential_configuration_ids")?.jsonArray?.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun startIssuance_wmpOfferReferenceCarriesTheConsentedSubset() = runTest(dispatcher) {
+        val startSlot = slot<JsonObject?>()
+        val peer = peerCapturingStart(startSlot)
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        chooseOnlyPid(listener)
+        val apiClient = apiWithPidMetadata()
+        val documentFetcher = mockk<org.siros.sdk.credentials.fetch.SafeDocumentFetcher>()
+        coEvery { documentFetcher.get(any(), any()) } returns
+            """{"credential_issuer":"https://issuer.example.com","credential_configuration_ids":["pid","mdl"]}"""
+        val wallet = typedAskWallet(
+            peer = peer,
+            listener = listener,
+            extra = arrayOf(
+                "config" to WalletConfig(
+                    backendUrl = "https://wallet.example.com",
+                    useWmpProtocol = true,
+                    issuanceSelectionPolicy = IssuanceSelectionPolicy.CHOOSE,
+                ),
+                "apiClient" to apiClient,
+                "publicDocumentFetcher\$delegate" to lazy { documentFetcher },
+                "json" to Json { ignoreUnknownKeys = true },
+            ),
+        )
+
+        wallet.startIssuance("https://issuer.example.com/offer")
+
+        assertEquals(listOf("pid"), startSlot.captured?.get("credential_configuration_ids")?.jsonArray?.map { it.jsonPrimitive.content })
+    }
+
     /**
      * go-wallet-backend's credential-type registry service (TS11-backed,
      * carries `attestation_los`/`Vctm.requiredKeyStorage`) was never queried
@@ -17928,6 +18046,16 @@ class SirosWalletTest {
      * Connects a wallet in HTTP_SSE mode with [wmpTenantTokens] and answers the
      * transport the wallet built - its `tokenProvider` is the mint under test.
      */
+    @Test
+    fun defaultWmpPeerFactoryBuildsTheSessionWithItsReauthCallback() {
+        val peer = SirosWallet.createWmpPeerFromTransport(
+            mockk<org.siros.sdk.transport.Transport>(relaxed = true),
+            org.siros.sdk.transport.wmp.WmpSessionConfig(),
+        ) {}
+        assertNotNull(peer)
+        assertNotNull(peer.state)
+    }
+
     private suspend fun connectedHttpSseTransport(wmpTenantTokens: Boolean): Pair<org.siros.sdk.transport.Transport, AuthTokens> {
         var captured: org.siros.sdk.transport.Transport? = null
         val peer = mockk<org.siros.sdk.transport.wmp.WmpPeer>(relaxed = true)

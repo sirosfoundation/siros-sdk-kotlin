@@ -450,6 +450,24 @@ class InstanceKeyEvidenceFlowTest {
         coVerify(exactly = 0) { r.keystore.deleteKey("attested-1") }
     }
 
+    @Test
+    fun aCredentialKeyLookupFailureAlsoRetainsTheReplacedKey() {
+        val didJwkKid = "did:jwk:eyJrdHkiOiJFQyJ9#0"
+        val r = rig(
+            credentials = listOf(
+                StoredCredential(id = 1L, format = "dc+sd-jwt", raw = "raw", kid = didJwkKid, batchId = 1L, instanceId = 0),
+            ),
+        )
+        coEvery { r.keystore.credentialKidMatchesKey("attested-1", didJwkKid) } throws IllegalStateException("locked")
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-1", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } throws
+            BackendApiException(400, "invalid", """{"error":"KEY_ATTESTATION_INVALID"}""")
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-2", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } returns jwt()
+
+        assertNotNull(obtain(r.wallet))
+
+        coVerify(exactly = 0) { r.keystore.deleteKey("attested-1") }
+    }
+
     private fun getFieldOf(target: Any, name: String): Any? {
         val f = target.javaClass.getDeclaredField(name)
         f.isAccessible = true
