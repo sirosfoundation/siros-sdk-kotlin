@@ -3574,7 +3574,19 @@ class SirosWallet private constructor(
             return
         }
         val referencedByDpop = keyId in dpopBoundInstanceKeys || exportCredentialRefreshTokens().values.any { it.dpopKeyId == keyId }
-        val referencedByCredential = getCredentials(includeExpired = true).any { it.kid == keyId }
+        val referencedByCredential = try {
+            getCredentials(includeExpired = true).any { credential ->
+                val credentialKid = credential.kid ?: return@any false
+                // DIIP stores did:jwk:...#0 rather than the raw keystore alias. Resolve through
+                // the keystore's public-key identity; an indeterminate lookup retains the key.
+                keystore.credentialKidMatchesKey(keyId, credentialKid) != false
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "The replaced instance key's credential references could not be resolved; it is retained")
+            true
+        }
         if (!stillOurs()) {
             Timber.i("The account/session changed while reading retention references for the replaced instance key; it is retained")
             return

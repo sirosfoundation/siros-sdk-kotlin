@@ -141,6 +141,19 @@ interface KeystoreManager {
     suspend fun publicKeyJwk(keyId: String?): KeypairInfo? = null
 
     /**
+     * Whether [credentialKid] names the live key [keyId]. Besides a raw local key id, DIIP stores a
+     * `did:jwk:...#0` credential kid, so the comparison resolves the credential's embedded public
+     * key against this key's exported JWK. `null` means the key could not be inspected; callers
+     * deciding whether key material may be destroyed must treat that as "still referenced", never
+     * as proof that it is safe to delete (#364).
+     */
+    suspend fun credentialKidMatchesKey(keyId: String, credentialKid: String): Boolean? {
+        if (keyId == credentialKid) return true
+        val key = publicKeyJwk(keyId) ?: return null
+        return keypairMatchesKid(key.keyId, key.publicKeyJWK, credentialKid)
+    }
+
+    /**
      * [publicKeyJwk] as the engine's `signing_key` ask carries it (wallet-core
      * #270): the key's algorithm is part of the ask, and so is the OID4VCI
      * batch rule's `fresh`.
