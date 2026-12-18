@@ -20,9 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -103,6 +104,9 @@ fun CredentialDetailScreen(
     credentialStatus: CredentialStatus? = null,
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
+    val effectiveStatus = credentialStatus ?: CredentialStatus.EXPIRED.takeIf {
+        credential.expiresAt?.let { expiresAt -> expiresAt * 1000L < System.currentTimeMillis() } == true
+    }
 
     if (showDeleteDialog) {
         AlertDialog(
@@ -141,7 +145,13 @@ fun CredentialDetailScreen(
         modifier = Modifier.pullDownToDismiss(onDismiss = onBack),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.credential_detail_title)) },
+                title = {
+                    Text(
+                        text = credential.metadata?.name ?: credential.format,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -170,48 +180,17 @@ fun CredentialDetailScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
-            // Compact card header
-            CredentialCard(
-                credential = credential,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                credentialStatus = credentialStatus,
-            )
-
-            // Why the credential cannot be used, spelled out - the card's
-            // one-word ribbon says which outcome, this says what it means.
-            if (credentialStatus != null && !credentialStatus.isUsable) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    color = credentialStatus.ribbonColor().copy(alpha = 0.12f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Filled.Warning,
-                            contentDescription = null,
-                            tint = credentialStatus.ribbonColor(),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(credentialStatus.detailRes()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
+            CredentialVisualPlaceholder(credential)
+            if (effectiveStatus != null && !effectiveStatus.isUsable) {
+                CredentialAttentionBanner(effectiveStatus, onRenew)
             }
 
-            // Tabs
+            // Attributes is the designed default; Info and Raw retain the
+            // sample's existing issuer metadata and diagnostic views.
             var selectedTab by rememberSaveable { mutableIntStateOf(0) }
             val tabTitles = listOf(
-                stringResource(R.string.credential_detail_tab_info),
                 stringResource(R.string.credential_detail_tab_claims),
+                stringResource(R.string.credential_detail_tab_info),
                 stringResource(R.string.credential_detail_tab_raw),
             )
 
@@ -226,9 +205,69 @@ fun CredentialDetailScreen(
             }
 
             when (selectedTab) {
-                0 -> InfoTab(credential, onShowPresentations)
-                1 -> ClaimsTab(credential)
+                0 -> ClaimsTab(credential)
+                1 -> InfoTab(credential, onShowPresentations)
                 2 -> RawTab(credential)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CredentialVisualPlaceholder(credential: StoredCredential) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .height(200.dp)
+            .clip(RoundedCornerShape(CardCorner))
+            .background(SirosDesign.credentialPlaceholder),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Outlined.Badge,
+            contentDescription = credential.metadata?.name ?: credential.format,
+            tint = SirosDesign.mobileBrand.copy(alpha = 0.35f),
+            modifier = Modifier.size(88.dp),
+        )
+    }
+}
+
+@Composable
+private fun CredentialAttentionBanner(status: CredentialStatus, onRenew: () -> Unit) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        container = androidx.compose.ui.graphics.Color.White,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Cancel,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(28.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (status == CredentialStatus.EXPIRED) {
+                        stringResource(R.string.credential_detail_expired_title)
+                    } else {
+                        stringResource(status.detailRes())
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.credential_detail_renew_message),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SirosDesign.secondaryText,
+                )
+            }
+            TextButton(onClick = onRenew) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.credential_renew), color = SirosDesign.mobileBrand)
             }
         }
     }
@@ -334,49 +373,58 @@ private fun InfoTab(
 private fun ClaimsTab(credential: StoredCredential) {
     val claims = remember(credential) { CredentialUtils.extractClaims(credential) }
 
-    if (claims.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.credential_detail_tab_claims),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Text(
+                    text = claims.size.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        if (claims.isEmpty()) {
             Text(
                 text = stringResource(R.string.credential_detail_no_claims),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
             )
-        }
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        } else {
             claims.forEach { claim ->
-                Card(
+                OutlinedCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
+                    container = androidx.compose.ui.graphics.Color.White,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column {
                         Text(
                             text = claim.label,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        CopyableTextBlock(
-                            text = claim.value,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        val desc = claim.description
-                        if (desc != null) {
+                        CopyableTextBlock(text = claim.value, modifier = Modifier.fillMaxWidth())
+                        claim.description?.let { description ->
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = desc,
+                                text = description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             )

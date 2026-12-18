@@ -226,9 +226,9 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     }
 
     /**
-     * The Home greeting's LOCAL override: "Welcome back, <name>" shows the
-     * account's display name unless the user edits the text here (long-press
-     * the greeting). Persisted, null = derive from the account name as before.
+     * The Home greeting's LOCAL override: the new design says "Hello" unless
+     * the user edits the full text here (long-press the greeting). Persisted;
+     * null = use the localized default.
      */
     private val _welcomeBackOverride: MutableStateFlow<String?> = MutableStateFlow(
         activity.getSharedPreferences(SETTINGS_PREFS, android.content.Context.MODE_PRIVATE)

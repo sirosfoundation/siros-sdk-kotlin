@@ -311,6 +311,7 @@ enum class WalletDestination { Home, Menu, Credentials, Share, Settings, About }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val walletState by viewModel.state.collectAsState()
     val r2psServerUrl by viewModel.r2psServerUrl.collectAsState()
     val showAddCredential by viewModel.showAddCredential.collectAsState()
@@ -630,23 +631,16 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
             WalletDestination.Home, WalletDestination.Menu -> null
         }
     }
-    // The Home greeting's local override: long-press the "Welcome back"
-    // text to edit it (blank = back to the account-derived greeting) -
+    // The Home greeting's local override: long-press "Hello" to edit it
+    // (blank = back to the localized default) -
     // the same local-override pattern the header's wallet name carries.
     val welcomeBackOverride by viewModel.welcomeBackOverride.collectAsState()
     var editGreeting by remember { mutableStateOf<Boolean?>(null) }
     // The dialog edits the FULL greeting text (the override's own shape):
-    // the current override verbatim, else the account-derived greeting -
+    // the current override verbatim, else the localized default greeting -
     // computed in THIS scope because stringResource cannot run inside
     // the onEditGreeting callback.
-    val accountGreetingString = if ((readyDisplayName ?: lastDisplayName).isNullOrBlank()) {
-        androidx.compose.ui.res.stringResource(R.string.home_welcome_back)
-    } else {
-        androidx.compose.ui.res.stringResource(
-            R.string.home_welcome_back_name,
-            (readyDisplayName ?: lastDisplayName).orEmpty(),
-        )
-    }
+    val accountGreetingString = androidx.compose.ui.res.stringResource(R.string.home_welcome_back)
     if (editGreeting != null) {
         var greetingField by remember(welcomeBackOverride, editGreeting) {
             mutableStateOf(welcomeBackOverride ?: accountGreetingString)
@@ -957,7 +951,7 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
             // presented as an NFC tap or a displayed QR code - see
             // WalletViewModel.ActivateMode's doc comment. A full-attention
             // screen: Back replaces the three-way bar.
-            activateMode != null -> chrome(null, false, viewModel::closeActivate) {
+            activateMode != null -> chrome(null, true, viewModel::closeActivate) {
                 ActivateScreen(
                     mode = activateMode!!,
                     proximityStyle = proximityStyle,
@@ -1054,7 +1048,7 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                         destination == WalletDestination.Menu -> WalletNavItem.Menu
                         else -> null
                     },
-                    ready != null && destination == WalletDestination.Home,
+                    ready != null && (destination == WalletDestination.Home || destination == WalletDestination.Menu),
                     null,
                 ) {
                     when (val state = walletState) {
@@ -1095,6 +1089,7 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                             }
                             WalletDestination.Menu -> MenuScreen(
                                 current = menuOrigin,
+                                onBack = { go(WalletDestination.Home) },
                                 onSelect = { item ->
                                     when (item) {
                                         MenuItem.ManageCredentials -> {
@@ -1112,6 +1107,14 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                                         MenuItem.AddCredentials -> viewModel.openAddCredential()
                                         MenuItem.Settings -> go(WalletDestination.Settings)
                                         MenuItem.About -> go(WalletDestination.About)
+                                        MenuItem.Faq -> {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse("https://siros.org/resources"),
+                                                ),
+                                            )
+                                        }
                                         MenuItem.Verify -> onVerify()
                                         MenuItem.Logout -> viewModel.disconnect()
                                     }

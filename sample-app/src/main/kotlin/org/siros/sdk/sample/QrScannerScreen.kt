@@ -229,6 +229,7 @@ fun ScanQrContent(onQrScanned: (String) -> Unit, modifier: Modifier = Modifier) 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(SirosDesign.mobileBrand)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = ScreenMargin, vertical = 24.dp),
     ) {
@@ -251,7 +252,7 @@ fun ScanQrContent(onQrScanned: (String) -> Unit, modifier: Modifier = Modifier) 
                         Text(
                             text = stringResource(R.string.qr_scanner_permission_required),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = SirosDesign.attentionInk,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(12.dp))
@@ -259,7 +260,7 @@ fun ScanQrContent(onQrScanned: (String) -> Unit, modifier: Modifier = Modifier) 
                             onClick = { launcher.launch(Manifest.permission.CAMERA) },
                             shape = RoundedCornerShape(CardCorner),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                contentColor = SirosDesign.mobileBrand,
                             ),
                         ) {
                             Text(stringResource(R.string.qr_scanner_grant_permission))
@@ -269,24 +270,28 @@ fun ScanQrContent(onQrScanned: (String) -> Unit, modifier: Modifier = Modifier) 
             }
         }
         Spacer(modifier = Modifier.height(24.dp))
-        Text(text = stringResource(R.string.scan_qr_paste_label), style = MaterialTheme.typography.labelLarge)
-        Spacer(modifier = Modifier.height(6.dp))
-        OutlinedTextField(
-            value = pasteUri,
-            onValueChange = { pasteUri = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("openid-credential-offer://...") },
-            singleLine = true,
-            shape = RoundedCornerShape(CardCorner),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(
-            onClick = { if (pasteUri.isNotBlank()) onQrScanned(pasteUri.trim()) },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            enabled = pasteUri.isNotBlank(),
-            shape = RoundedCornerShape(CardCorner),
-        ) {
-            Text(stringResource(R.string.scan_qr_paste_button))
+        OutlinedCard(modifier = Modifier.fillMaxWidth(), container = Color.White) {
+            Column {
+                Text(text = stringResource(R.string.scan_qr_paste_label), style = MaterialTheme.typography.labelLarge)
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = pasteUri,
+                    onValueChange = { pasteUri = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("openid-credential-offer://...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(CardCorner),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = { if (pasteUri.isNotBlank()) onQrScanned(pasteUri.trim()) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    enabled = pasteUri.isNotBlank(),
+                    shape = RoundedCornerShape(CardCorner),
+                ) {
+                    Text(stringResource(R.string.scan_qr_paste_button))
+                }
+            }
         }
     }
 }
