@@ -16,6 +16,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -191,7 +192,7 @@ class WscdKeystoreAdapterTest {
     }
 
     @Test
-    fun wscdStateKeyIsStoredBase64UrlAndSurvivesContainerRestore() = runTest {
+    fun wscdStateKeyIsDerivedAndStableAcrossContainerRestore() = runTest {
         val prfOutput = ByteArray(32) { it.toByte() }
         val hkdfSalt = ByteArray(32) { (it * 2).toByte() }
         val hkdfInfo = "test-info".toByteArray()
@@ -203,10 +204,7 @@ class WscdKeystoreAdapterTest {
 
         assertEquals(32, generated.size)
         assertArrayEquals(generated, reused)
-        val encoded = adapter.extensionEntries("org.siros.wscd")["mainKey"]
-        assertNotNull(encoded)
-        assertFalse(encoded!!.contains("="))
-        assertArrayEquals(generated, java.util.Base64.getUrlDecoder().decode(encoded))
+        assertNull(adapter.extensionEntries("org.siros.wscd")["mainKey"])
 
         val restored = WscdKeystoreAdapter(createMockSigner())
         restored.unlock(prfOutput, adapter.exportEncryptedContainer(), hkdfSalt, hkdfInfo)
@@ -214,26 +212,23 @@ class WscdKeystoreAdapterTest {
     }
 
     @Test
-    fun concurrentWscdStateKeyRequestsShareOnePersistedKey() = runTest {
+    fun concurrentWscdStateKeyRequestsShareOneDerivedKey() = runTest {
         val adapter = WscdKeystoreAdapter(createMockSigner())
         adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
 
         val keys = (1..16).map { async { adapter.getOrCreateWscdStateKey() } }.awaitAll()
 
         keys.forEach { assertArrayEquals(keys.first(), it) }
-        assertEquals(1, adapter.extensionEntries("org.siros.wscd").size)
     }
 
     @Test
-    fun malformedWscdStateKeyFailsClosedInsteadOfBeingReplaced() = runTest {
+    fun wscdStateKeyRequiresAnUnlockedContainer() = runTest {
         val adapter = WscdKeystoreAdapter(createMockSigner())
-        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
-        adapter.setExtensionEntry("org.siros.wscd", "mainKey", "AA")
 
         val failure = runCatching { adapter.getOrCreateWscdStateKey() }.exceptionOrNull()
 
-        assertTrue(failure is KeystoreException)
-        assertEquals("AA", adapter.extensionEntries("org.siros.wscd")["mainKey"])
+        assertTrue(failure is IllegalStateException)
+        assertEquals("Keystore is locked", failure?.message)
     }
 
     @Test

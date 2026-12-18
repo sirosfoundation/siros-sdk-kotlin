@@ -6253,10 +6253,10 @@ class SirosWallet private constructor(
     }
 
     /**
-     * The caller-owned 32-byte key for WSCD v0.16 sealed plugin state. A new
-     * cryptographically random key is generated only when the synced
-     * extension container has none; subsequent export and restore calls on
-     * every device sharing this account reuse it.
+     * The caller-owned 32-byte key for WSCD v0.16 sealed plugin state,
+     * derived with domain separation from the account's permanent PRF-wrapped
+     * mainKey. Every device sharing this account derives the same key without
+     * a cross-device random-key initialization race.
      *
      * Unlike the adapter's lower-level helper, this does not return the key
      * until the container holding it has been persisted locally and, when a
