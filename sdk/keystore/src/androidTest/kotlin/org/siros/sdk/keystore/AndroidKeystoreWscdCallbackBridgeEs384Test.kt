@@ -68,7 +68,9 @@ class AndroidKeystoreWscdCallbackBridgeEs384Test {
 
     @Test
     fun throughTheWscdManager_anEs384KeyIsGeneratedListedAndSignsWithSha384() = runBlocking {
-        val signer = UniFFISigner(FfiWscdConfig(defaultPlugin = "android-keystore", softkeyKeysFile = ""))
+        val signer = UniFFISigner(
+            FfiWscdConfig(defaultPlugin = "android-keystore", softkeyKeysFile = "", allowPlaintextSoftkeyFile = false),
+        )
         signer.registerAndroidKeystorePlugin(backend, null)
         val kid = signer.generateKey("ES384")
         try {

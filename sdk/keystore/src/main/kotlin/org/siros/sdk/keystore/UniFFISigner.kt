@@ -91,12 +91,14 @@ internal fun sdkCertificationFor(level: FfiCertificationLevel): CertificationInf
  * @param authProvider Callback invoked when user authentication is needed
  *   (e.g. PIN entry for R2PS signing). If null, auth callbacks will throw.
  */
-class UniFFISigner(
+class UniFFISigner internal constructor(
     config: FfiWscdConfig,
-    private val authProvider: AuthProvider? = null,
+    private val authProvider: AuthProvider?,
+    private val ffi: FfiWscdManager,
 ) : Signer, WscdManager {
 
-    private val ffi: FfiWscdManager = FfiWscdManager(config)
+    constructor(config: FfiWscdConfig, authProvider: AuthProvider? = null) :
+        this(config, authProvider, FfiWscdManager(config))
 
     private companion object {
         /** Plugins whose keys live on a token the user must onboard (enroll) before use. */
@@ -141,13 +143,18 @@ class UniFFISigner(
 
     override fun registerAndroidKeystorePluginWithState(
         state: ByteArray,
+        stateKey: ByteArray,
         backend: AndroidKeyStoreBackend,
         authenticator: UserAuthenticator?,
     ) {
-        ffi.registerAndroidKeystorePluginWithState(AndroidKeystoreWscdCallbackBridge(backend, authenticator), state)
+        ffi.registerAndroidKeystorePluginWithState(
+            AndroidKeystoreWscdCallbackBridge(backend, authenticator),
+            state,
+            stateKey,
+        )
     }
 
-    override fun exportAndroidKeystoreState(): ByteArray = ffi.exportAndroidKeystoreState()
+    override fun exportAndroidKeystoreState(stateKey: ByteArray): ByteArray = ffi.exportAndroidKeystoreState(stateKey)
 
     /**
      * Runs a native generate call that may have already persisted (and, for
@@ -228,8 +235,8 @@ class UniFFISigner(
         ffi.registerFido2Plugin(Ctap2TransportBridge(transport))
     }
 
-    override fun registerFido2PluginWithState(transport: Ctap2TransportProvider, state: ByteArray) {
-        ffi.registerFido2PluginWithState(Ctap2TransportBridge(transport), state)
+    override fun registerFido2PluginWithState(transport: Ctap2TransportProvider, state: ByteArray, stateKey: ByteArray) {
+        ffi.registerFido2PluginWithState(Ctap2TransportBridge(transport), state, stateKey)
     }
 
     /**
@@ -249,7 +256,7 @@ class UniFFISigner(
         }
     }
 
-    override fun exportFido2State(): ByteArray = ffi.exportFido2State()
+    override fun exportFido2State(stateKey: ByteArray): ByteArray = ffi.exportFido2State(stateKey)
 
     /**
      * Which key forms the named registered plugin can generate and hold -

@@ -967,6 +967,7 @@ public final class org/siros/sdk/wallet/SirosWallet {
 	public final fun wmpJoinRecord (Ljava/lang/String;)Lorg/siros/sdk/wallet/WmpJoinRecord;
 	public final fun wscdAutoEnrollHint ()Lorg/siros/sdk/auth/WscdAutoEnrollHint;
 	public final fun wscdCredentials (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun wscdStateKey (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun wscdTofuMapping ()Ljava/util/Map;
 }
 

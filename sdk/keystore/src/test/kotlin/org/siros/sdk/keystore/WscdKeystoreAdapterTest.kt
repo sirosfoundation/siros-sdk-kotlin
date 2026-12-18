@@ -3,11 +3,16 @@ package org.siros.sdk.keystore
 import com.upokecenter.cbor.CBORObject
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.jsonPrimitive
 import org.siros.sdk.credentials.KeystoreException
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -183,6 +188,76 @@ class WscdKeystoreAdapterTest {
         assertNotNull(restored)
         assertTrue(restored!!.contains("\"format\":\"vc+sd-jwt\""))
         assertTrue(restored.contains("header.payload.sig"))
+    }
+
+    @Test
+    fun wscdStateKeyIsStoredBase64UrlAndSurvivesContainerRestore() = runTest {
+        val prfOutput = ByteArray(32) { it.toByte() }
+        val hkdfSalt = ByteArray(32) { (it * 2).toByte() }
+        val hkdfInfo = "test-info".toByteArray()
+        val adapter = WscdKeystoreAdapter(createMockSigner())
+        adapter.unlock(prfOutput, ByteArray(0), hkdfSalt, hkdfInfo)
+
+        val generated = adapter.getOrCreateWscdStateKey()
+        val reused = adapter.getOrCreateWscdStateKey()
+
+        assertEquals(32, generated.size)
+        assertArrayEquals(generated, reused)
+        val encoded = adapter.extensionEntries("org.siros.wscd")["mainKey"]
+        assertNotNull(encoded)
+        assertFalse(encoded!!.contains("="))
+        assertArrayEquals(generated, java.util.Base64.getUrlDecoder().decode(encoded))
+
+        val restored = WscdKeystoreAdapter(createMockSigner())
+        restored.unlock(prfOutput, adapter.exportEncryptedContainer(), hkdfSalt, hkdfInfo)
+        assertArrayEquals(generated, restored.getOrCreateWscdStateKey())
+    }
+
+    @Test
+    fun concurrentWscdStateKeyRequestsShareOnePersistedKey() = runTest {
+        val adapter = WscdKeystoreAdapter(createMockSigner())
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+
+        val keys = (1..16).map { async { adapter.getOrCreateWscdStateKey() } }.awaitAll()
+
+        keys.forEach { assertArrayEquals(keys.first(), it) }
+        assertEquals(1, adapter.extensionEntries("org.siros.wscd").size)
+    }
+
+    @Test
+    fun malformedWscdStateKeyFailsClosedInsteadOfBeingReplaced() = runTest {
+        val adapter = WscdKeystoreAdapter(createMockSigner())
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+        adapter.setExtensionEntry("org.siros.wscd", "mainKey", "AA")
+
+        val failure = runCatching { adapter.getOrCreateWscdStateKey() }.exceptionOrNull()
+
+        assertTrue(failure is KeystoreException)
+        assertEquals("AA", adapter.extensionEntries("org.siros.wscd")["mainKey"])
+    }
+
+    @Test
+    fun wscdStateOperationsForwardTheCallerOwnedKey() = runTest {
+        val signer = mockk<Signer>(relaxed = true, moreInterfaces = arrayOf(WscdManager::class))
+        val manager = signer as WscdManager
+        val adapter = WscdKeystoreAdapter(signer)
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val state = byteArrayOf(9, 8, 7)
+        val sealed = byteArrayOf(1, 2, 3)
+        val transport = mockk<Ctap2TransportProvider>()
+        val backend = mockk<AndroidKeyStoreBackend>()
+        every { manager.exportFido2State(key) } returns sealed
+        every { manager.exportAndroidKeystoreState(key) } returns sealed
+        every { manager.registerFido2PluginWithState(transport, state, key) } returns Unit
+        every { manager.registerAndroidKeystorePluginWithState(state, key, backend, null) } returns Unit
+
+        assertArrayEquals(sealed, adapter.exportFido2State(key))
+        assertArrayEquals(sealed, adapter.exportAndroidKeystoreState(key))
+        adapter.registerFido2PluginWithState(transport, state, key)
+        adapter.registerAndroidKeystorePluginWithState(state, key, backend, null)
+
+        verify(exactly = 1) { manager.registerFido2PluginWithState(transport, state, key) }
+        verify(exactly = 1) { manager.registerAndroidKeystorePluginWithState(state, key, backend, null) }
     }
 
     @Test(expected = Exception::class)

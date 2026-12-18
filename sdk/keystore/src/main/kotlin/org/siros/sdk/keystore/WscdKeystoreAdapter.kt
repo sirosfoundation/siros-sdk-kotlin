@@ -5,6 +5,8 @@ import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jwt.JWTClaimsSet
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import org.siros.sdk.credentials.interop.DidRelationship
@@ -16,9 +18,14 @@ import org.siros.sdk.credentials.interop.jwkThumbprint
 import org.siros.sdk.credentials.interop.resolveDidJwk
 import timber.log.Timber
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
 import java.util.Date
 import java.util.UUID
+
+private const val WSCD_STATE_KEY_NAMESPACE = "org.siros.wscd"
+private const val WSCD_STATE_KEY_ENTRY = "mainKey"
+private const val WSCD_STATE_KEY_SIZE = 32
 
 /**
  * Adapts a [Signer] (e.g. backed by WSCD/UniFFI bindings) into the
@@ -135,6 +142,9 @@ class WscdKeystoreAdapter private constructor(
      */
     private val wscdManager: WscdManager? = signer as? WscdManager
 
+    /** Serializes the read-generate-write sequence so concurrent callers can never receive different state keys. */
+    private val wscdStateKeyMutex = Mutex()
+
     private fun requireWscdManager(): WscdManager = wscdManager
         ?: throw UnsupportedOperationException(
             "WSCD lifecycle/plugin registration not supported - this keystore's signer is not WSCD-backed"
@@ -171,11 +181,11 @@ class WscdKeystoreAdapter private constructor(
     override fun registerFido2Plugin(transport: Ctap2TransportProvider) =
         requireWscdManager().registerFido2Plugin(transport)
 
-    override fun registerFido2PluginWithState(transport: Ctap2TransportProvider, state: ByteArray) =
-        requireWscdManager().registerFido2PluginWithState(transport, state)
+    override fun registerFido2PluginWithState(transport: Ctap2TransportProvider, state: ByteArray, stateKey: ByteArray) =
+        requireWscdManager().registerFido2PluginWithState(transport, state, stateKey)
 
-    override fun exportFido2State(): ByteArray =
-        requireWscdManager().exportFido2State()
+    override fun exportFido2State(stateKey: ByteArray): ByteArray =
+        requireWscdManager().exportFido2State(stateKey)
 
     override suspend fun describeFido2Authenticator(): Fido2AuthenticatorInfo =
         requireWscdManager().describeFido2Authenticator()
@@ -198,6 +208,40 @@ class WscdKeystoreAdapter private constructor(
      */
     suspend fun setWscdCredentialsState(pluginId: String, state: String) =
         credentialsKeystore.setWscdCredentials(pluginId, state)
+
+    /**
+     * Return the account's WSCD state-encryption key, generating and storing
+     * it once when absent. The 32-byte key is base64url-encoded in the
+     * PRF-protected, privatedata-synced `S.extensions["org.siros.wscd"]`
+     * container under `mainKey`, the single container entity this account-wide
+     * key belongs to (ExtensionStore entries must not be keyed by subsystem).
+     *
+     * The adapter persists the key into its in-memory container before
+     * returning. A [org.siros.sdk.wallet.SirosWallet] caller must use its
+     * `wscdStateKey()` helper, which also persists and syncs that container
+     * before returning the key for an export or restore. Malformed stored
+     * keys fail closed; they are never logged or silently replaced.
+     */
+    suspend fun getOrCreateWscdStateKey(): ByteArray = wscdStateKeyMutex.withLock {
+        checkUnlocked()
+        credentialsKeystore.extensionEntries(WSCD_STATE_KEY_NAMESPACE)[WSCD_STATE_KEY_ENTRY]?.let { encoded ->
+            val decoded = try {
+                Base64.getUrlDecoder().decode(encoded)
+            } catch (e: IllegalArgumentException) {
+                throw KeystoreException("Stored WSCD state key is not valid base64url", e)
+            }
+            if (decoded.size != WSCD_STATE_KEY_SIZE) {
+                throw KeystoreException("Stored WSCD state key must be exactly $WSCD_STATE_KEY_SIZE bytes")
+            }
+            return@withLock decoded
+        }
+
+        val generated = ByteArray(WSCD_STATE_KEY_SIZE)
+        SecureRandom().nextBytes(generated)
+        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(generated)
+        credentialsKeystore.setExtensionEntry(WSCD_STATE_KEY_NAMESPACE, WSCD_STATE_KEY_ENTRY, encoded)
+        generated
+    }
 
     /**
      * The persisted (privatedata-synced) renewal candidates for every
@@ -231,12 +275,13 @@ class WscdKeystoreAdapter private constructor(
 
     override fun registerAndroidKeystorePluginWithState(
         state: ByteArray,
+        stateKey: ByteArray,
         backend: AndroidKeyStoreBackend,
         authenticator: UserAuthenticator?,
-    ) = requireWscdManager().registerAndroidKeystorePluginWithState(state, backend, authenticator)
+    ) = requireWscdManager().registerAndroidKeystorePluginWithState(state, stateKey, backend, authenticator)
 
-    override fun exportAndroidKeystoreState(): ByteArray =
-        requireWscdManager().exportAndroidKeystoreState()
+    override fun exportAndroidKeystoreState(stateKey: ByteArray): ByteArray =
+        requireWscdManager().exportAndroidKeystoreState(stateKey)
 
     override suspend fun generateAndroidKeystoreKeyWithChallenge(attestationChallenge: ByteArray): String =
         requireWscdManager().generateAndroidKeystoreKeyWithChallenge(attestationChallenge)

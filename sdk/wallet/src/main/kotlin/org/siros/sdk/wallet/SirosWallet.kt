@@ -6253,6 +6253,26 @@ class SirosWallet private constructor(
     }
 
     /**
+     * The caller-owned 32-byte key for WSCD v0.16 sealed plugin state. A new
+     * cryptographically random key is generated only when the synced
+     * extension container has none; subsequent export and restore calls on
+     * every device sharing this account reuse it.
+     *
+     * Unlike the adapter's lower-level helper, this does not return the key
+     * until the container holding it has been persisted locally and, when a
+     * backend is configured, synced successfully. A persistence or sync
+     * failure therefore prevents the caller from exporting state it could
+     * not decrypt later. The key is never logged.
+     */
+    suspend fun wscdStateKey(): ByteArray {
+        val adapter = keystore as? WscdKeystoreAdapter
+            ?: throw UnsupportedOperationException("WSCD state keys require a WscdKeystoreAdapter")
+        val stateKey = adapter.getOrCreateWscdStateKey()
+        persistAndSyncKeystore(failOnError = true)
+        return stateKey
+    }
+
+    /**
      * Every credential batch's durable OID4VCI renewal candidate
      * (`S.credentialRefreshTokens` - privatedata-spec §6.2), unlike
      * [wscdCredentials] this applies regardless of which concrete
@@ -7230,7 +7250,7 @@ class SirosWallet private constructor(
      * [syncPrivateDataToBackend] (the locking entry point for a standalone
      * sync), [persistAndSyncKeystore] and [addPasskey].
      */
-    private suspend fun syncPrivateDataToBackendLocked() {
+    private suspend fun syncPrivateDataToBackendLocked(failOnError: Boolean = false) {
         val client = apiClient ?: return
         val containerJson = sessionStore.privateDataJwe ?: return
         try {
@@ -7241,6 +7261,7 @@ class SirosWallet private constructor(
             persistPrivateDataEtag()
             Timber.d("Private data synced to backend")
         } catch (e: Exception) {
+            if (failOnError) throw e
             Timber.e(e, "Failed to sync private data to backend")
             eventListener?.onFlowError("sync", "Private data sync failed: ${e.message}")
         }
@@ -7261,15 +7282,19 @@ class SirosWallet private constructor(
      * snapshot from before this one's local write, and whichever POST lands
      * last would silently win regardless of which export was newer.
      */
-    private suspend fun persistAndSyncKeystore() {
-        if (!keystore.isUnlocked) return
+    private suspend fun persistAndSyncKeystore(failOnError: Boolean = false) {
+        if (!keystore.isUnlocked) {
+            if (failOnError) throw KeystoreException("Keystore is locked")
+            return
+        }
         try {
             privateDataWriteMutex.withLock {
                 val container = keystore.exportEncryptedContainer()
                 sessionStore.privateDataJwe = String(container, Charsets.UTF_8)
-                syncPrivateDataToBackendLocked()
+                syncPrivateDataToBackendLocked(failOnError = failOnError)
             }
         } catch (e: UnsupportedSchemaVersionException) {
+            if (failOnError) throw e
             // The container was written by a client with a newer (or an unmigrated older)
             // schema. Nothing was stored locally and nothing was uploaded, so the backend's
             // copy is intact; changes made in this session are not persisted until the SDK
@@ -7280,6 +7305,7 @@ class SirosWallet private constructor(
                 "Private data not saved, it uses a version this app does not support: ${e.message}",
             )
         } catch (e: Exception) {
+            if (failOnError) throw e
             // Unlike syncPrivateDataToBackend's own catch, this previously
             // only logged - a credential saved just before this failed would
             // silently never reach local storage or the backend, vanishing
