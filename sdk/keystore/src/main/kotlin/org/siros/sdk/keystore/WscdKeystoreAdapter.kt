@@ -5,8 +5,6 @@ import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jwt.JWTClaimsSet
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import org.siros.sdk.credentials.interop.DidRelationship
@@ -18,13 +16,11 @@ import org.siros.sdk.credentials.interop.jwkThumbprint
 import org.siros.sdk.credentials.interop.resolveDidJwk
 import timber.log.Timber
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.Base64
 import java.util.Date
 import java.util.UUID
 
-private const val WSCD_STATE_KEY_NAMESPACE = "org.siros.wscd"
-private const val WSCD_STATE_KEY_ENTRY = "mainKey"
+private val WSCD_STATE_KEY_INFO = "org.siros.wscd/plugin-state/v1".toByteArray()
 private const val WSCD_STATE_KEY_SIZE = 32
 
 /**
@@ -142,9 +138,6 @@ class WscdKeystoreAdapter private constructor(
      */
     private val wscdManager: WscdManager? = signer as? WscdManager
 
-    /** Serializes the read-generate-write sequence so concurrent callers can never receive different state keys. */
-    private val wscdStateKeyMutex = Mutex()
-
     private fun requireWscdManager(): WscdManager = wscdManager
         ?: throw UnsupportedOperationException(
             "WSCD lifecycle/plugin registration not supported - this keystore's signer is not WSCD-backed"
@@ -210,37 +203,14 @@ class WscdKeystoreAdapter private constructor(
         credentialsKeystore.setWscdCredentials(pluginId, state)
 
     /**
-     * Return the account's WSCD state-encryption key, generating and storing
-     * it once when absent. The 32-byte key is base64url-encoded in the
-     * PRF-protected, privatedata-synced `S.extensions["org.siros.wscd"]`
-     * container under `mainKey`, the single container entity this account-wide
-     * key belongs to (ExtensionStore entries must not be keyed by subsystem).
-     *
-     * The adapter persists the key into its in-memory container before
-     * returning. A [org.siros.sdk.wallet.SirosWallet] caller must use its
-     * `wscdStateKey()` helper, which also persists and syncs that container
-     * before returning the key for an export or restore. Malformed stored
-     * keys fail closed; they are never logged or silently replaced.
+     * Return the account-stable WSCD state-encryption key, derived with domain
+     * separation from the permanent PRF-wrapped container mainKey. Every device
+     * sharing the account derives the same key without a cross-device random-key
+     * initialization race or an extension write that could cross an account switch.
      */
-    suspend fun getOrCreateWscdStateKey(): ByteArray = wscdStateKeyMutex.withLock {
+    suspend fun getOrCreateWscdStateKey(): ByteArray {
         checkUnlocked()
-        credentialsKeystore.extensionEntries(WSCD_STATE_KEY_NAMESPACE)[WSCD_STATE_KEY_ENTRY]?.let { encoded ->
-            val decoded = try {
-                Base64.getUrlDecoder().decode(encoded)
-            } catch (e: IllegalArgumentException) {
-                throw KeystoreException("Stored WSCD state key is not valid base64url", e)
-            }
-            if (decoded.size != WSCD_STATE_KEY_SIZE) {
-                throw KeystoreException("Stored WSCD state key must be exactly $WSCD_STATE_KEY_SIZE bytes")
-            }
-            return@withLock decoded
-        }
-
-        val generated = ByteArray(WSCD_STATE_KEY_SIZE)
-        SecureRandom().nextBytes(generated)
-        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(generated)
-        credentialsKeystore.setExtensionEntry(WSCD_STATE_KEY_NAMESPACE, WSCD_STATE_KEY_ENTRY, encoded)
-        generated
+        return credentialsKeystore.deriveSecret(WSCD_STATE_KEY_INFO, WSCD_STATE_KEY_SIZE)
     }
 
     /**
