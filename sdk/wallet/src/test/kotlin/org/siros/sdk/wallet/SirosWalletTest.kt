@@ -2166,6 +2166,38 @@ class SirosWalletTest {
         }
     }
 
+    @Test
+    fun startIssuanceByOffer_legacyKeepsThePluralOfferForItsMidFlowSelectionAsk() = runTest(dispatcher) {
+        val engine = mockk<WalletEngineSession>(relaxed = true)
+        val listener = mockk<WalletEventListener>(relaxed = true)
+        val wallet = newWallet(
+            "_state" to MutableStateFlow<WalletState>(WalletState.Ready(userId = "user-1", displayName = "Alice")),
+            "engineSession" to engine,
+            "eventListener" to listener,
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com"),
+        )
+
+        wallet.startIssuanceByOffer(
+            org.siros.sdk.credentials.CredentialOffer(
+                credentialConfigurationId = "pid",
+                credentialIssuerIdentifier = "https://issuer.example.com",
+                credentialName = "Personal ID",
+                issuerName = "Issuer",
+                credentialConfigurationIds = listOf("pid", "mdl"),
+            )
+        )
+
+        verify(exactly = 1) {
+            engine.startIssuance(
+                offer = match { it.contains("\"credential_configuration_ids\":[\"pid\",\"mdl\"]") },
+                credentialOfferUri = null,
+                redirectUri = any(),
+                authorizationDetails = any(),
+            )
+        }
+        coVerify(exactly = 0) { listener.onIssuanceConsentRequired(any()) }
+    }
+
     /**
      * go-wallet-backend's credential-type registry service (TS11-backed,
      * carries `attestation_los`/`Vctm.requiredKeyStorage`) was never queried
@@ -17782,11 +17814,15 @@ class SirosWalletTest {
             wallet, "wmpStartIssuance", peer,
             kotlinx.serialization.json.buildJsonObject {
                 put("credential_issuer", kotlinx.serialization.json.JsonPrimitive("https://issuer.example"))
-                put("credential_configuration_ids", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("diploma")) })
+                put("credential_configuration_ids", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.JsonPrimitive("diploma"))
+                    add(kotlinx.serialization.json.JsonPrimitive("pid"))
+                })
                 put("grants", kotlinx.serialization.json.buildJsonObject { put("authorization_code", kotlinx.serialization.json.buildJsonObject {}) })
             },
             null, "siros://callback", emptyList<org.siros.sdk.credentials.interop.AuthorizationDetail>(),
             "e2e-test-client",
+            listOf("diploma"),
         )
 
         val params = startSlot.captured!!
@@ -17799,6 +17835,11 @@ class SirosWalletTest {
         assertTrue(
             "the offer object's members ride beside the wallet's own (the lenient by-value form)",
             params.containsKey("grants"),
+        )
+        assertEquals(
+            "the accepted subset replaces the offer's full configuration list",
+            listOf("diploma"),
+            params["credential_configuration_ids"]?.jsonArray?.map { it.jsonPrimitive.content },
         )
     }
 

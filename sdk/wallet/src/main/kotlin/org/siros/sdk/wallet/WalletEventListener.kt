@@ -286,6 +286,14 @@ presents
     fun onCredentialReceived(credential: StoredCredential) {}
 
     /**
+     * A WMP offer naming multiple credential configurations needs offer-acceptance consent before
+     * its flow starts. Return the accepted configuration ids: under `ISSUE_ALL` this must be every
+     * offered id; under `CHOOSE` it may be any non-empty subset. Null or an empty list declines the
+     * whole offer. The default declines (fail closed); single-configuration offers do not call this.
+     */
+    suspend fun onIssuanceConsentRequired(offer: org.siros.sdk.credentials.CredentialOffer): List<String>? = null
+
+    /**
      * A credential batch was renewed (credential re-issuance/renewal plan,
      * Phase 2, `AttributeDiffService`-equivalent, ISSU_59) and at least one
      * claim differs from the batch it replaced. The renewal's own network

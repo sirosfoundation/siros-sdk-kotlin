@@ -4320,6 +4320,12 @@ class SirosWallet private constructor(
      * cannot be issued by the issuer alone - see [ZkIssuanceInput]. Null for
      * every ordinary credential.
      */
+    private suspend fun selectWmpIssuanceConfigurations(offer: CredentialOffer): List<String> {
+        if (offer.credentialConfigurationIds.size == 1) return offer.credentialConfigurationIds
+        val answer = eventListener?.onIssuanceConsentRequired(offer)
+        return validatedIssuanceSelection(offer.credentialConfigurationIds, answer, config.issuanceSelectionPolicy)
+    }
+
     suspend fun startIssuanceByOffer(
         offer: CredentialOffer,
         replacesBatchId: Long? = null,
@@ -4331,6 +4337,8 @@ class SirosWallet private constructor(
         if (issuanceInFlight) {
             throw WalletException("Another issuance is already in progress")
         }
+        // WMP carries the accepted set on flow-start. Legacy keeps its mid-flow pick-one ask.
+        val selectedConfigurationIds = if (peer != null) selectWmpIssuanceConfigurations(offer) else offer.credentialConfigurationIds
         issuanceInFlight = true
         pendingRenewalSourceBatchId = replacesBatchId
         activeZkIssuanceInput = zkInput
@@ -4393,7 +4401,7 @@ class SirosWallet private constructor(
                 null
             }
             advanceIssuanceStart(epoch, WalletState.FlowActive.STEP_STARTING_FLOW)
-            activeOffer = offer
+            activeOffer = offer.copy(credentialConfigurationIds = selectedConfigurationIds)
             activeVctmDocument = vctmDocument
             activeVctm = vctmDocument?.vctm
             activeMddlSchema = mddlSchema
@@ -4402,7 +4410,7 @@ class SirosWallet private constructor(
                     offer.credentialIssuerIdentifier
                 ))
                 put("credential_configuration_ids", kotlinx.serialization.json.buildJsonArray {
-                    add(kotlinx.serialization.json.JsonPrimitive(offer.credentialConfigurationId))
+                    selectedConfigurationIds.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
                 })
                 put("grants", kotlinx.serialization.json.buildJsonObject {
                     if (offer.preAuthorizedCode != null) {
@@ -4444,6 +4452,7 @@ class SirosWallet private constructor(
                     redirectUri = config.redirectUri.ifBlank { null },
                     authorizationDetails = authorizationDetailsForActiveOffer(),
                     registeredClientId = resolvedForStart?.registeredClientId,
+                    selectedConfigurationIds = selectedConfigurationIds,
                 )
             }
         } catch (e: Exception) {
@@ -4575,6 +4584,14 @@ class SirosWallet private constructor(
             // Lookup results are published only after the epoch re-check: a
             // cancelled attempt must not write into a newer attempt's fields.
             advanceIssuanceStart(epoch, WalletState.FlowActive.STEP_STARTING_FLOW)
+            val selectedConfigurationIds = if (peer != null && displayOffer != null) {
+                selectWmpIssuanceConfigurations(displayOffer).also {
+                    // Consent may suspend indefinitely; a cancel/retry during it owns the next epoch.
+                    advanceIssuanceStart(epoch, WalletState.FlowActive.STEP_STARTING_FLOW)
+                }
+            } else {
+                null
+            }
             // Only now, with the epoch confirmed current, is the adapter selection published.
             if (resolvedDisplay != null && !resolvedDisplay.record()) {
                 // The advertisement is malformed NOW: any earlier selection was cleared above, and the issuance is refused.
@@ -4584,7 +4601,9 @@ class SirosWallet private constructor(
                 )
             }
             if (displayOffer != null) {
-                activeOffer = displayOffer
+                activeOffer = displayOffer.copy(
+                    credentialConfigurationIds = selectedConfigurationIds ?: displayOffer.credentialConfigurationIds,
+                )
                 activeVctm = displayVctm
             }
             // OAuth Client Attestation is no longer resolved here: the engine
@@ -4615,6 +4634,7 @@ class SirosWallet private constructor(
                             offerObject = offerObject,
                             redirectUri = redirectUri,
                             authorizationDetails = authorizationDetailsForActiveOffer(),
+                            selectedConfigurationIds = selectedConfigurationIds,
                         )
                     }
                 }
@@ -4635,6 +4655,7 @@ class SirosWallet private constructor(
                             credentialOfferUri = start.uri,
                             redirectUri = redirectUri,
                             authorizationDetails = authorizationDetailsForActiveOffer(),
+                            selectedConfigurationIds = selectedConfigurationIds,
                         )
                     }
                 }
@@ -4670,8 +4691,10 @@ class SirosWallet private constructor(
         return try {
             val offerJson = extractOfferJson(offerUri) ?: return null
             val issuerUrl = offerJson["credential_issuer"]?.jsonPrimitive?.contentOrNull ?: return null
-            val configId = offerJson["credential_configuration_ids"]?.jsonArray
-                ?.firstOrNull()?.jsonPrimitive?.contentOrNull ?: return null
+            val configIds = offerJson["credential_configuration_ids"]?.jsonArray
+                ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
+                ?.takeIf { it.isNotEmpty() } ?: return null
+            val configId = configIds.first()
             val metadata = getIssuerMetadata(issuerUrl)
             // The adapter selection stays LOCAL here: the caller records it only after its own epoch check, so a lookup that completes
             // after a cancel and a retry cannot overwrite or remove the retry's selection.
@@ -4680,7 +4703,8 @@ class SirosWallet private constructor(
                 // Kept apart from "no display metadata": issuance must be refused (after the caller's epoch check), not started.
                 return ResolvedOfferForDisplay(null) { recordAuxiliarySelection(issuerUrl, configId, config) }
             }
-            val offer = buildCredentialOfferFromMetadata(issuerUrl, configId, metadata, record = false) ?: return null
+            val offer = buildCredentialOfferFromMetadata(issuerUrl, configId, metadata, record = false)
+                ?.copy(credentialConfigurationIds = configIds) ?: return null
             ResolvedOfferForDisplay(offer) { recordAuxiliarySelection(issuerUrl, configId, config) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -10261,6 +10285,7 @@ class SirosWallet private constructor(
         // its fallback (the redirect_uri) is refused by a registered
         // issuer's AS. Null = the unregistered-client convention stands.
         registeredClientId: String? = null,
+        selectedConfigurationIds: List<String>? = null,
     ): String {
         // The wallet's instance key id as `dpop_key_id`: the DPoP key the
         // engine's dpop_proof asks then name, so the DPoP proof and the WIA
@@ -10284,6 +10309,11 @@ class SirosWallet private constructor(
             offerObject?.forEach { (key, value) -> put(key, value) }
             credentialOfferUri?.let {
                 put("credential_offer_uri", kotlinx.serialization.json.JsonPrimitive(it))
+            }
+            selectedConfigurationIds?.let { selected ->
+                put("credential_configuration_ids", kotlinx.serialization.json.buildJsonArray {
+                    selected.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                })
             }
             redirectUri?.let { put("redirect_uri", kotlinx.serialization.json.JsonPrimitive(it)) }
             registeredClientId?.let { put("client_id", kotlinx.serialization.json.JsonPrimitive(it)) }

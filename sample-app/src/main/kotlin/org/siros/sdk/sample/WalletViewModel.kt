@@ -61,6 +61,7 @@ import org.siros.sdk.wallet.RememberScope
 import org.siros.sdk.wallet.RequestWscdChoice
 import org.siros.sdk.wallet.SirosWallet
 import org.siros.sdk.wallet.WalletConfig
+import org.siros.sdk.wallet.IssuanceSelectionPolicy
 import org.siros.sdk.wallet.WalletEventListener
 import org.siros.sdk.wallet.WalletState
 import org.siros.sdk.wallet.PresentationRequest
@@ -1124,6 +1125,16 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     /** Offer pending user confirmation before issuance starts. */
     private val _pendingIssuanceOffer = MutableStateFlow<CredentialOffer?>(null)
     val pendingIssuanceOffer: StateFlow<CredentialOffer?> = _pendingIssuanceOffer
+    private val _pendingIssuanceSelections = MutableStateFlow<Set<String>>(emptySet())
+    val pendingIssuanceSelections: StateFlow<Set<String>> = _pendingIssuanceSelections
+    private var issuanceConsentContinuation: kotlinx.coroutines.CancellableContinuation<List<String>?>? = null
+    private var issuanceConsentOpenedAddCredential = false
+
+    fun toggleIssuanceConfiguration(configurationId: String, selected: Boolean) {
+        _pendingIssuanceSelections.value = _pendingIssuanceSelections.value.toMutableSet().apply {
+            if (selected) add(configurationId) else remove(configurationId)
+        }
+    }
 
     // ── Credential detail state ─────────────────────────────────────
 
@@ -1962,6 +1973,26 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 _flowErrorDialog.value = FlowErrorInfo(namedFlowError(FlowParty.ISSUER, message), canRetry = false)
             }
 
+            override suspend fun onIssuanceConsentRequired(offer: CredentialOffer): List<String>? =
+                kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                    issuanceConsentContinuation = cont
+                    // A person thinking over consent is not an unresponsive issuer.
+                    flowStartDeadline.clear()
+                    issuanceConsentOpenedAddCredential = !_showAddCredential.value
+                    _showAddCredential.value = true
+                    _pendingIssuanceSelections.value = offer.credentialConfigurationIds.toSet()
+                    _pendingIssuanceOffer.value = offer
+                    cont.invokeOnCancellation {
+                        if (issuanceConsentContinuation === cont) {
+                            issuanceConsentContinuation = null
+                            if (issuanceConsentOpenedAddCredential) _showAddCredential.value = false
+                            issuanceConsentOpenedAddCredential = false
+                            _pendingIssuanceOffer.value = null
+                            _pendingIssuanceSelections.value = emptySet()
+                        }
+                    }
+                }
+
             override fun onCredentialReceived(credential: StoredCredential) {
                 receivedCredentialCount++
                 // The stash behind the completion snackbar's "Show me" action:
@@ -2494,15 +2525,31 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
     /** User picked a credential to issue. */
     fun selectCredentialOffer(offer: CredentialOffer) {
-        _pendingIssuanceOffer.value = offer
+        if (offer.credentialConfigurationIds.size > 1) {
+            // The SDK's WMP offer-consent ask owns the multi-select dialog and its validated answer.
+            startIssuanceByOffer(offer)
+        } else {
+            _pendingIssuanceSelections.value = offer.credentialConfigurationIds.toSet()
+            _pendingIssuanceOffer.value = offer
+        }
     }
 
     /** User confirmed the pending issuance offer. */
     fun confirmIssuance() {
         val offer = _pendingIssuanceOffer.value ?: return
+        val continuation = issuanceConsentContinuation
+        issuanceConsentContinuation = null
+        issuanceConsentOpenedAddCredential = false
         _pendingIssuanceOffer.value = null
         _showAddCredential.value = false
-        startIssuanceByOffer(offer)
+        if (continuation != null) {
+            val selected = _pendingIssuanceSelections.value.toList()
+            _pendingIssuanceSelections.value = emptySet()
+            continuation.resume(selected, null)
+            flowStartDeadline.arm()
+        } else {
+            startIssuanceByOffer(offer)
+        }
     }
 
     /**
@@ -2587,7 +2634,13 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
     /** User cancelled the pending issuance offer. */
     fun cancelIssuance() {
+        val continuation = issuanceConsentContinuation
+        issuanceConsentContinuation = null
+        if (continuation != null && issuanceConsentOpenedAddCredential) _showAddCredential.value = false
+        issuanceConsentOpenedAddCredential = false
         _pendingIssuanceOffer.value = null
+        _pendingIssuanceSelections.value = emptySet()
+        continuation?.resume(null, null)
     }
 
     // ── Identity Verification (FaceTec IDV) ─────────────────────────
@@ -4042,6 +4095,9 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             // real app would use its database). The SDK owns the seam, this
             // is the sample's implementation.
             wmpMessageStore = JsonFileWmpMessageStore(activity.filesDir),
+            // Demonstrate the multi-credential offer-consent checkboxes (#402). The SDK default
+            // remains IssueAll for hosts that want one-tap acceptance of the whole offer.
+            issuanceSelectionPolicy = IssuanceSelectionPolicy.CHOOSE,
             // The DEMO-ONLY editor's materialized scheme (see _iso18045State):
             // a production deployment fixes this at integration time and
             // the editor does not exist; the sample applies the edited

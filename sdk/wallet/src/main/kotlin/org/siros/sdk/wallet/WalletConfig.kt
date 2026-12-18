@@ -123,6 +123,15 @@ enum class WmpEngineMode {
     LOCAL,
 }
 
+/** How a WMP multi-configuration offer's acceptance maps to the configurations issued. */
+enum class IssuanceSelectionPolicy {
+    /** Accepting the offer issues every configuration; the consent answer cannot select a subset. */
+    ISSUE_ALL,
+
+    /** The consent surface may return any non-empty subset; selecting nothing declines the offer. */
+    CHOOSE,
+}
+
 data class WalletConfig(
     val backendUrl: String,
     val tenantId: String = "default",
@@ -501,11 +510,18 @@ data class WalletConfig(
      * (its files, its database) against [WmpMessageStore]; `null` (the
      * default) runs the in-memory store, gone with the process.
      *
-     * LAST in the constructor on purpose: the source-compat pins
+     * Appended after the earlier fields: the source-compat pins
      * (WalletConfigCompatibilityTest) keep the pre-field constructors'
      * prefixes stable — a new field goes after every existing one.
      */
     val wmpMessageStore: WmpMessageStore? = null,
+    /**
+     * WMP-only multi-credential issuance policy (#402). [IssuanceSelectionPolicy.ISSUE_ALL] is the
+     * protocol default: accepting an offer issues all of its configurations. [IssuanceSelectionPolicy.CHOOSE]
+     * lets the offer-consent answer carry a non-empty subset on flow-start. The legacy WebSocket
+     * protocol keeps its existing mid-flow pick-one selection ask and ignores this setting.
+     */
+    val issuanceSelectionPolicy: IssuanceSelectionPolicy = IssuanceSelectionPolicy.ISSUE_ALL,
 ) {
     init {
         wscdPluginClaims.forEach { (keystoreId, claim) ->
