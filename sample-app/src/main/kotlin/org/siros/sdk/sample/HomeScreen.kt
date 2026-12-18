@@ -35,8 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,18 +50,9 @@ const val HOME_MANAGE_TAG = "home_manage_credentials"
 const val HOME_SHARE_TAG = "home_share_in_person"
 
 /**
- * The wallet's landing screen: a brand-blue hero greeting the user, a banner
- * when credentials need attention, and the two things a wallet is for - manage
- * what you hold, and share it with someone in front of you. Scanning a QR code
- * is the centre button of the bottom bar on every screen, so it has no tile
- * here.
- *
- * [attentionCount] is how many credentials cannot currently be used (see
- * [needsAttention]); the banner opens Manage credentials on that filter.
- * [showAddCredentials] is the dismissible prompt to the Add Credentials
- * screen. [showPhotoIdOnboarding] offers the Photo ID scan directly - the
- * caller decides when (a sample-app setting, combined with the wallet not
- * already holding a Photo ID; see [WalletViewModel.showPhotoIdOnboarding]).
+ * The new mobile landing design: a brand-blue page with a white "Hello",
+ * an amber attention banner, two white action cards and the dismissible Add
+ * Credentials row. The callbacks retain the existing wallet flows.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -70,12 +60,7 @@ fun HomeScreen(
     displayName: String?,
     attentionCount: Int,
     onShowAttention: () -> Unit,
-    /**
-     * The Home greeting's LOCAL override: the FULL greeting text
-     * ("Welcome back, <name>"), shown verbatim - blank/absent = derive
-     * from the account's display name as before. Long-press the greeting
-     * to edit it ([onEditGreeting]).
-     */
+    /** A full, local greeting override, edited by long-pressing the greeting. */
     greetingOverride: String? = null,
     onEditGreeting: () -> Unit = {},
     onManageCredentials: () -> Unit,
@@ -87,50 +72,36 @@ fun HomeScreen(
     showPhotoIdOnboarding: Boolean = false,
     onStartPhotoIdOnboarding: () -> Unit = {},
 ) {
-    val brand = MaterialTheme.colorScheme.primaryContainer
-    Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(
+    val brand = SirosDesign.mobileBrand
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(brand)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = ScreenMargin)
+            .padding(top = 28.dp, bottom = 32.dp),
+    ) {
+        Text(
+            text = greetingOverride?.takeIf { it.isNotBlank() } ?: stringResource(R.string.home_welcome_back),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
             modifier = Modifier
-                .fillMaxWidth()
-                .background(brand)
-                .padding(horizontal = ScreenMargin)
-                .padding(top = 28.dp, bottom = 28.dp),
-        ) {
-            Text(
-                // The override is the FULL greeting text ("Welcome back,
-                // <name>"), shown verbatim - the header's wallet-name
-                // override pattern (WalletChrome's WalletHeader); blank/
-                // absent = derive from the account's own display name.
-                text = greetingOverride?.takeIf { it.isNotBlank() }
-                    ?: if (displayName.isNullOrBlank()) {
-                        stringResource(R.string.home_welcome_back)
-                    } else {
-                        stringResource(R.string.home_welcome_back_name, displayName)
-                    },
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                // Long-press: edit the greeting text - the local override,
-                // the same gesture the wallet header's name carries.
-                modifier = Modifier
-                    .combinedClickable(
-                        role = androidx.compose.ui.semantics.Role.Button,
-                        onClick = {},
-                        onLongClick = onEditGreeting,
-                    )
-                    .padding(vertical = 4.dp),
-            )
-            if (attentionCount > 0) {
-                Spacer(modifier = Modifier.height(28.dp))
-                AttentionBanner(count = attentionCount, onClick = onShowAttention)
-            }
+                .combinedClickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClick = {},
+                    onLongClick = onEditGreeting,
+                )
+                .padding(vertical = 4.dp),
+        )
+        if (attentionCount > 0) {
+            Spacer(modifier = Modifier.height(24.dp))
+            AttentionBanner(count = attentionCount, onClick = onShowAttention)
         }
-        // The hero ends halfway down the two tiles, which straddle its edge.
+        Spacer(modifier = Modifier.height(28.dp))
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind { drawRect(brand, size = Size(size.width, size.height / 2)) }
-                .padding(horizontal = ScreenMargin),
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             HomeTile(
                 icon = ImageVector.vectorResource(R.drawable.ic_wallet),
@@ -145,10 +116,8 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f).testTag(HOME_SHARE_TAG),
             )
         }
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        Spacer(modifier = Modifier.height(28.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (showPhotoIdOnboarding) {
                 HomePromptCard(
                     icon = Icons.Outlined.Badge,
@@ -160,14 +129,7 @@ fun HomeScreen(
                 )
             }
             if (showAddCredentials) {
-                HomePromptCard(
-                    icon = Icons.Outlined.AddCircleOutline,
-                    title = stringResource(R.string.add_credential_title),
-                    text = stringResource(R.string.home_add_credentials_text),
-                    action = stringResource(R.string.home_prompt_get_started),
-                    onAction = onAddCredentials,
-                    onDismiss = onDismissAddCredentials,
-                )
+                AddCredentialsPrompt(onAction = onAddCredentials, onDismiss = onDismissAddCredentials)
             }
         }
     }
@@ -178,14 +140,15 @@ private fun AttentionBanner(count: Int, onClick: () -> Unit) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth().testTag(HOME_ATTENTION_TAG),
         onClick = onClick,
+        container = SirosDesign.attentionSurface,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Outlined.WarningAmber,
                 contentDescription = null,
-                tint = SirosDesign.attention,
-                modifier = Modifier.size(40.dp),
+                tint = SirosDesign.attentionInk,
+                modifier = Modifier.size(32.dp),
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
@@ -195,13 +158,13 @@ private fun AttentionBanner(count: Int, onClick: () -> Unit) {
                     stringResource(R.string.home_attention_other, count)
                 },
                 style = MaterialTheme.typography.titleSmall,
-                color = SirosDesign.brandOnPage,
+                color = SirosDesign.attentionInk,
                 modifier = Modifier.weight(1f),
             )
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = SirosDesign.brandOnPage,
+                tint = SirosDesign.attentionInk,
                 modifier = Modifier.size(28.dp),
             )
         }
@@ -210,20 +173,61 @@ private fun AttentionBanner(count: Int, onClick: () -> Unit) {
 
 @Composable
 private fun HomeTile(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedCard(modifier = modifier.heightIn(min = 180.dp), onClick = onClick) {
+    OutlinedCard(modifier = modifier.heightIn(min = 172.dp), onClick = onClick, container = Color.White) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 148.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = SirosDesign.brandOnPage, modifier = Modifier.size(64.dp))
+            Icon(icon, contentDescription = null, tint = SirosDesign.mobileBrand, modifier = Modifier.size(56.dp))
             Spacer(modifier = Modifier.height(16.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = SirosDesign.attentionInk,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
 
-/** A prompt card: grey icon tile, a title, a sentence and an underlined action; [onDismiss] adds the close cross. */
+/** The design's single-line secondary action, with a separate dismiss button. */
+@Composable
+private fun AddCredentialsPrompt(onAction: () -> Unit, onDismiss: () -> Unit) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onAction,
+        container = Color.White,
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Outlined.AddCircleOutline,
+                contentDescription = null,
+                tint = SirosDesign.mobileBrand,
+                modifier = Modifier.size(32.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.home_prompt_get_started),
+                style = MaterialTheme.typography.bodyLarge,
+                color = SirosDesign.attentionInk,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.home_prompt_dismiss),
+                    tint = SirosDesign.attentionInk,
+                )
+            }
+        }
+    }
+}
+
+/** Photo ID keeps its richer onboarding prompt alongside the new landing actions. */
 @Composable
 private fun HomePromptCard(
     icon: ImageVector,
@@ -233,15 +237,15 @@ private fun HomePromptCard(
     onAction: () -> Unit,
     onDismiss: (() -> Unit)?,
 ) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth(), onClick = onAction, contentPadding = PaddingValues(12.dp)) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth(), onClick = onAction, container = Color.White, contentPadding = PaddingValues(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(56.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(4.dp)),
+                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = SirosDesign.brandOnPage, modifier = Modifier.size(36.dp))
+                Icon(icon, contentDescription = null, tint = SirosDesign.mobileBrand, modifier = Modifier.size(36.dp))
             }
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {

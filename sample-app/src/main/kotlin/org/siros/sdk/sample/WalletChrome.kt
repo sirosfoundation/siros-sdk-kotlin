@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Home
@@ -63,7 +64,7 @@ enum class WalletNavItem { Home, ScanQr, Menu }
 val ScreenMargin = 24.dp
 
 /** Corner radius of the design's cards, tiles, panels and buttons. */
-val CardCorner = 8.dp
+val CardCorner = 16.dp
 
 /**
  * The frame every signed-in screen sits in: the wallet header on top, the
@@ -98,13 +99,17 @@ fun WalletChrome(
     StatusBarIcons(
         dark = pageIsLight && !brandHeader,
         restoreTo = pageIsLight,
-        barColor = if (brandHeader) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
+        barColor = if (brandHeader) SirosDesign.mobileBrand else MaterialTheme.colorScheme.background,
         restoreBarColor = MaterialTheme.colorScheme.background,
     )
     // The frame paints its own background, so it also sets the colour text
     // on it defaults to - in either theme, wherever the frame is hosted.
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-        Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(if (brandHeader) SirosDesign.mobileBrand else MaterialTheme.colorScheme.background),
+        ) {
             WalletHeader(displayName = displayName, displayNameOverride = displayNameOverride, onBrand = brandHeader, onAccount = onAccount, onEditDisplayName = onEditDisplayName)
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
             Box(modifier = Modifier.onGloballyPositioned { onBottomBarHeight(it.size.height) }) {
@@ -122,7 +127,7 @@ fun WalletChrome(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun WalletHeader(displayName: String?, displayNameOverride: String?, onBrand: Boolean, onAccount: () -> Unit, onEditDisplayName: () -> Unit = {}) {
-    val background = if (onBrand) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background
+    val background = if (onBrand) SirosDesign.mobileBrand else MaterialTheme.colorScheme.background
     val foreground = if (onBrand) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground
     Column(modifier = Modifier.fillMaxWidth().background(background).statusBarsPadding()) {
         Row(
@@ -134,7 +139,13 @@ fun WalletHeader(displayName: String?, displayNameOverride: String?, onBrand: Bo
                 contentDescription = stringResource(R.string.topbar_logo_description),
                 modifier = Modifier
                     .size(28.dp)
-                    .then(if (onBrand) Modifier.border(1.5.dp, foreground, CircleShape) else Modifier),
+                    .then(
+                        if (onBrand) {
+                            Modifier.background(Color.White, CircleShape).border(1.5.dp, foreground, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -184,7 +195,7 @@ const val NAV_HOME_TAG = "nav_home"
 const val NAV_SCAN_QR_TAG = "nav_scan_qr"
 const val NAV_MENU_TAG = "nav_menu"
 
-/** Home, Scan QR (the raised black button) and Menu. */
+/** Home, the filled-blue Scan QR button, and Menu/More on the white bar. */
 @Composable
 fun WalletBottomBar(selected: WalletNavItem?, onHome: () -> Unit, onScanQr: () -> Unit, onMenu: () -> Unit) {
     // A hairline on top, the same boundary BackBar and the plain header use:
@@ -196,7 +207,7 @@ fun WalletBottomBar(selected: WalletNavItem?, onHome: () -> Unit, onScanQr: () -
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.White)
             // The root no longer pads the navigation bar away (see the root
             // Surface in MainActivity), so every bar that sits at the bottom
             // of a screen takes the inset itself - background first, so the
@@ -229,11 +240,18 @@ fun WalletBottomBar(selected: WalletNavItem?, onHome: () -> Unit, onScanQr: () -
                 }
             }
             BottomBarItem(
-                label = stringResource(R.string.nav_menu),
+                label = stringResource(if (selected == WalletNavItem.Menu) R.string.nav_more else R.string.nav_menu),
                 selected = selected == WalletNavItem.Menu,
                 onClick = onMenu,
                 tag = NAV_MENU_TAG,
-            ) { tint -> Icon(Icons.Filled.Menu, contentDescription = null, tint = tint, modifier = Modifier.size(32.dp)) }
+            ) { tint ->
+                Icon(
+                    if (selected == WalletNavItem.Menu) Icons.Filled.MoreHoriz else Icons.Filled.Menu,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
         }
     }
 }
@@ -246,7 +264,7 @@ private fun BottomBarItem(
     tag: String,
     icon: @Composable (tint: Color) -> Unit,
 ) {
-    val tint = if (selected) MaterialTheme.colorScheme.onBackground else SirosDesign.secondaryText
+    val tint = SirosDesign.mobileBrand
     Column(
         modifier = Modifier
             .width(96.dp)
@@ -268,7 +286,7 @@ fun BackBar(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.White)
             // See WalletBottomBar: with the root painting edge to edge, a
             // bottom-of-screen bar takes the navigation-bar inset itself.
             .navigationBarsPadding(),
@@ -280,8 +298,8 @@ fun BackBar(onBack: () -> Unit) {
             shape = RoundedCornerShape(CardCorner),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                containerColor = SirosDesign.altSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                containerColor = Color.White,
+                contentColor = SirosDesign.mobileBrand,
             ),
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -338,7 +356,7 @@ fun OutlinedCard(
 @Composable
 fun BrandIconTile(icon: ImageVector, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.size(64.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(4.dp)),
+        modifier = modifier.size(64.dp).background(SirosDesign.mobileBrand, RoundedCornerShape(4.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(34.dp))
@@ -397,29 +415,29 @@ fun ActionCard(
 }
 
 /**
- * The brand-blue panel of the full-attention screens: one focal element (a
- * camera view, a QR code, the NFC mark), a rule, and one line of instruction.
+ * The full-attention layout from the new mobile design: a white rounded card
+ * around the focal element, then a white instruction directly on the blue page.
  */
 @Composable
 fun BrandPanel(caption: String, modifier: Modifier = Modifier, focus: @Composable () -> Unit) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(4.dp))
-            .padding(horizontal = 40.dp, vertical = 28.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        focus()
-        Spacer(modifier = Modifier.height(24.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer)
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            container = Color.White,
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { focus() }
+        }
         Spacer(modifier = Modifier.height(24.dp))
         Text(
             text = caption,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = Color.White,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(8.dp))
     }
 }

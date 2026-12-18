@@ -53,7 +53,7 @@
     <!-- Credential detail screen -->
     <string name="credential_detail_title">Todistuksen tiedot</string>
     <string name="credential_detail_tab_info">Tiedot</string>
-    <string name="credential_detail_tab_claims">Väitteet</string>
+    <string name="credential_detail_tab_claims">Attribuutit</string>
     <string name="credential_detail_tab_raw">Raakadata</string>
     <string name="credential_detail_issuer">Myöntäjä</string>
     <string name="credential_detail_format">Muoto</string>
@@ -67,6 +67,8 @@
     <string name="credential_detail_raw_redacted">Suojatut tiedot on piilotettu tästä näkymästä.</string>
     <string name="copy_to_clipboard">Kopioi leikepöydälle</string>
     <string name="copied_to_clipboard">Kopioitu leikepöydälle</string>
+    <string name="credential_detail_expired_title">Todistus on vanhentunut</string>
+    <string name="credential_detail_renew_message">Uusi tämä todistus</string>
     <string name="credential_renew">Uusi</string>
     <string name="credential_renew_not_possible">Uusiminen ei ole mahdollista</string>
     <string name="issuance_already_in_progress">Myöntö on jo käynnissä - viimeistele tai keskeytä se ensin</string>
@@ -337,18 +339,20 @@
     <string name="header_my_wallet">Lompakkoni</string>
     <string name="header_wallet_of">%1$s – lompakko</string>
     <string name="nav_scan_qr">Skannaa QR</string>
+    <string name="nav_more">Lisää</string>
     <string name="nav_menu">Valikko</string>
-    <string name="home_welcome_back">Tervetuloa takaisin.</string>
+    <string name="home_welcome_back">Hei</string>
     <string name="home_welcome_back_name">Tervetuloa takaisin, %1$s.</string>
     <string name="home_attention_one">1 todistus vaatii huomiota</string>
     <string name="home_attention_other">%1$d todistusta vaatii huomiota</string>
     <string name="home_manage_credentials">Hallitse todistuksia</string>
     <string name="home_share_in_person">Jaa paikan päällä</string>
     <string name="home_prompt_begin">Aloita</string>
-    <string name="home_prompt_get_started">Aloita</string>
+    <string name="home_prompt_get_started">Aloita todistusten lisääminen</string>
     <string name="home_add_credentials_text">Katso lompakkosi tarjoamat todistukset.</string>
     <string name="home_prompt_dismiss">Sulje</string>
     <string name="menu_history">Historia</string>
+    <string name="menu_faq">FAQ</string>
     <string name="menu_about">Tietoja</string>
     <string name="menu_verify">Tarkista todistus</string>
     <string name="menu_logout">Kirjaudu ulos</string>

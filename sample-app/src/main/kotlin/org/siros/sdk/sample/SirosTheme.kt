@@ -129,7 +129,7 @@ internal val SirosTypography = Typography().run {
 /**
  * Colours of the wallet design ("Mobile Landing & Navigation") that the
  * wallet's own screens use and credential cards do not: secondary text,
- * the alternate surface #F8F9F9 and the attention amber #F9A917.
+ * the alternate surface #F8F9F9 and the new mobile attention palette.
  *
  * Secondary text is #69707D, a step darker than the design's #6E7582, which
  * reaches only 4.4:1 on the alternate surface; this reads at 4.7:1 there and
@@ -145,18 +145,20 @@ object SirosDesign {
     val altSurface: Color
         @Composable get() = if (dark) Color(0xFF1C2433) else Color(0xFFF8F9F9)
 
-    val attention: Color = Color(0xFFF9A917)
+    val mobileBrand: Color = Color(0xFF1B4A8F)
+    val attention: Color = Color(0xFFF5C14C)
+    val attentionSurface: Color = Color(0xFFFFD479)
+    val attentionInk: Color = Color(0xFF172033)
+    val credentialPlaceholder: Color = Color(0xFFDCEFEF)
 
-    /** Brand-coloured text and icons on a page or card: the brand blue, lightened in the dark theme so it stays legible. */
+    /** Brand-coloured text and icons on a page or card: the new mobile design's blue. */
     val brandOnPage: Color
-        @Composable get() = if (dark) Color(0xFF9DB8EC) else Color(0xFF1B4587)
+        @Composable get() = if (dark) Color(0xFF9DB8EC) else Color(0xFF1B4A8F)
 
-    /** The Scan QR button at the centre of the bottom bar: black with a white mark, inverted in the dark theme. */
-    val scanButton: Color
-        @Composable get() = if (dark) Color(0xFFEEF0F3) else Color.Black
+    /** The Scan QR button at the centre of the white bottom bar. */
+    val scanButton: Color = Color(0xFF1B4A8F)
 
-    val onScanButton: Color
-        @Composable get() = if (dark) Color(0xFF0C0E11) else Color.White
+    val onScanButton: Color = Color.White
 }
 
 

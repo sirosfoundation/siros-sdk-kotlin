@@ -53,7 +53,7 @@
     <!-- Credential detail screen -->
     <string name="credential_detail_title">Λεπτομέρειες Πιστοποιητικού</string>
     <string name="credential_detail_tab_info">Πληροφορίες</string>
-    <string name="credential_detail_tab_claims">Ισχυρισμοί</string>
+    <string name="credential_detail_tab_claims">Χαρακτηριστικά</string>
     <string name="credential_detail_tab_raw">Ακατέργαστο</string>
     <string name="credential_detail_issuer">Εκδότης</string>
     <string name="credential_detail_format">Μορφή</string>
@@ -67,6 +67,8 @@
     <string name="credential_detail_raw_redacted">Οι προστατευμένοι ισχυρισμοί είναι κρυμμένοι σε αυτή την προβολή.</string>
     <string name="copy_to_clipboard">Αντιγραφή στο πρόχειρο</string>
     <string name="copied_to_clipboard">Αντιγράφηκε στο πρόχειρο</string>
+    <string name="credential_detail_expired_title">Το πιστοποιητικό έχει λήξει</string>
+    <string name="credential_detail_renew_message">Ανανεώστε αυτό το πιστοποιητικό</string>
     <string name="credential_renew">Ανανέωση</string>
     <string name="credential_renew_not_possible">Δεν είναι δυνατή η ανανέωση</string>
     <string name="issuance_already_in_progress">Μια έκδοση είναι ήδη σε εξέλιξη - ολοκληρώστε ή ακυρώστε την πρώτα</string>
@@ -337,18 +339,20 @@
     <string name="header_my_wallet">Το πορτοφόλι μου</string>
     <string name="header_wallet_of">Πορτοφόλι: %1$s</string>
     <string name="nav_scan_qr">Σάρωση QR</string>
+    <string name="nav_more">Περισσότερα</string>
     <string name="nav_menu">Μενού</string>
-    <string name="home_welcome_back">Καλώς ήρθατε ξανά.</string>
+    <string name="home_welcome_back">Γεια σας</string>
     <string name="home_welcome_back_name">Καλώς ήρθατε ξανά, %1$s.</string>
     <string name="home_attention_one">1 πιστοποιητικό χρειάζεται προσοχή</string>
     <string name="home_attention_other">%1$d πιστοποιητικά χρειάζονται προσοχή</string>
     <string name="home_manage_credentials">Διαχείριση πιστοποιητικών</string>
     <string name="home_share_in_person">Κοινοποίηση διά ζώσης</string>
     <string name="home_prompt_begin">Έναρξη</string>
-    <string name="home_prompt_get_started">Ξεκινήστε</string>
+    <string name="home_prompt_get_started">Ξεκινήστε την προσθήκη πιστοποιητικών</string>
     <string name="home_add_credentials_text">Δείτε τα πιστοποιητικά που προσφέρει το πορτοφόλι σας.</string>
     <string name="home_prompt_dismiss">Κλείσιμο</string>
     <string name="menu_history">Ιστορικό</string>
+    <string name="menu_faq">FAQ</string>
     <string name="menu_about">Σχετικά</string>
     <string name="menu_verify">Επαλήθευση πιστοποιητικού</string>
     <string name="menu_logout">Αποσύνδεση</string>

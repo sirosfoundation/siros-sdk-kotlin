@@ -335,6 +335,7 @@ fun ProximityEngagementScreen(
             else -> Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(SirosDesign.mobileBrand)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = ScreenMargin, vertical = 24.dp),
             ) {
@@ -358,7 +359,7 @@ fun ProximityEngagementScreen(
                         Icon(
                             Icons.Outlined.Contactless,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = SirosDesign.mobileBrand,
                             modifier = Modifier.size(72.dp),
                         )
                     }
@@ -434,7 +435,7 @@ private fun ProximityProgressView(step: String, onCancel: () -> Unit, modifier: 
     LaunchedEffect(stepProgress) { progressAnimator.onRealProgress(stepProgress) }
 
     Column(
-        modifier = modifier.padding(24.dp),
+        modifier = modifier.background(MaterialTheme.colorScheme.background).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -470,7 +471,7 @@ private fun ProximityProgressView(step: String, onCancel: () -> Unit, modifier: 
 @Composable
 private fun ProximityTerminalView(success: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.padding(24.dp),
+        modifier = modifier.background(MaterialTheme.colorScheme.background).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

@@ -2,9 +2,11 @@
 package org.siros.sdk.sample
 
 import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -103,7 +105,7 @@ class WalletNavigationTest {
         val taps = mutableListOf<String>()
         home(attentionCount = 1, taps)
 
-        composeRule.onNodeWithText(string(R.string.home_welcome_back_name, "Elisa")).assertExists()
+        composeRule.onNodeWithText(string(R.string.home_welcome_back)).assertExists()
         composeRule.onNodeWithText(string(R.string.home_attention_one)).assertExists()
         composeRule.onNodeWithTag(HOME_ATTENTION_TAG).performScrollTo().performClick()
         composeRule.onNodeWithTag(HOME_MANAGE_TAG).performScrollTo().performClick()
@@ -138,6 +140,55 @@ class WalletNavigationTest {
 
         MenuItem.entries.forEach { composeRule.onNodeWithTag(menuItemTestTag(it)).performScrollTo().performClick() }
         assertEquals(MenuItem.entries.toList(), selected)
+    }
+
+    @Test
+    fun theMenuBackArrowReturnsAndTheSelectedBottomItemSaysMore() {
+        var back = 0
+        composeRule.setContent {
+            SirosTheme {
+                MenuScreen(current = MenuItem.Settings, onSelect = {}, onBack = { back++ })
+            }
+        }
+        composeRule.onNodeWithTag(MENU_BACK_TAG).performClick()
+        assertEquals(1, back)
+
+        composeRule.setContent {
+            SirosTheme {
+                WalletBottomBar(selected = WalletNavItem.Menu, onHome = {}, onScanQr = {}, onMenu = {})
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.nav_more)).assertExists()
+    }
+
+    @Test
+    fun credentialDetailShowsTheDesignedAttributesAndRenewalBanner() {
+        var renewed = 0
+        val credential = org.siros.sdk.credentials.StoredCredential(
+            id = 1,
+            format = "dc+sd-jwt",
+            raw = "",
+            metadata = org.siros.sdk.credentials.CredentialMetadata(name = "Person Identification Data (PID)"),
+            batchId = 1,
+            instanceId = 0,
+        )
+        composeRule.setContent {
+            SirosTheme {
+                CredentialDetailScreen(
+                    credential = credential,
+                    onBack = {},
+                    onDelete = {},
+                    onRenew = { renewed++ },
+                    credentialStatus = org.siros.sdk.credentials.interop.CredentialStatus.EXPIRED,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Person Identification Data (PID)").assertExists()
+        composeRule.onNodeWithText(string(R.string.credential_detail_expired_title)).assertExists()
+        composeRule.onAllNodesWithText(string(R.string.credential_detail_tab_claims)).assertCountEquals(2)
+        composeRule.onNodeWithText(string(R.string.credential_renew)).performClick()
+        assertEquals(1, renewed)
     }
 
     @Test
