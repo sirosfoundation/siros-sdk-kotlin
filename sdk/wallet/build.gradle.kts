@@ -23,6 +23,12 @@ android {
         jvmTarget = "17"
     }
 
+    testOptions {
+        // Jupiter runs the Jazzer harnesses; vintage keeps the existing JUnit 4 suite on
+        // the same platform, so no test silently stops being discovered (#488 wave 2).
+        unitTests.all { it.useJUnitPlatform() }
+    }
+
     // The matcher's circuit capability vectors (spec/circuit-capabilities-vectors)
     // are read by the instrumented registry test as assets of the test APK.
     sourceSets.getByName("androidTest").assets.srcDir("../../spec")
@@ -74,6 +80,9 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.kotlin.reflect)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.jazzer.junit)
+    testRuntimeOnly(libs.junit.vintage.engine)
 
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

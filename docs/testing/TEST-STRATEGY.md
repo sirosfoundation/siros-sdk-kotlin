@@ -1,6 +1,7 @@
 # SDK test strategy — exhaustive automated testing + per-release fuzzing
 
-Status: wave 1 in review (this PR). The program's full scope is tracked in the
+Status: wave 1 is merged; wave 2's wallet harnesses and full WMP-vector seed
+corpora are implemented here. The program's remaining scope is tracked in the
 linked issue; this document is the design and the platform research behind it.
 
 ## Where we are today
@@ -108,6 +109,9 @@ under `org.siros.sdk.<module>.fuzz`:
 | `keystore.EcdsaSignaturesGuidedFuzzTest` | `EcdsaSignatures.derToRawLowS` | the DER parser behind signature verification (guided companion to the fixed-seed loop) |
 | `verifier.MdocQrEngagementFuzzTest` | `MdocQrEngagementParser.parse` | verifier-side ingestion of an untrusted QR string |
 | `verifier.MdocNfcHandoverFuzzTest` | `MdocNfcHandoverParser.parse` | verifier-side ingestion of raw NDEF bytes off an NFC tag |
+| `wallet.DCAPIRequestFuzzTest` | `DCAPIRequestParser.parse` | browser/verifier-controlled DC-API envelopes and signed JWS/JAR requests |
+| `wallet.TransactionDataJsonFuzzTest` | `TransactionDataDecoder.decode` | strict base64url, UTF-8 and duplicate-key JSON checks on transaction data |
+| `wallet.OfferDeepLinkFuzzTest` | `classifyDeepLink`, `resolveIssuanceStart` | issuer/verifier-controlled offers and deep links, with no IO |
 
 Property (uniform across harnesses): every input either parses or is
 refused by the parser's **documented typed refusal channel**
@@ -140,9 +144,10 @@ budget).
 - **Wave 1 (this PR)**: Jazzer harnesses ×6 across transport/credentials/
   keystore/verifier + `fuzz.yml` + this strategy + the corpus/crash-input
   plumbing. Regression replay rides the existing `test` job.
-- **Wave 2**: wallet-module harnesses (DC-API request, transaction-data
-  strict JSON, offer/deep-link parsing); full wmp-vectors seed corpora;
-  JUnit-Platform migration for the sample-app module.
+- **Wave 2 (this round)**: wallet-module harnesses (DC-API request,
+  transaction-data strict JSON, offer/deep-link parsing) on the JUnit Platform;
+  both complete wmp-vectors resources loaded as seed corpora. The COSE parse
+  harness and sample-app JUnit-Platform migration remain for a later round.
 - **Wave 3**: GMD/ATD instrumentation matrix in CI (`api30` + `api36`,
   `google-atd`), unlocking the 19 androidTest files behind a PR gate.
 - **Wave 4**: Roborazzi screenshots (retiring the Paparazzi placeholder);
