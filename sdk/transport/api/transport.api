@@ -2832,7 +2832,8 @@ public final class org/siros/sdk/transport/wmp/WmpMlsCrypto {
 }
 
 public final class org/siros/sdk/transport/wmp/WmpPeer : org/siros/sdk/transport/wmp/WmpPeerContext {
-	public fun <init> (Lorg/siros/sdk/transport/wmp/WmpSession;)V
+	public fun <init> (Lorg/siros/sdk/transport/wmp/WmpSession;Lkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Lorg/siros/sdk/transport/wmp/WmpSession;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun call (Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun cancelFlow (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun cancelFlow$default (Lorg/siros/sdk/transport/wmp/WmpPeer;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;

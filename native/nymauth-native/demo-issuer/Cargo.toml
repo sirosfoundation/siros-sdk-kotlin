@@ -4,8 +4,8 @@
 # whose seed is bundled with the app (community-demo's BBS verifier learns a new issuer key on first use).
 # Never a dependency of the SDK.
 #
-# All readdit-demo crates below are pinned to commit 0250f907ec3264, the same feat/bbs-prove-with-signer
-# tip the main crate's Cargo.toml pins (see its header and sirosfoundation/siros-sdk-kotlin#365).
+# All readdit-demo crates below are pinned to commit 2e3c11bc3087, the same merged
+# feat/bbs-prove-with-signer commit the main crate pins (see its header and #365).
 [package]
 name = "nymauth-demo-issuer"
 version = "0.1.0"
@@ -30,12 +30,12 @@ uniffi = "0.29"
 thiserror = "2"
 p256 = { version = "0.13", features = ["ecdsa"] }
 serde_json = "1"
-nym-bbs = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093" }
-bbs-cd = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093" }
-bbs-cd-plugin = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093", features = ["parallel"] }
-cd-ecdsa-pop = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093", features = ["parallel"] }
-cd-date-range = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093" }
-cd-pseudonym = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093" }
+nym-bbs = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5" }
+bbs-cd = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5" }
+bbs-cd-plugin = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5", features = ["parallel"] }
+cd-ecdsa-pop = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5", features = ["parallel"] }
+cd-date-range = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5" }
+cd-pseudonym = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5" }
 
 [dev-dependencies]
 # The end-to-end test proves with the SDK's library and verifies with community-demo's verifier.

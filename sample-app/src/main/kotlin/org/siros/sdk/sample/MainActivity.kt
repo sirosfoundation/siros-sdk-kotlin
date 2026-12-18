@@ -1002,12 +1002,15 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
             // Add Credentials
             showAddCredential -> chrome(null, false, null) {
                 val pendingOffer by viewModel.pendingIssuanceOffer.collectAsState()
+                val pendingSelections by viewModel.pendingIssuanceSelections.collectAsState()
                 AddCredentialScreen(
                     offers = availableCredentials,
                     isLoading = isLoadingOffers,
                     isRefreshing = isRefreshingOffers,
                     onOfferSelected = viewModel::selectCredentialOffer,
                     pendingOffer = pendingOffer,
+                    pendingSelections = pendingSelections,
+                    onToggleConfiguration = viewModel::toggleIssuanceConfiguration,
                     onConfirmIssuance = viewModel::confirmIssuance,
                     onCancelIssuance = viewModel::cancelIssuance,
                     onStartIDV = viewModel::openIDVPreparation,

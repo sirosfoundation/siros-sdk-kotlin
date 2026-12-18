@@ -262,4 +262,23 @@ data class CredentialOffer(
      * `HolderBinding.negotiate`. Empty when the Issuer said nothing.
      */
     val cryptographicBindingMethodsSupported: List<String> = emptyList(),
-)
+    /**
+     * Every configuration this offer names, in the issuer's order. Single-configuration offers keep
+     * the legacy [credentialConfigurationId] field (the first id); a multi-credential offer carries
+     * the complete list so consent and WMP flow-start never silently reduce it to that first entry.
+     */
+    val credentialConfigurationIds: List<String> = listOf(credentialConfigurationId),
+) {
+    init {
+        require(credentialConfigurationIds.isNotEmpty()) { "A credential offer must name at least one configuration" }
+        require(credentialConfigurationId in credentialConfigurationIds) {
+            "credentialConfigurationId must be the first offered configuration"
+        }
+        require(credentialConfigurationIds.first() == credentialConfigurationId) {
+            "credentialConfigurationId must be the first offered configuration"
+        }
+        require(credentialConfigurationIds.distinct().size == credentialConfigurationIds.size) {
+            "A credential offer cannot repeat a configuration id"
+        }
+    }
+}

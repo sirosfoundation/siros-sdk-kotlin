@@ -98,6 +98,52 @@ class WmpPeerTest {
     // ---------------------------------------------------------------------------
 
     @Test
+    fun anAuthenticationRefusalSignalsReauthOnceInsteadOfBecomingAFlowTimeout() = runBlocking {
+        val transport = FakeTransport()
+        val session = WmpSession(transport, config = WmpSessionConfig(requestTimeoutMs = TEST_TIMEOUT_MS))
+        var refusals = 0
+        val peer = WmpPeer(session, onAuthenticationRefused = { refusals++ })
+        setupConnectedPeer(transport, peer)
+
+        repeat(2) {
+            val previousRequests = transport.sentMessages.size
+            val call = async { peer.call("wmp.message.poll", null) }
+            withTimeout(TEST_TIMEOUT_MS) { while (transport.sentMessages.size <= previousRequests) delay(10) }
+            val request = codec.decodeRequest(transport.sentMessages.last())
+            transport.receiveFromServer(
+                """{"jsonrpc":"2.0","id":"${request.id}","error":{"code":-31002,"message":"Not authorized"}}"""
+                    .toByteArray(),
+            )
+            assertEquals(-31002, call.await().error?.code)
+        }
+
+        assertEquals("one cut-off is one re-authentication signal", 1, refusals)
+        peer.close()
+    }
+
+    @Test
+    fun anHttpAuthenticationFailureAlsoSignalsReauth() = runBlocking {
+        val transport = object : org.siros.sdk.transport.Transport {
+            private val delegate = FakeTransport()
+            override val state = delegate.state
+            override suspend fun connect() = delegate.connect()
+            override suspend fun onSessionCreated(sessionId: String) = delegate.onSessionCreated(sessionId)
+            override suspend fun send(message: ByteArray) {
+                throw WmpSessionException("HTTP POST failed: 401 Unauthorized")
+            }
+            override fun incoming() = delegate.incoming()
+            override suspend fun disconnect() = delegate.disconnect()
+        }
+        var refusals = 0
+        val peer = WmpPeer(WmpSession(transport), onAuthenticationRefused = { refusals++ })
+
+        val thrown = runCatching { peer.call("wmp.message.poll", null) }.exceptionOrNull()
+
+        assertTrue(thrown is WmpSessionException)
+        assertEquals(1, refusals)
+    }
+
+    @Test
     fun inboundFlowProgressDispatchesToHandlerAndEmitsEvent() = runBlocking {
         val transport = FakeTransport()
         val session = WmpSession(transport, config = WmpSessionConfig(requestTimeoutMs = TEST_TIMEOUT_MS))

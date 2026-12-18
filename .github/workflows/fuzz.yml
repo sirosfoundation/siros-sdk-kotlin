@@ -68,6 +68,8 @@ jobs:
             tests: "org.siros.sdk.transport.fuzz.*"
           - module: credentials
             tests: "org.siros.sdk.credentials.fuzz.*"
+          - module: wallet
+            tests: "org.siros.sdk.wallet.fuzz.*"
           - module: keystore
             tests: "org.siros.sdk.keystore.fuzz.*"
           - module: verifier

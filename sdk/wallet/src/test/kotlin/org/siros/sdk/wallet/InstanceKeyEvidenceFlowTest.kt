@@ -34,6 +34,8 @@ import org.junit.Test
 import org.siros.sdk.auth.BackendApiClient
 import org.siros.sdk.auth.keyAttestationNotQualifyingReason
 import org.siros.sdk.credentials.BackendApiException
+import org.siros.sdk.credentials.InMemoryCredentialStore
+import org.siros.sdk.credentials.StoredCredential
 import org.siros.sdk.keystore.AttestationChain
 import org.siros.sdk.keystore.KeyInfo
 import org.siros.sdk.keystore.KeystoreManager
@@ -64,7 +66,12 @@ class InstanceKeyEvidenceFlowTest {
         return b("""{"alg":"none"}""") + "." + b("""{"exp":${System.currentTimeMillis() / 1000 + 3600},"tag":"$tag"}""") + ".sig"
     }
 
-    private fun rig(capable: Boolean = true, existingKey: String? = null, challenges: List<String> = listOf("C-1", "C-2", "C-3")): Rig {
+    private fun rig(
+        capable: Boolean = true,
+        existingKey: String? = null,
+        challenges: List<String> = listOf("C-1", "C-2", "C-3"),
+        credentials: List<StoredCredential> = emptyList(),
+    ): Rig {
         var stored: String? = existingKey
         var account: String? = "acct-A"
         val sessionStore = mockk<SessionStore>(relaxed = true)
@@ -95,6 +102,9 @@ class InstanceKeyEvidenceFlowTest {
             "instanceKeyMutex" to kotlinx.coroutines.sync.Mutex(),
             "wiaMutex" to kotlinx.coroutines.sync.Mutex(),
             "dpopBoundInstanceKeys" to java.util.concurrent.ConcurrentHashMap.newKeySet<String>(),
+            "credentialStore" to InMemoryCredentialStore().apply {
+                credentials.forEach { credential -> runBlocking { save(credential) } }
+            },
             "config" to WalletConfig(backendUrl = "https://wallet.example.com", redirectUri = "siros-sample://callback"),
         )
         wallet.instanceKeyClock = { clock[0] }
@@ -400,6 +410,61 @@ class InstanceKeyEvidenceFlowTest {
         coEvery { r.api.generateWIA(pop = any(), challenge = "C-2", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } returns jwt()
         assertNotNull(obtain(r.wallet))
         assertEquals("attested-2", r.stored())
+        coVerify(exactly = 0) { r.keystore.deleteKey("attested-1") }
+    }
+
+    @Test
+    fun aKeyBoundToADiipCredentialIsRetainedWhenItIsReplaced() {
+        val didJwkKid = "did:jwk:eyJrdHkiOiJFQyJ9#0"
+        val r = rig(
+            credentials = listOf(
+                StoredCredential(id = 1L, format = "dc+sd-jwt", raw = "raw", kid = didJwkKid, batchId = 1L, instanceId = 0),
+            ),
+        )
+        coEvery { r.keystore.credentialKidMatchesKey("attested-1", didJwkKid) } returns true
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-1", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } throws
+            BackendApiException(400, "invalid", """{"error":"KEY_ATTESTATION_INVALID"}""")
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-2", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } returns jwt()
+
+        assertNotNull(obtain(r.wallet))
+
+        coVerify(exactly = 1) { r.keystore.credentialKidMatchesKey("attested-1", didJwkKid) }
+        coVerify(exactly = 0) { r.keystore.deleteKey("attested-1") }
+    }
+
+    @Test
+    fun anIndeterminateCredentialKeyLookupRetainsTheReplacedKey() {
+        val didJwkKid = "did:jwk:eyJrdHkiOiJFQyJ9#0"
+        val r = rig(
+            credentials = listOf(
+                StoredCredential(id = 1L, format = "dc+sd-jwt", raw = "raw", kid = didJwkKid, batchId = 1L, instanceId = 0),
+            ),
+        )
+        coEvery { r.keystore.credentialKidMatchesKey("attested-1", didJwkKid) } returns null
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-1", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } throws
+            BackendApiException(400, "invalid", """{"error":"KEY_ATTESTATION_INVALID"}""")
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-2", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } returns jwt()
+
+        assertNotNull(obtain(r.wallet))
+
+        coVerify(exactly = 0) { r.keystore.deleteKey("attested-1") }
+    }
+
+    @Test
+    fun aCredentialKeyLookupFailureAlsoRetainsTheReplacedKey() {
+        val didJwkKid = "did:jwk:eyJrdHkiOiJFQyJ9#0"
+        val r = rig(
+            credentials = listOf(
+                StoredCredential(id = 1L, format = "dc+sd-jwt", raw = "raw", kid = didJwkKid, batchId = 1L, instanceId = 0),
+            ),
+        )
+        coEvery { r.keystore.credentialKidMatchesKey("attested-1", didJwkKid) } throws IllegalStateException("locked")
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-1", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } throws
+            BackendApiException(400, "invalid", """{"error":"KEY_ATTESTATION_INVALID"}""")
+        coEvery { r.api.generateWIA(pop = any(), challenge = "C-2", clientId = any(), nativeAttestation = any(), credentialId = any(), keyAttestation = any()) } returns jwt()
+
+        assertNotNull(obtain(r.wallet))
+
         coVerify(exactly = 0) { r.keystore.deleteKey("attested-1") }
     }
 

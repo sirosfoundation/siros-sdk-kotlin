@@ -61,6 +61,7 @@ import org.siros.sdk.wallet.RememberScope
 import org.siros.sdk.wallet.RequestWscdChoice
 import org.siros.sdk.wallet.SirosWallet
 import org.siros.sdk.wallet.WalletConfig
+import org.siros.sdk.wallet.IssuanceSelectionPolicy
 import org.siros.sdk.wallet.WalletEventListener
 import org.siros.sdk.wallet.WalletState
 import org.siros.sdk.wallet.PresentationRequest
@@ -1124,6 +1125,16 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     /** Offer pending user confirmation before issuance starts. */
     private val _pendingIssuanceOffer = MutableStateFlow<CredentialOffer?>(null)
     val pendingIssuanceOffer: StateFlow<CredentialOffer?> = _pendingIssuanceOffer
+    private val _pendingIssuanceSelections = MutableStateFlow<Set<String>>(emptySet())
+    val pendingIssuanceSelections: StateFlow<Set<String>> = _pendingIssuanceSelections
+    private var issuanceConsentContinuation: kotlinx.coroutines.CancellableContinuation<List<String>?>? = null
+    private var issuanceConsentOpenedAddCredential = false
+
+    fun toggleIssuanceConfiguration(configurationId: String, selected: Boolean) {
+        _pendingIssuanceSelections.value = _pendingIssuanceSelections.value.toMutableSet().apply {
+            if (selected) add(configurationId) else remove(configurationId)
+        }
+    }
 
     // ── Credential detail state ─────────────────────────────────────
 
@@ -1237,12 +1248,42 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     val flowStarting: StateFlow<String?> = _flowStarting
 
     private var flowStartJob: Job? = null
+    private var currentFlowParty = FlowParty.UNKNOWN
+    private val flowStartDeadline = FlowStartDeadline(viewModelScope, onTimeout = ::onFlowStartTimeout)
+
+    private fun beginFlowStart(flowType: String, party: FlowParty) {
+        currentFlowParty = party
+        _flowStarting.value = flowType
+        flowStartDeadline.arm()
+    }
+
+    private fun finishFlowStart() {
+        flowStartDeadline.clear()
+        _flowStarting.value = null
+    }
+
+    private fun onFlowStartTimeout() {
+        val party = currentFlowParty
+        flowStartJob?.cancel()
+        flowStartJob = null
+        finishFlowStart()
+        // The remote flow may have registered just before the deadline. Refuse it as well; there
+        // is no engine flow left to complete after this terminal UI state.
+        wallet.cancelCurrentFlow()
+        val message = flowStartTimeoutMessage(party)
+        errorJournal.record(
+            title = activity.getString(R.string.error_journal_flow_title),
+            summary = message,
+            context = "flow start timeout",
+        )
+        _flowErrorDialog.value = FlowErrorInfo(message, canRetry = lastFlowRetry != null)
+    }
 
     /** Dismiss the "starting…" step (e.g. user tapped Cancel before any flow state arrived). */
     fun cancelFlowStarting() {
         flowStartJob?.cancel()
         flowStartJob = null
-        _flowStarting.value = null
+        finishFlowStart()
         // Best-effort: if the engine actually registered a flow just as this ran,
         // this also cancels it server-side; cancelCurrentFlow() is a no-op otherwise.
         wallet.cancelCurrentFlow()
@@ -1554,7 +1595,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 // A real subsequent state has arrived (FlowActive with the
                 // engine's first progress step, an Error, or a bounce back to
                 // Ready) - the transitional "starting…" step's job is done.
-                _flowStarting.value = null
+                finishFlowStart()
                 // Keep the DC API credential-provider registry (and the
                 // session it presents against) in sync with the wallet's
                 // actual state - see WalletSessionHolder's doc comment for
@@ -1881,7 +1922,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             override fun onFlowError(flowId: String, errorMessage: String, redirectUri: String?) {
                 Log.e(TAG, "Flow $flowId failed: $errorMessage")
                 // The same conflation hazard as onFlowComplete's fix.
-                _flowStarting.value = null
+                finishFlowStart()
                 // A refused or declined payment confirmation is worded here, in the app's own
                 // language; the SDK only reports the reason. A decline needs no error dialog.
                 val refusal = lastTransactionRefusal?.takeIf { it.first == flowId }?.second
@@ -1890,7 +1931,8 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                     receivedCredentialCount = 0
                     return
                 }
-                val shownMessage = refusal?.let { activity.getString(transactionRefusalMessageRes(it)) } ?: errorMessage
+                val refusalMessage = refusal?.let { activity.getString(transactionRefusalMessageRes(it)) } ?: errorMessage
+                val shownMessage = namedFlowError(currentFlowParty, refusalMessage)
                 // The journal: the flow error's raw engine message beside the
                 // wording the dialog shows (the dialog persists, the journal
                 // outlives it either way).
@@ -1925,10 +1967,31 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             /** A refusal the same request would meet again: the SDK's localised sentence and NO Retry. Only the fixed code is logged. */
             private fun showNonRetryableFlowError(flowId: String, message: String, code: String?) {
                 Log.e(TAG, "Flow $flowId refused by the issuer (non-retryable): $code")
+                finishFlowStart()
                 if (pendingAuthFlowId == flowId) pendingAuthFlowId = null
                 receivedCredentialCount = 0
-                _flowErrorDialog.value = FlowErrorInfo(message, canRetry = false)
+                _flowErrorDialog.value = FlowErrorInfo(namedFlowError(FlowParty.ISSUER, message), canRetry = false)
             }
+
+            override suspend fun onIssuanceConsentRequired(offer: CredentialOffer): List<String>? =
+                kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                    issuanceConsentContinuation = cont
+                    // A person thinking over consent is not an unresponsive issuer.
+                    flowStartDeadline.clear()
+                    issuanceConsentOpenedAddCredential = !_showAddCredential.value
+                    _showAddCredential.value = true
+                    _pendingIssuanceSelections.value = offer.credentialConfigurationIds.toSet()
+                    _pendingIssuanceOffer.value = offer
+                    cont.invokeOnCancellation {
+                        if (issuanceConsentContinuation === cont) {
+                            issuanceConsentContinuation = null
+                            if (issuanceConsentOpenedAddCredential) _showAddCredential.value = false
+                            issuanceConsentOpenedAddCredential = false
+                            _pendingIssuanceOffer.value = null
+                            _pendingIssuanceSelections.value = emptySet()
+                        }
+                    }
+                }
 
             override fun onCredentialReceived(credential: StoredCredential) {
                 receivedCredentialCount++
@@ -1945,7 +2008,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 // "contacting verifier" indicator would otherwise stay up
                 // forever (found on-device: a presentation matching nothing
                 // spun until the app was killed).
-                _flowStarting.value = null
+                finishFlowStart()
                 // Read BEFORE the clear below - the branch order matters:
                 // was a presentation started this session at all?
                 val wasPresentation = startedPresentationLinks.isNotEmpty()
@@ -2113,6 +2176,8 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     }
 
     fun startIssuance(credentialOfferUri: String) {
+        lastFlowRetry = { startIssuance(credentialOfferUri) }
+        beginFlowStart("issuance", FlowParty.ISSUER)
         viewModelScope.launch {
             try {
                 wallet.startIssuance(credentialOfferUri)
@@ -2122,18 +2187,22 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                 // CancellationException and is one.
                 if (isSilentCancellation(e)) throw e
                 Log.e(TAG, "startIssuance failed", e)
-                reportError(localizedErrorMessage(e), cause = e)
+                finishFlowStart()
+                reportError(namedFlowError(FlowParty.ISSUER, localizedErrorMessage(e)), cause = e)
             }
         }
     }
 
     fun startPresentation(requestUri: String) {
+        lastFlowRetry = { startPresentation(requestUri) }
+        beginFlowStart("presentation", FlowParty.VERIFIER)
         viewModelScope.launch {
             try {
                 wallet.startPresentation(requestUri)
             } catch (e: Exception) {
                 Log.e(TAG, "startPresentation failed", e)
-                reportError(localizedErrorMessage(e), cause = e)
+                finishFlowStart()
+                reportError(namedFlowError(FlowParty.VERIFIER, localizedErrorMessage(e)), cause = e)
             }
         }
     }
@@ -2456,15 +2525,31 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
     /** User picked a credential to issue. */
     fun selectCredentialOffer(offer: CredentialOffer) {
-        _pendingIssuanceOffer.value = offer
+        if (offer.credentialConfigurationIds.size > 1) {
+            // The SDK's WMP offer-consent ask owns the multi-select dialog and its validated answer.
+            startIssuanceByOffer(offer)
+        } else {
+            _pendingIssuanceSelections.value = offer.credentialConfigurationIds.toSet()
+            _pendingIssuanceOffer.value = offer
+        }
     }
 
     /** User confirmed the pending issuance offer. */
     fun confirmIssuance() {
         val offer = _pendingIssuanceOffer.value ?: return
+        val continuation = issuanceConsentContinuation
+        issuanceConsentContinuation = null
+        issuanceConsentOpenedAddCredential = false
         _pendingIssuanceOffer.value = null
         _showAddCredential.value = false
-        startIssuanceByOffer(offer)
+        if (continuation != null) {
+            val selected = _pendingIssuanceSelections.value.toList()
+            _pendingIssuanceSelections.value = emptySet()
+            continuation.resume(selected, null)
+            flowStartDeadline.arm()
+        } else {
+            startIssuanceByOffer(offer)
+        }
     }
 
     /**
@@ -2517,6 +2602,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
 
     private fun startIssuanceByOffer(offer: CredentialOffer, replacesBatchId: Long? = null) {
         lastFlowRetry = { startIssuanceByOffer(offer, replacesBatchId) }
+        beginFlowStart("issuance", FlowParty.ISSUER)
         viewModelScope.launch {
             try {
                 wallet.startIssuanceByOffer(offer, replacesBatchId)
@@ -2535,18 +2621,26 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                     // issuance → browser auth → credential received, while
                     // a second Renew tap mid-flight raised exactly this).
                     Log.i(TAG, "Issuance already in progress; ignoring the second start", e)
+                    finishFlowStart()
                     reportInfo(activity.getString(R.string.issuance_already_in_progress))
                     return@launch
                 }
                 Log.e(TAG, "Failed to start issuance for ${offer.credentialConfigurationId}", e)
-                reportError(e.message ?: "Failed to start issuance")
+                finishFlowStart()
+                reportError(namedFlowError(FlowParty.ISSUER, e.message ?: "Failed to start issuance"))
             }
         }
     }
 
     /** User cancelled the pending issuance offer. */
     fun cancelIssuance() {
+        val continuation = issuanceConsentContinuation
+        issuanceConsentContinuation = null
+        if (continuation != null && issuanceConsentOpenedAddCredential) _showAddCredential.value = false
+        issuanceConsentOpenedAddCredential = false
         _pendingIssuanceOffer.value = null
+        _pendingIssuanceSelections.value = emptySet()
+        continuation?.resume(null, null)
     }
 
     // ── Identity Verification (FaceTec IDV) ─────────────────────────
@@ -3770,16 +3864,17 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
         // copy (issuance vs. presentation) immediately, in the same frame the
         // scanner closes, instead of only after the network work below begins.
         val link = classifyDeepLink(uri, REDIRECT_SCHEME)
-        _flowStarting.value = when (link) {
-            is DeepLinkType.CredentialOffer -> "issuance"
+        val (flowType, party) = when (link) {
+            is DeepLinkType.CredentialOffer -> "issuance" to FlowParty.ISSUER
             // Issue #77: the invitation consume (a session bootstrap, not a
             // flow — but the same "working…" indicator reads).
-            is DeepLinkType.Invitation -> "invitation"
+            is DeepLinkType.Invitation -> "invitation" to FlowParty.INVITER
             // PresentationRequest, Unknown (fallback below treats it as a
             // presentation attempt), and AuthCallback (not reachable from a QR
             // scan in practice) all get the same generic "verifier" copy.
-            else -> "presentation"
+            else -> "presentation" to FlowParty.VERIFIER
         }
+        beginFlowStart(flowType, party)
 
         flowStartJob = viewModelScope.launch {
             try {
@@ -3806,7 +3901,7 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                         Log.i(TAG, "Routing to presentation")
                         // false: the SDK ignored a redelivered duplicate of a request already started; nothing will come through
                         // the wallet state for this attempt, so its "contacting the verifier" indicator must not stay up.
-                        if (wallet.startPresentation(link.uri)) startedPresentationLinks.add(link.uri) else _flowStarting.value = null
+                        if (wallet.startPresentation(link.uri)) startedPresentationLinks.add(link.uri) else finishFlowStart()
                     }
                     // Issue #77: the wallet-to-wallet invitation — the
                     // scanned QR bootstraps a session (the engine consumes
@@ -3825,20 +3920,20 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
                             activity.getString(R.string.invite_joined),
                             context = "invitation",
                         )
-                        _flowStarting.value = null
+                        finishFlowStart()
                     }
                     else -> {
                         // Fallback: treat unclassified URIs as presentation requests
                         // (covers plain https://...?request_uri= patterns from QR codes)
                         Log.i(TAG, "Routing to presentation (unclassified)")
-                        if (wallet.startPresentation(uri)) startedPresentationLinks.add(uri) else _flowStarting.value = null
+                        if (wallet.startPresentation(uri)) startedPresentationLinks.add(uri) else finishFlowStart()
                     }
                 }
             } catch (e: Exception) {
                 if (isSilentCancellation(e)) throw e
                 Log.e(TAG, "QR/deep-link flow failed", e)
-                reportError(e.message ?: "QR flow failed")
-                _flowStarting.value = null
+                reportError(namedFlowError(currentFlowParty, e.message ?: "QR flow failed"))
+                finishFlowStart()
             }
         }
     }
@@ -4000,6 +4095,9 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             // real app would use its database). The SDK owns the seam, this
             // is the sample's implementation.
             wmpMessageStore = JsonFileWmpMessageStore(activity.filesDir),
+            // Demonstrate the multi-credential offer-consent checkboxes (#402). The SDK default
+            // remains IssueAll for hosts that want one-tap acceptance of the whole offer.
+            issuanceSelectionPolicy = IssuanceSelectionPolicy.CHOOSE,
             // The DEMO-ONLY editor's materialized scheme (see _iso18045State):
             // a production deployment fixes this at integration time and
             // the editor does not exist; the sample applies the edited

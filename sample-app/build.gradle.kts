@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "org.siros.sdk.sample"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "org.siros.sdk.sample"

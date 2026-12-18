@@ -40,7 +40,24 @@ import timber.log.Timber
  */
 class WmpPeer(
     private val session: WmpSession,
+    private val onAuthenticationRefused: (() -> Unit)? = null,
 ) : WmpPeerContext {
+
+    private val authenticationRefusalSignalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun signalAuthenticationRefusalIfNeeded(error: JsonRpcError?) {
+        if (error == null) return
+        val message = error.message
+        if (!message.contains("Not authorized", ignoreCase = true)) return
+        if (authenticationRefusalSignalled.compareAndSet(false, true)) onAuthenticationRefused?.invoke()
+    }
+
+    private fun signalAuthenticationRefusalIfNeeded(error: WmpSessionException) {
+        val message = error.message.orEmpty()
+        val refused = message.contains("Not authorized", ignoreCase = true) ||
+            Regex("HTTP POST failed: (401|403)\\b").containsMatchIn(message)
+        if (refused && authenticationRefusalSignalled.compareAndSet(false, true)) onAuthenticationRefused?.invoke()
+    }
 
     /** The current session's id, when one is live (the join invitation's group name, issue #77). */
     val currentSessionId: String?
@@ -190,7 +207,16 @@ class WmpPeer(
     }
 
     override suspend fun call(method: String, params: JsonObject?): JsonRpcResponse {
-        return session.sendRequest(method, params)
+        val response = try {
+            session.sendRequest(method, params)
+        } catch (e: WmpSessionException) {
+            signalAuthenticationRefusalIfNeeded(e)
+            throw e
+        }
+        // A revoked session is an authentication refusal, not a flow timeout. Surface it at the
+        // session boundary immediately; the wallet maps this to REAUTH_REQUIRED (#399).
+        signalAuthenticationRefusalIfNeeded(response.error)
+        return response
     }
 
     // ---- Flow convenience methods ----

@@ -16,6 +16,8 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.siros.sdk.credentials.TransactionDataError
 import org.siros.sdk.credentials.TransactionDataReason
+import org.siros.sdk.credentials.interop.createDidJwk
+import org.siros.sdk.credentials.interop.didJwkKeyId
 
 class WscdKeystoreAdapterTest {
 
@@ -86,6 +88,30 @@ class WscdKeystoreAdapterTest {
         val keyId = adapter.generateKey("ES256")
         assertEquals("test-key-1", keyId)
         coVerify { signer.generateKey("ES256") }
+    }
+
+    @Test
+    fun credentialKidMatchesKeyResolvesDiipDidJwk() = runTest {
+        val signer = createMockSigner()
+        val key = com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256).generate()
+        val publicJwk = key.toPublicJWK().toJSONString()
+        coEvery { signer.exportPublicKey("test-key-1") } returns publicJwk.toByteArray()
+        val adapter = WscdKeystoreAdapter(signer)
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+        val did = createDidJwk(
+            kotlinx.serialization.json.Json.parseToJsonElement(publicJwk) as kotlinx.serialization.json.JsonObject,
+        )
+
+        assertEquals(true, adapter.credentialKidMatchesKey("test-key-1", didJwkKeyId(did)))
+        assertEquals(true, adapter.credentialKidMatchesKey("test-key-1", "test-key-1"))
+        val otherDid = createDidJwk(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256)
+                    .generate().toPublicJWK().toJSONString(),
+            ) as kotlinx.serialization.json.JsonObject,
+        )
+        assertEquals(false, adapter.credentialKidMatchesKey("test-key-1", didJwkKeyId(otherDid)))
+        assertEquals(null, adapter.credentialKidMatchesKey("missing-key", didJwkKeyId(did)))
     }
 
     @Test

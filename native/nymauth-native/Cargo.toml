@@ -16,11 +16,9 @@
 # repo's cargo workspace root is native/longfellow/ (not the repo root); Cargo resolves the
 # nym-longfellow package from within the cloned tree regardless.
 #
-# nym-bbs/cd-ecdsa-pop/bbs-cd-plugin are pinned to commit 0250f907ec3264 on branch
-# feat/bbs-prove-with-signer (adds nym-bbs's Prover::prove_with), which is NOT YET MERGED to that
-# repo's main - the branch could be force-pushed or deleted without notice, which would break this
-# pin with no warning until the next build. Re-pin to the equivalent main commit once that branch
-# merges upstream; tracked at sirosfoundation/siros-sdk-kotlin#365.
+# nym-bbs/cd-ecdsa-pop/bbs-cd-plugin are pinned to commit 2e3c11bc3087, the merge of
+# feat/bbs-prove-with-signer into main (adds nym-bbs's Prover::prove_with). A merged commit keeps
+# the dependency reachable even if the original feature branch is deleted (#365).
 [package]
 name = "nymauth-native"
 version = "0.2.0"
@@ -50,11 +48,11 @@ bindgen = ["uniffi/cli"]
 
 [dependencies]
 nym-longfellow = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "50c47ac98e37f65003a71e75059fd49ce6f91916", optional = true }
-# Pinned to feat/bbs-prove-with-signer's tip, not yet merged upstream - see the file header and #365.
-nym-bbs = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093", optional = true }
+# Pinned to the feature's merged upstream commit - see the file header and #365.
+nym-bbs = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5", optional = true }
 # The plugin crates nym-bbs is built on (its vendored bbs-cd-plugins, the same paths and features), for the device signer.
-cd-ecdsa-pop = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093", features = ["parallel"], optional = true }
-bbs-cd-plugin = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "0250f907ec3264cb876da9c909362e553ea77093", features = ["parallel"], optional = true }
+cd-ecdsa-pop = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5", features = ["parallel"], optional = true }
+bbs-cd-plugin = { git = "https://github.com/AltmannPeter/readdit-demo", rev = "2e3c11bc308765f76efb3abf5e6fc01da15e7cf5", features = ["parallel"], optional = true }
 serde_json = { version = "1", optional = true }
 uniffi = "0.29"
 thiserror = "2"

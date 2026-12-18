@@ -95,6 +95,8 @@ fun AddCredentialScreen(
     isRefreshing: Boolean = false,
     onOfferSelected: (CredentialOffer) -> Unit,
     pendingOffer: CredentialOffer? = null,
+    pendingSelections: Set<String> = emptySet(),
+    onToggleConfiguration: (String, Boolean) -> Unit = { _, _ -> },
     onConfirmIssuance: () -> Unit = {},
     onCancelIssuance: () -> Unit = {},
     onStartIDV: (() -> Unit)? = null,
@@ -150,10 +152,16 @@ fun AddCredentialScreen(
     if (pendingOffer != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = onCancelIssuance,
-            title = { Text("Add Credential?") },
+            title = { Text(if (pendingOffer.credentialConfigurationIds.size > 1) "Add Credentials?" else "Add Credential?") },
             text = {
                 Column {
-                    Text("You are about to request a credential from:")
+                    Text(
+                        if (pendingOffer.credentialConfigurationIds.size > 1) {
+                            "Choose which credentials to request from:"
+                        } else {
+                            "You are about to request a credential from:"
+                        },
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = pendingOffer.issuerName,
@@ -161,11 +169,30 @@ fun AddCredentialScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = pendingOffer.credentialName,
-                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                        color = SirosDesign.secondaryText,
-                    )
+                    pendingOffer.credentialConfigurationIds.forEach { configurationId ->
+                        if (pendingOffer.credentialConfigurationIds.size > 1) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = configurationId in pendingSelections,
+                                    onCheckedChange = { onToggleConfiguration(configurationId, it) },
+                                )
+                                Text(
+                                    text = if (configurationId == pendingOffer.credentialConfigurationId) {
+                                        "${pendingOffer.credentialName} ($configurationId)"
+                                    } else {
+                                        configurationId
+                                    },
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = pendingOffer.credentialName,
+                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                color = SirosDesign.secondaryText,
+                            )
+                        }
+                    }
                     if (pendingOffer.credentialDescription != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -179,7 +206,10 @@ fun AddCredentialScreen(
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = onConfirmIssuance) {
+                androidx.compose.material3.TextButton(
+                    onClick = onConfirmIssuance,
+                    enabled = pendingSelections.isNotEmpty(),
+                ) {
                     Text("Accept")
                 }
             },

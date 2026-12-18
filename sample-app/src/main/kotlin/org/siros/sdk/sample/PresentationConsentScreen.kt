@@ -346,10 +346,16 @@ internal fun presentationTotalSteps(disclosesNoClaims: Boolean, activeResultsCou
  * Every query id that belongs to some option of an ambiguous credential_sets entry - across ALL of
  * [exclusiveGroups], not just the first: nym_auth's live case has exactly one, but the mechanism
  * supports any number of independent entries in the same request, each needing its own resolved
- * choice before anything in it is shown outside that choice's own section.
+ * choice before anything in it is shown outside that choice's own section. Queries also active via
+ * an independent, non-ambiguous set are excluded: those belong in the always-active overview even
+ * when an unselected choice option also mentions them (#363).
  */
-internal fun ambiguousQueryIds(exclusiveGroups: List<PresentationRequest.ExclusiveChoiceGroup>): Set<String> =
-    exclusiveGroups.flatMap { group -> group.options.flatMap { it.queryIds } }.toSet()
+internal fun ambiguousQueryIds(
+    exclusiveGroups: List<PresentationRequest.ExclusiveChoiceGroup>,
+    independentlyActiveQueryIds: Set<String> = emptySet(),
+): Set<String> = exclusiveGroups.flatMap { group -> group.options.flatMap { it.queryIds } }
+    .filterNot { it in independentlyActiveQueryIds }
+    .toSet()
 
 /**
  * Whether every [PresentationRequest.ExclusiveChoiceGroup] in [exclusiveGroups] has an entry in
@@ -417,9 +423,14 @@ private fun PreviewStep(
     consumptionPolicy: CredentialConsumptionPolicy = CredentialConsumptionPolicy.CONSUME_ALL,
     onChoose: (credentialSetIndex: Int, optionIndex: Int) -> Unit = { _, _ -> },
 ) {
-    // Every query id that belongs to some option of an ambiguous group - rendered inside that
-    // group's choice section below, never a second time in the plain overview loop.
-    val ambiguousIds = remember(exclusiveGroups) { ambiguousQueryIds(exclusiveGroups) }
+    // Every query id that belongs ONLY to some option of an ambiguous group renders inside that
+    // group's choice section. A query independently required by a non-ambiguous credential_sets
+    // entry stays in the plain overview: it is shared regardless of the choice, so hiding it in a
+    // deselected alternative would misrepresent the actual presentation (#363).
+    val independentlyActiveQueryIds = request.activeConsentMatchResults(emptyMap()).map { it.queryId }.toSet()
+    val ambiguousIds = remember(exclusiveGroups, independentlyActiveQueryIds) {
+        ambiguousQueryIds(exclusiveGroups, independentlyActiveQueryIds)
+    }
     val matchResultsById = remember(request.matchResults) { request.matchResults.associateBy { it.queryId } }
     Column(
         modifier = Modifier
