@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "org.siros.sdk.credentials"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 28
