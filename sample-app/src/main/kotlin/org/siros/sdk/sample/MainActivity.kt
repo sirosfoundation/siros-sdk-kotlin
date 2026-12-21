@@ -41,6 +41,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1361,25 +1363,22 @@ fun LoginScreen(
         )
     }
 
+    StatusBarIcons(
+        dark = false,
+        restoreTo = true,
+        barColor = SirosDesign.mobileBrand,
+        restoreBarColor = MaterialTheme.colorScheme.background,
+    )
     Scaffold(
+        containerColor = SirosDesign.mobileBrand,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (showPreLoginSettings) {
-                TopAppBar(
-                    title = {},
-                    actions = {
-                        IconButton(
-                            onClick = { showSettingsSheet = true },
-                        ) {
-                            Icon(
-                                Icons.Outlined.Settings,
-                                contentDescription = "Settings",
-                                tint = SirosDesign.secondaryText,
-                            )
-                        }
-                    },
-                )
-            }
+            WalletHeader(
+                displayName = null,
+                displayNameOverride = null,
+                onBrand = true,
+                onAccount = { if (showPreLoginSettings) showSettingsSheet = true },
+            )
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -1387,33 +1386,30 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 32.dp, vertical = 16.dp),
+                    .padding(horizontal = 32.dp, vertical = 16.dp)
+                    .padding(bottom = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
             Spacer(modifier = Modifier.height(24.dp))
-            Image(
-                painter = painterResource(R.drawable.ic_siros_mark),
-                contentDescription = stringResource(R.string.topbar_logo_description),
-                modifier = Modifier.size(56.dp),
+            Text(
+                text = "Hello",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.login_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
             // Info icon showing backend URL
             Row(
                 modifier = Modifier.clickable { showBackendInfo = !showBackendInfo },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.Info, contentDescription = "Backend info", modifier = Modifier.size(14.dp),
-                    tint = SirosDesign.secondaryText)
+                    tint = Color.White)
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     if (showBackendInfo) backendUrl else stringResource(R.string.login_tagline),
                     style = MaterialTheme.typography.bodySmall,
-                    color = SirosDesign.secondaryText,
+                    color = Color.White,
                 )
             }
             Spacer(modifier = Modifier.height(20.dp))
@@ -1421,9 +1417,10 @@ fun LoginScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             ) {
+                CompositionLocalProvider(LocalContentColor provides Color(0xFF172033)) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1520,6 +1517,7 @@ fun LoginScreen(
                         }
                     }
                 }
+                }
             }
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(
@@ -1527,10 +1525,22 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 enabled = !isLoading,
                 shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White,
+                    contentColor = SirosDesign.mobileBrand,
+                ),
             ) {
                 Text("Verify nearby mdoc (no account required)")
             }
         } // Column
+            Text(
+                text = "Powered by SIROS Foundation",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp),
+            )
         } // Box
     } // Scaffold padding
 } // LoginScreen
