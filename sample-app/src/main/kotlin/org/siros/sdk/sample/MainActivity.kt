@@ -1386,7 +1386,8 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 32.dp, vertical = 16.dp),
+                    .padding(horizontal = 32.dp, vertical = 16.dp)
+                    .padding(bottom = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
             Spacer(modifier = Modifier.height(24.dp))
@@ -1524,17 +1525,22 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 enabled = !isLoading,
                 shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White,
+                    contentColor = SirosDesign.mobileBrand,
+                ),
             ) {
                 Text("Verify nearby mdoc (no account required)")
             }
-            Spacer(modifier = Modifier.height(24.dp))
+        } // Column
             Text(
                 text = "Powered by SIROS Foundation",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp),
             )
-            Spacer(modifier = Modifier.height(16.dp))
-        } // Column
         } // Box
     } // Scaffold padding
 } // LoginScreen
