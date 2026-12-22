@@ -54,6 +54,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -1445,6 +1446,18 @@ fun LoginScreen(
                                 singleLine = true,
                                 enabled = !isLoading,
                                 shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = LocalContentColor.current,
+                                    unfocusedTextColor = LocalContentColor.current,
+                                    disabledTextColor = LocalContentColor.current,
+                                    focusedLabelColor = LocalContentColor.current,
+                                    unfocusedLabelColor = LocalContentColor.current,
+                                    disabledLabelColor = LocalContentColor.current,
+                                    cursorColor = LocalContentColor.current,
+                                    focusedSupportingTextColor = LocalContentColor.current,
+                                    unfocusedSupportingTextColor = LocalContentColor.current,
+                                    disabledSupportingTextColor = LocalContentColor.current,
+                                ),
                                 supportingText = { Text("${registerName.toByteArray().size}/64") },
                             )
                             Button(
