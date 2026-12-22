@@ -7856,6 +7856,31 @@ class SirosWallet private constructor(
             return handleWmpAttestation(flowId, params)
         }
 
+        // Issue #59 (wallet-core): the LOCAL engine's Host-port form of the same
+        // client-held response keys the remote profile's onResponseEncryptionKey/
+        // onDecryptCredentialResponse answer. Without these overrides the
+        // interface's null default made the in-process engine fall back to its
+        // OWN ephemeral pair: the engine decrypted the issuer's JWE itself,
+        // flagged the completion credential_response_encrypted, and the
+        // delivered-metadata gate refused what the wallet never opened
+        // (RESPONSE_UNAVAILABLE — the GDC diploma refusal, 2026-12-22). The
+        // carrier differs; the handlers behind it are the same wallet code.
+        override suspend fun requestResponseEncryptionKey(
+            flowId: String,
+            params: org.siros.sdk.transport.wmp.openid4x.EngineResponseEncryptionKeyParams,
+        ): org.siros.sdk.transport.wmp.openid4x.EngineResponseEncryptionKeyResult {
+            requireLive()
+            return handleWmpResponseEncryptionKey(flowId, params)
+        }
+
+        override suspend fun requestDecryptCredentialResponse(
+            flowId: String,
+            params: org.siros.sdk.transport.wmp.openid4x.EngineDecryptCredentialResponseParams,
+        ): org.siros.sdk.transport.wmp.openid4x.EngineDecryptCredentialResponseResult {
+            requireLive()
+            return handleWmpDecryptCredentialResponse(flowId, params)
+        }
+
         override fun onProgress(flowId: String, step: String, detail: String?) {
             if (isDestroyed || consentEpoch != lifetime) return
             // The local carrier has no SSE stream for the wallet's own UI: the
