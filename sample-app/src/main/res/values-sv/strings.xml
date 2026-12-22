@@ -218,6 +218,7 @@
     <string name="devices_refresh">Uppdatera</string>
     <string name="devices_this_device">Den här enheten</string>
     <string name="devices_instance_id">Instans-ID</string>
+    <string name="wscd_user_auth_title">Bekräfta att det är du för att signera</string>
     <string name="devices_wscd_type">Nyckellagring</string>
     <string name="devices_last_attested">Senast attesterad</string>
     <string name="devices_status_reason">Orsak</string>
