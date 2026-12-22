@@ -3479,7 +3479,21 @@ class SirosWallet private constructor(
      */
     private fun ensureAndroidKeystorePluginRegistered(wscd: WscdManager) {
         if (!androidKeystorePluginRegistered) {
-            wscd.registerAndroidKeystorePlugin()
+            // The manager provisions the WIA instance key per-use user-authenticated
+            // (biometric/device-credential) and expects the host to run that ceremony
+            // inside the plugin's sign callback — registration without an authenticator
+            // hands the wallet a key that can never sign (every use fails "auth
+            // required", the WIA degrades to unattested, and the fallback-less proof
+            // sign fails the flow). Fail loud at registration, not at first sign.
+            val authenticator = config.androidKeystoreAuthenticator
+            if (authenticator == null) {
+                Timber.w(
+                    "Registering the android-keystore WSCD plugin without a user authenticator " +
+                        "(WalletConfig.androidKeystoreAuthenticator): its keys require per-use " +
+                        "user authentication and every sign on them will fail 'auth required'",
+                )
+            }
+            wscd.registerAndroidKeystorePlugin(authenticator = authenticator)
             androidKeystorePluginRegistered = true
         }
     }

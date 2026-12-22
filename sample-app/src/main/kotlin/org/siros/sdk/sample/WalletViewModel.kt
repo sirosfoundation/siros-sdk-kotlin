@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import okhttp3.OkHttpClient
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -37,6 +38,7 @@ import org.siros.sdk.credentials.StoredCredential
 import org.siros.sdk.credentials.interop.CredentialStatus
 import org.siros.sdk.keystore.ActivateLifecycleRequest
 import org.siros.sdk.keystore.AuthProvider
+import org.siros.sdk.keystore.BiometricPromptAuthenticator
 import org.siros.sdk.keystore.CompositeCtap2Transport
 import org.siros.sdk.keystore.DestroyLifecycleRequest
 import org.siros.sdk.keystore.DestroyMode
@@ -4192,6 +4194,17 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             // passkey provider - fall back to the local KeyStore-backed provider there.
             useSystemCredentialManager = !isEmulator,
             requireUserAuth = !isEmulator,
+            // The WIA instance key the android-keystore WSCD plugin provisions is
+            // per-use user-authenticated by siros-wscd-manager's design; the host
+            // owes the plugin the ceremony. MainActivity is a FragmentActivity for
+            // this - BiometricPrompt requires one - and the prompt fires at the
+            // signing moment (the user is present: they just came back from the
+            // browser). Emulators can't satisfy a biometric prompt over ADB, so
+            // there the plugin keeps its degraded unattested behavior instead.
+            androidKeystoreAuthenticator = if (isEmulator) null else BiometricPromptAuthenticator(
+                activity = { activity as FragmentActivity },
+                title = activity.getString(R.string.wscd_user_auth_title),
+            ),
             keystore = keystore,
             nativeAttestationProvider = nativeAttestationProvider,
             urlRewriter = if (proxyUrl.isNotBlank()) { url ->

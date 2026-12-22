@@ -5,7 +5,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +96,7 @@ import androidx.compose.foundation.clickable
 import org.siros.sdk.wallet.DeepLinkType
 import org.siros.sdk.wallet.classifyDeepLink
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private lateinit var viewModel: WalletViewModel
     private val tag = "SIROS_MAIN"
     private var pendingWscaIntent: android.content.Intent? = null

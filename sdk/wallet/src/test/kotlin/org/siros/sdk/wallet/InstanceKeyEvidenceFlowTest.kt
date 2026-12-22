@@ -8,6 +8,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import java.security.MessageDigest
 import java.util.Base64
 import kotlin.reflect.full.callSuspend
@@ -39,6 +40,7 @@ import org.siros.sdk.credentials.StoredCredential
 import org.siros.sdk.keystore.AttestationChain
 import org.siros.sdk.keystore.KeyInfo
 import org.siros.sdk.keystore.KeystoreManager
+import org.siros.sdk.keystore.UserAuthenticator
 import org.siros.sdk.keystore.WscdManager
 
 /** Instance-key evidence in the WIA flow (go-wallet-backend pull 486): one key per challenge, a NEW key and challenge on failure. */
@@ -624,7 +626,7 @@ class InstanceKeyEvidenceFlowTest {
      * a separate signer) so the resulting key stays reachable through every other call on that same `keystore` (sign,
      * attestationChain, listKeys, generateDPoPProof).
      */
-    private fun wscdRig(challenge: String = "C-wscd-1", attestedKeyId: String = "android-key-1"): Pair<SirosWallet, KeystoreManager> {
+    private fun wscdRig(challenge: String = "C-wscd-1", attestedKeyId: String = "android-key-1", authenticator: UserAuthenticator? = null): Pair<SirosWallet, KeystoreManager> {
         val keystore = mockk<KeystoreManager>(relaxed = true, moreInterfaces = arrayOf(WscdManager::class))
         val wscd = keystore as WscdManager
         every { wscd.registerAndroidKeystorePlugin(any(), any()) } just Runs
@@ -637,7 +639,11 @@ class InstanceKeyEvidenceFlowTest {
             "instanceKeyMutex" to kotlinx.coroutines.sync.Mutex(),
             "wiaMutex" to kotlinx.coroutines.sync.Mutex(),
             "dpopBoundInstanceKeys" to java.util.concurrent.ConcurrentHashMap.newKeySet<String>(),
-            "config" to WalletConfig(backendUrl = "https://wallet.example.com", redirectUri = "siros-sample://callback"),
+            "config" to WalletConfig(
+                backendUrl = "https://wallet.example.com",
+                redirectUri = "siros-sample://callback",
+                androidKeystoreAuthenticator = authenticator,
+            ),
         )
         wallet.instanceKeyClock = { 1_000_000L }
         wallet.deviceStateFingerprint = { "os-1" }
@@ -685,5 +691,23 @@ class InstanceKeyEvidenceFlowTest {
         // (a per-call operation) runs again each time.
         coVerify(exactly = 1) { wscd.registerAndroidKeystorePlugin(any(), any()) }
         coVerify(exactly = 2) { wscd.generateAndroidKeystoreKeyWithChallenge(any()) }
+    }
+
+    @Test
+    fun theConfiguredAuthenticator_reachesThePluginRegistration() {
+        // siros-wscd-manager provisions the WIA instance key per-use user-authenticated
+        // (biometric/device-credential) and expects the HOST to run that ceremony inside
+        // the plugin's sign callback. The ceremony is therefore part of the registration
+        // WalletConfig.androidKeystoreAuthenticator exists to carry: the null default is
+        // exactly what made every sign fail "auth required: no authenticator was
+        // configured" and the fallback-less proof sign fail the flow (the GDC issuance
+        // regression, 2026-12-22).
+        val authenticator = mockk<UserAuthenticator>()
+        val (wallet, keystore) = wscdRig(authenticator = authenticator)
+        val wscd = keystore as WscdManager
+
+        generateInstanceKey(wallet)
+
+        verify(exactly = 1) { wscd.registerAndroidKeystorePlugin(any(), authenticator) }
     }
 }

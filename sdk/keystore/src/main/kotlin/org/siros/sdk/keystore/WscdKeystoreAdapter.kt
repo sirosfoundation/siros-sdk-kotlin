@@ -412,13 +412,16 @@ class WscdKeystoreAdapter private constructor(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            // wallet-core #72's diagnostics: the CAUSE rides the log - the
-            // fail-closed null was untellable (key missing? locked? the
-            // signer's own refusal?), and the phone's issuance stall named
-            // only the wrapper. The message names the step and the key id,
-            // never key material.
+            // Thrown, never null, so the ask's flow error names the real cause
+            // (wallet-core #72's diagnostics, and the Swift twin's contract):
+            // collapsing the WSCD's typed refusals — auth required/cancelled,
+            // plugin, serialization — into the fail-closed null hid the WIA
+            // instance key's "auth required: ... no authenticator was
+            // configured" behind "cannot sign an engine proof's signing input"
+            // and cost the regression its diagnosis. Null stays the interface's
+            // fail-closed default for a keystore that cannot sign raw at all.
             Timber.e(e, "signJwsSignature cannot sign for key $keyId (algorithm $algorithm): ${e.message}")
-            null
+            throw e
         }
     }
 

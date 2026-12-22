@@ -9,6 +9,7 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.siros.sdk.credentials.KeystoreException
 import kotlinx.coroutines.test.runTest
@@ -17,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -24,6 +26,7 @@ import org.siros.sdk.credentials.TransactionDataError
 import org.siros.sdk.credentials.TransactionDataReason
 import org.siros.sdk.credentials.interop.createDidJwk
 import org.siros.sdk.credentials.interop.didJwkKeyId
+import uniffi.siros_wscd_manager.FfiWscdException
 
 class WscdKeystoreAdapterTest {
 
@@ -405,8 +408,18 @@ class WscdKeystoreAdapterTest {
         val adapter = WscdKeystoreAdapter(signer)
         adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
 
-        assertEquals(null, adapter.signJwsSignature("test-key-1", "a.b".toByteArray(), "ES384"))
-        assertEquals(null, adapter.signJwsSignature("no-such-key", "a.b".toByteArray(), "ES256"))
+        // The Swift twin's contract: a refusal the keystore can name is THROWN
+        // with a stable errorCode, never collapsed into the fail-closed null —
+        // the null hid the WIA instance key's "auth required" behind a generic
+        // wrapper and cost the GDC issuance regression its diagnosis.
+        val wrongAlgorithm = assertThrows(KeystoreException::class.java) {
+            runBlocking { adapter.signJwsSignature("test-key-1", "a.b".toByteArray(), "ES384") }
+        }
+        assertEquals("unsupported_algorithm", wrongAlgorithm.errorCode)
+        val missingKey = assertThrows(KeystoreException::class.java) {
+            runBlocking { adapter.signJwsSignature("no-such-key", "a.b".toByteArray(), "ES256") }
+        }
+        assertEquals("key_not_found", missingKey.errorCode)
         coVerify(exactly = 0) { signer.sign(any(), any()) }
 
         assertEquals(64, adapter.signJwsSignature("test-key-1", "a.b".toByteArray(), "ES256")!!.size)
@@ -421,7 +434,28 @@ class WscdKeystoreAdapterTest {
         adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
 
         assertEquals(96, adapter.signJwsSignature("k384", "a.b".toByteArray(), "ES384")!!.size)
-        assertEquals(null, adapter.signJwsSignature("k384", "a.b".toByteArray(), "ES256"))
+        assertThrows(KeystoreException::class.java) {
+            runBlocking { adapter.signJwsSignature("k384", "a.b".toByteArray(), "ES256") }
+        }
+    }
+
+    @Test
+    fun signJwsSignature_propagatesTheWscdsTypedRefusalsInsteadOfFailingClosedToNull() = runTest {
+        // The GDC regression's exact shape: the WIA instance key sits in the
+        // android-keystore plugin and every sign on it fails "auth required"
+        // (no authenticator configured). The WSCD's typed error must reach the
+        // ask's flow error verbatim, not as a null the wrapper rewrites.
+        val signer = createMockSigner()
+        coEvery { signer.sign(any(), any()) } throws FfiWscdException.AuthRequired(
+            "key org.siros.wscd.android-keystore.x requires user authentication and no authenticator was configured",
+        )
+        val adapter = WscdKeystoreAdapter(signer)
+        adapter.unlock(ByteArray(0), ByteArray(0), ByteArray(0), ByteArray(0))
+
+        val e = assertThrows(FfiWscdException.AuthRequired::class.java) {
+            runBlocking { adapter.signJwsSignature("test-key-1", "a.b".toByteArray(), "ES256") }
+        }
+        assertTrue(e.message!!.contains("no authenticator was configured"))
     }
 
     @Test
