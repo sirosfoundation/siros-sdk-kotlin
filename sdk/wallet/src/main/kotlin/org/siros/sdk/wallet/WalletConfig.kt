@@ -16,6 +16,7 @@ import org.siros.sdk.keystore.KeystoreManager
 import org.siros.sdk.keystore.NativeAttestationProvider
 import org.siros.sdk.keystore.UserAuthenticator
 import org.siros.sdk.keystore.WscdAssuranceScheme
+import org.siros.sdk.keystore.WscdKeyPolicy
 
 /**
  * Configuration for [SirosWallet].
@@ -159,6 +160,18 @@ data class WalletConfig(
      * at registration.
      */
     val androidKeystoreAuthenticator: UserAuthenticator? = null,
+    /**
+     * The key policy the wallet's WIA instance-key generation supplies to the android-keystore
+     * plugin (siros-wscd-manager #183: the manager never invents one — the host states it, the
+     * Keystore bakes exactly it into the key and its attestation chain, and the backend's
+     * instance-key gate reads it back and decides). A SETTINGS surface per the tree-root
+     * AGENTS.md rule: the SDK exposes it here, the sample apps expose every knob in their
+     * settings UI. The default is the strict per-use shape — the highest assurance an attested
+     * hardware key offers on Android (its cost, on a flow that signs N times, is N ceremonies;
+     * [org.siros.sdk.keystore.WscdKeyPolicy.deviceCredentialWindow] trades one ceremony per flow
+     * for a weaker, but honestly-disclosed, policy).
+     */
+    val androidKeystoreWiaKeyPolicy: WscdKeyPolicy = WscdKeyPolicy.strictPerUse(),
     val keystore: KeystoreManager? = null,
     val nativeAttestationProvider: NativeAttestationProvider? = null,
     /** Engine WebSocket URL. Defaults to backendUrl with port replaced by 8082. */

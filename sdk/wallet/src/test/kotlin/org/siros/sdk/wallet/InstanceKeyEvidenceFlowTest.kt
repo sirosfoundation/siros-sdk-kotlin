@@ -630,7 +630,7 @@ class InstanceKeyEvidenceFlowTest {
         val keystore = mockk<KeystoreManager>(relaxed = true, moreInterfaces = arrayOf(WscdManager::class))
         val wscd = keystore as WscdManager
         every { wscd.registerAndroidKeystorePlugin(any(), any()) } just Runs
-        coEvery { wscd.generateAndroidKeystoreKeyWithChallenge(any()) } returns attestedKeyId
+        coEvery { wscd.generateAndroidKeystoreKeyWithChallenge(any(), any()) } returns attestedKeyId
         val api = mockk<BackendApiClient>(relaxed = true)
         coEvery { api.requestWIAChallenge() } returns buildJsonObject { put("challenge", JsonPrimitive(challenge)) }
         val wallet = SirosWalletTest().newWallet(
@@ -661,7 +661,7 @@ class InstanceKeyEvidenceFlowTest {
         val (wallet, keystore) = wscdRig(challenge = "C-wscd-1", attestedKeyId = "android-key-1")
         val wscd = keystore as WscdManager
         val challengeBytes = slot<ByteArray>()
-        coEvery { wscd.generateAndroidKeystoreKeyWithChallenge(capture(challengeBytes)) } returns "android-key-1"
+        coEvery { wscd.generateAndroidKeystoreKeyWithChallenge(capture(challengeBytes), any()) } returns "android-key-1"
 
         val keyId = generateInstanceKey(wallet)
 
@@ -683,14 +683,14 @@ class InstanceKeyEvidenceFlowTest {
         val wscd = keystore as WscdManager
 
         generateInstanceKey(wallet)
-        coEvery { wscd.generateAndroidKeystoreKeyWithChallenge(any()) } returns "android-key-2"
+        coEvery { wscd.generateAndroidKeystoreKeyWithChallenge(any(), any()) } returns "android-key-2"
         generateInstanceKey(wallet)
 
         // "Register this at most once per process" (WscdManager.registerAndroidKeystorePlugin's doc comment) - a second
         // registration on the SAME keystore is neither needed nor safe to repeat, even though key generation itself
         // (a per-call operation) runs again each time.
         coVerify(exactly = 1) { wscd.registerAndroidKeystorePlugin(any(), any()) }
-        coVerify(exactly = 2) { wscd.generateAndroidKeystoreKeyWithChallenge(any()) }
+        coVerify(exactly = 2) { wscd.generateAndroidKeystoreKeyWithChallenge(any(), any()) }
     }
 
     @Test
@@ -709,5 +709,39 @@ class InstanceKeyEvidenceFlowTest {
         generateInstanceKey(wallet)
 
         verify(exactly = 1) { wscd.registerAndroidKeystorePlugin(any(), authenticator) }
+    }
+
+    @Test
+    fun theConfiguredKeyPolicy_reachesTheGenerationCall_verbatim() {
+        // siros-wscd-manager never invents a policy (issue #183): the WalletConfig
+        // setting IS what the Keystore bakes into the key and its attestation chain.
+        // The windowed device-credential shape is the one-ceremony-per-flow policy the
+        // eight-prompt GDC run demanded; the strict per-use shape is the default.
+        val policy = org.siros.sdk.keystore.WscdKeyPolicy.deviceCredentialWindow(30)
+        val keystore = mockk<KeystoreManager>(relaxed = true, moreInterfaces = arrayOf(WscdManager::class))
+        val wscd = keystore as WscdManager
+        every { wscd.registerAndroidKeystorePlugin(any(), any()) } just Runs
+        val captured = slot<org.siros.sdk.keystore.WscdKeyPolicy>()
+        coEvery { wscd.generateAndroidKeystoreKeyWithChallenge(any(), capture(captured)) } returns "android-key-1"
+        val api = mockk<BackendApiClient>(relaxed = true)
+        coEvery { api.requestWIAChallenge() } returns buildJsonObject { put("challenge", JsonPrimitive("C-wscd-1")) }
+        val wallet = SirosWalletTest().newWallet(
+            "keystore" to keystore,
+            "apiClient" to api,
+            "instanceKeyMutex" to kotlinx.coroutines.sync.Mutex(),
+            "wiaMutex" to kotlinx.coroutines.sync.Mutex(),
+            "dpopBoundInstanceKeys" to java.util.concurrent.ConcurrentHashMap.newKeySet<String>(),
+            "config" to WalletConfig(
+                backendUrl = "https://wallet.example.com",
+                redirectUri = "siros-sample://callback",
+                androidKeystoreWiaKeyPolicy = policy,
+            ),
+        )
+        wallet.instanceKeyClock = { 1_000_000L }
+        wallet.deviceStateFingerprint = { "os-1" }
+
+        generateInstanceKey(wallet)
+
+        assertEquals(policy, captured.captured)
     }
 }

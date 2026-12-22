@@ -3522,7 +3522,10 @@ class SirosWallet private constructor(
                     val challengeHash = InstanceKeyEvidence.challengeHash(c)
                     val keyId = if (wscd != null) {
                         ensureAndroidKeystorePluginRegistered(wscd)
-                        wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash)
+                        // The HOST's key policy (siros-wscd-manager #183: the manager never invents
+                        // one): the Keystore bakes exactly this into the key and its attestation
+                        // chain, and the backend's instance-key gate reads it back and decides.
+                        wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash, config.androidKeystoreWiaKeyPolicy)
                     } else {
                         keystore.generateAttestedKey("ES256", challengeHash)
                     }

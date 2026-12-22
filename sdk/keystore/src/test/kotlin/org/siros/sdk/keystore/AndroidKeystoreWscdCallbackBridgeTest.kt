@@ -45,6 +45,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             strongBox: Boolean,
             userAuthenticationMethods: Set<AndroidKeystoreSigner.AuthenticationMethod>,
             unlockedDeviceRequired: Boolean,
+            authenticationValiditySeconds: Int,
         ): AndroidKeystoreSigner.SecurityLevel {
             if (strongBox && !strongBoxAvailable) throw AndroidKeyStoreBackend.StrongBoxUnavailable()
             val level = if (strongBox) AndroidKeystoreSigner.SecurityLevel.STRONGBOX else AndroidKeystoreSigner.SecurityLevel.TRUSTED_ENVIRONMENT
@@ -82,11 +83,11 @@ class AndroidKeystoreWscdCallbackBridgeTest {
 
         assertEquals(
             FfiAndroidKeystoreSecurityLevel.STRONG_BOX,
-            bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false),
+            bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u),
         )
         assertEquals(
             FfiAndroidKeystoreSecurityLevel.TRUSTED_EXECUTION,
-            bridge.generate("b", FfiAlgorithm.ES256, null, strongBox = false, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false),
+            bridge.generate("b", FfiAlgorithm.ES256, null, strongBox = false, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u),
         )
     }
 
@@ -95,7 +96,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
         val bridge = AndroidKeystoreWscdCallbackBridge(FakeBackend(strongBoxAvailable = false))
 
         try {
-            bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
+            bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
             fail("expected FfiWscdException.StrongBoxUnavailable")
         } catch (e: FfiWscdException.StrongBoxUnavailable) {
             // expected
@@ -106,7 +107,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
     fun sign_withNoAuthenticationRequired_producesAVerifiableRawSignature() {
         val backend = FakeBackend()
         val bridge = AndroidKeystoreWscdCallbackBridge(backend)
-        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
+        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
 
         val data = "hello".toByteArray()
         val raw = bridge.sign("a", FfiAlgorithm.ES256, data)
@@ -139,6 +140,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             strongBox = true,
             userAuthenticationMethods = listOf("biometric"),
             unlockedDeviceRequired = false,
+            authenticationValiditySeconds = 0u,
         )
 
         try {
@@ -161,6 +163,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             strongBox = true,
             userAuthenticationMethods = listOf("biometric"),
             unlockedDeviceRequired = false,
+            authenticationValiditySeconds = 0u,
         )
 
         val raw = bridge.sign("a", FfiAlgorithm.ES256, "hello".toByteArray())
@@ -171,7 +174,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
     fun publicKeyJwk_returnsAParseableEcJwk() {
         val backend = FakeBackend()
         val bridge = AndroidKeystoreWscdCallbackBridge(backend)
-        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
+        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
 
         val jwk = kotlinx.serialization.json.Json.parseToJsonElement(bridge.publicKeyJwk("a")) as kotlinx.serialization.json.JsonObject
         assertEquals("EC", (jwk["kty"] as kotlinx.serialization.json.JsonPrimitive).content)
@@ -182,7 +185,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
     fun publicKeyJwk_includesAKidMatchingTheJwkThumbprintTheRustPluginComputesFromTheSameJwk() {
         val backend = FakeBackend()
         val bridge = AndroidKeystoreWscdCallbackBridge(backend)
-        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
+        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
 
         val jwkJson = bridge.publicKeyJwk("a")
         val jwk = kotlinx.serialization.json.Json.parseToJsonElement(jwkJson) as kotlinx.serialization.json.JsonObject
@@ -210,6 +213,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
                 strongBox = true,
                 userAuthenticationMethods = listOf("some_future_method_this_bridge_does_not_know"),
                 unlockedDeviceRequired = false,
+                authenticationValiditySeconds = 0u,
             )
             fail("an unrecognized authentication method must be rejected, not silently dropped to an empty (unauthenticated) set")
         } catch (e: FfiWscdException.Plugin) {
@@ -222,7 +226,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
     fun certificateChain_translatesAnOrdinaryPlatformExceptionToATypedFfiException() {
         val backend = FakeBackend(certificateChainFailsWithPlatformException = true)
         val bridge = AndroidKeystoreWscdCallbackBridge(backend)
-        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
+        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
 
         try {
             bridge.certificateChain("a")
@@ -237,7 +241,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
     fun delete_forwardsToTheBackend() {
         val backend = FakeBackend()
         val bridge = AndroidKeystoreWscdCallbackBridge(backend)
-        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
+        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
 
         bridge.delete("a")
 
@@ -257,6 +261,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             strongBox = false,
             userAuthenticationMethods = emptyList(),
             unlockedDeviceRequired = false,
+            authenticationValiditySeconds = 0u,
         )
         assertEquals(EcCurve.P384, EcCurve.of(backend.publicKey("a")))
 
@@ -281,7 +286,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             FfiAlgorithm.BLS12381_G1_SCHNORR to false,
         )) {
             try {
-                bridge.generate("x", algorithm, null, strongBox, emptyList(), unlockedDeviceRequired = false)
+                bridge.generate("x", algorithm, null, strongBox, emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
                 fail("$algorithm (strongBox=$strongBox) must be refused")
             } catch (e: FfiWscdException.Plugin) {
                 // expected
@@ -294,8 +299,8 @@ class AndroidKeystoreWscdCallbackBridgeTest {
     fun signRefusesAnAlgorithmThatIsNotTheKeys() {
         val backend = FakeBackend()
         val bridge = AndroidKeystoreWscdCallbackBridge(backend)
-        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
-        bridge.generate("b", FfiAlgorithm.ES384, null, strongBox = false, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false)
+        bridge.generate("a", FfiAlgorithm.ES256, null, strongBox = true, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
+        bridge.generate("b", FfiAlgorithm.ES384, null, strongBox = false, userAuthenticationMethods = emptyList(), unlockedDeviceRequired = false, authenticationValiditySeconds = 0u)
         for ((alias, algorithm) in listOf("a" to FfiAlgorithm.ES384, "b" to FfiAlgorithm.ES256)) {
             try {
                 bridge.sign(alias, algorithm, "hello".toByteArray())

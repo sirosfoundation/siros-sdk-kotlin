@@ -29,6 +29,12 @@ interface AndroidKeyStoreBackend {
      * and returns the [AndroidKeystoreSigner.SecurityLevel] it was confirmed at. [userAuthenticationMethods] (empty for none)
      * and [unlockedDeviceRequired] are enforced by the Keystore itself for every later use of the key.
      *
+     * [authenticationValiditySeconds] is the HOST's policy window (siros-wscd-manager #183 — never invented here):
+     * one successful `device_credential` authentication unlocks the key for this many seconds, instead of one
+     * ceremony per signature. `0` is per-use. A window > 0 is only valid with `device_credential`-only methods —
+     * the platform has no validity window for STRONG biometric keys, and the manager refuses the combination at its
+     * own boundary before this is reached.
+     *
      * Before Android 12 the Keystore cannot tell StrongBox apart from the TEE in its own reporting: a key generated with
      * [strongBox] `true` that does not throw is StrongBox (nothing else could have accepted that request), so implementations
      * report [AndroidKeystoreSigner.SecurityLevel.STRONGBOX] for it even pre-12, while a key queried later with no memory of
@@ -41,6 +47,7 @@ interface AndroidKeyStoreBackend {
         strongBox: Boolean,
         userAuthenticationMethods: Set<AndroidKeystoreSigner.AuthenticationMethod> = emptySet(),
         unlockedDeviceRequired: Boolean = true,
+        authenticationValiditySeconds: Int = 0,
     ): AndroidKeystoreSigner.SecurityLevel
 
     /** The certificate chain of [alias] as DER, leaf first (empty when the alias has none). */
@@ -53,6 +60,14 @@ interface AndroidKeyStoreBackend {
 
     /** The per-use authentication [alias] requires, or empty when it needs none. */
     fun userAuthenticationMethods(alias: String): Set<AndroidKeystoreSigner.AuthenticationMethod>
+
+    /**
+     * The seconds one successful device-credential authentication unlocks [alias] for (0 = per-use; the
+     * value the key was generated with — siros-wscd-manager #183's policy window). The sign path uses
+     * it to tell a WINDOWED key (try the signature first; prompt only when the Keystore refuses) from a
+     * per-use one (one ceremony per signature).
+     */
+    fun userAuthenticationValidity(alias: String): Int = 0
 
     /**
      * A [Signature] initialized (`initSign`) for signing with [alias]'s private key, not yet executed. For a key that requires

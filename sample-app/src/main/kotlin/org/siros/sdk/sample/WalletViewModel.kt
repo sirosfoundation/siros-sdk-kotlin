@@ -129,6 +129,14 @@ data class PendingTransportChoice(val respond: (Fido2TransportMode?) -> Unit)
  */
 class WalletViewModel(private val activity: Activity) : ViewModel() {
 
+    /**
+     * The CURRENT foreground activity (#512): the ViewModel outlives activity
+     * recreations (a rotation), so anything that shows UI — the BiometricPrompt
+     * ceremony above all — must resolve the live one, never the capture made at
+     * construction. MainActivity assigns itself at every composition.
+     */
+    @Volatile var currentActivity: Activity = activity
+
     class Factory(private val activity: Activity) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1561,6 +1569,55 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             } ?: org.siros.sdk.sample.Iso18045EditorState(),
     )
     val iso18045State: StateFlow<org.siros.sdk.sample.Iso18045EditorState> get() = _iso18045State
+
+    // ── The WIA instance key's policy (siros-wscd-manager #183) ─────────
+    // ALL the manager's key-policy knobs as sample settings (the tree-root
+    // AGENTS.md rule): what authenticates a use of the key, how long one
+    // authentication unlocks it, and whether the device must be unlocked.
+    // buildWalletConfig hands this to the wallet, the wallet hands it to the
+    // android-keystore plugin's challenge-bound generation, and the
+    // Keystore bakes it into the key and its attestation chain — the
+    // backend's instance-key gate reads it back and decides. Never invented
+    // anywhere in between. Declared BEFORE [wallet] like [_iso18045State]:
+    // buildWalletConfig materializes it from [wallet]'s initializer.
+    private val wiaKeyPolicyPrefs =
+        activity.getSharedPreferences("siros_test_overrides", android.content.Context.MODE_PRIVATE)
+
+    /** The persisted mode: "strict" (per-use biometric+device credential), "window" (one device-credential unlock per flow), "none". */
+    private val _wiaKeyPolicyMode = MutableStateFlow(wiaKeyPolicyPrefs.getString("wia_policy_mode", "strict")!!)
+    val wiaKeyPolicyMode: StateFlow<String> get() = _wiaKeyPolicyMode
+
+    private val _wiaKeyPolicyWindowSeconds = MutableStateFlow(wiaKeyPolicyPrefs.getInt("wia_policy_window", 30))
+    val wiaKeyPolicyWindowSeconds: StateFlow<Int> get() = _wiaKeyPolicyWindowSeconds
+
+    private val _wiaKeyPolicyUnlockedRequired = MutableStateFlow(wiaKeyPolicyPrefs.getBoolean("wia_policy_unlocked", true))
+    val wiaKeyPolicyUnlockedRequired: StateFlow<Boolean> get() = _wiaKeyPolicyUnlockedRequired
+
+    /** Updates and persists the policy (it applies at the next wallet construction). */
+    fun updateWiaKeyPolicy(mode: String, windowSeconds: Int, unlockedRequired: Boolean) {
+        _wiaKeyPolicyMode.value = mode
+        _wiaKeyPolicyWindowSeconds.value = windowSeconds
+        _wiaKeyPolicyUnlockedRequired.value = unlockedRequired
+        wiaKeyPolicyPrefs.edit()
+            .putString("wia_policy_mode", mode)
+            .putInt("wia_policy_window", windowSeconds)
+            .putBoolean("wia_policy_unlocked", unlockedRequired)
+            .apply()
+    }
+
+    /** The settings' [org.siros.sdk.keystore.WscdKeyPolicy] form — what buildWalletConfig hands the wallet. */
+    private fun wiaKeyPolicy(): org.siros.sdk.keystore.WscdKeyPolicy {
+        val methods = when (_wiaKeyPolicyMode.value) {
+            "window" -> setOf(org.siros.sdk.keystore.AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL)
+            "none" -> emptySet()
+            else -> setOf(
+                org.siros.sdk.keystore.AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC,
+                org.siros.sdk.keystore.AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL,
+            )
+        }
+        val window = if (_wiaKeyPolicyMode.value == "window") _wiaKeyPolicyWindowSeconds.value else 0
+        return org.siros.sdk.keystore.WscdKeyPolicy(methods, window, _wiaKeyPolicyUnlockedRequired.value)
+    }
 
     // ── Wallet ──────────────────────────────────────────────────────
 
@@ -4202,9 +4259,15 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             // browser). Emulators can't satisfy a biometric prompt over ADB, so
             // there the plugin keeps its degraded unattested behavior instead.
             androidKeystoreAuthenticator = if (isEmulator) null else BiometricPromptAuthenticator(
-                activity = { activity as FragmentActivity },
+                // The CURRENT activity, resolved at prompt time (#512): a capture made here
+                // would die with the first rotation and every later ceremony would fail
+                // AuthCancelled on a destroyed activity.
+                activity = { currentActivity as FragmentActivity },
                 title = activity.getString(R.string.wscd_user_auth_title),
             ),
+            // The WIA instance key's policy from the settings (siros-wscd-manager
+            // #183: host-supplied, never manager-invented — see updateWiaKeyPolicy).
+            androidKeystoreWiaKeyPolicy = wiaKeyPolicy(),
             keystore = keystore,
             nativeAttestationProvider = nativeAttestationProvider,
             urlRewriter = if (proxyUrl.isNotBlank()) { url ->

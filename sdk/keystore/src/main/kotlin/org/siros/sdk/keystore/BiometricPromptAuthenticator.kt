@@ -121,7 +121,25 @@ class BiometricPromptAuthenticator @JvmOverloads constructor(
                         cleanup()
                         prompt.cancelAuthentication()
                     }
-                    prompt.authenticate(info, BiometricPrompt.CryptoObject(request.signature))
+                    if (request.authenticationValiditySeconds > 0) {
+                        // A WINDOWED device-credential key (siros-wscd-manager #183's policy): the
+                        // platform has no crypto-bound device-credential prompt, so this opens the
+                        // window without a CryptoObject — every signature inside it needs no
+                        // ceremony at all. Never `CryptoObject` here: it would throw, and binding
+                        // per-use semantics to a windowed key is exactly the eight-prompts bug.
+                        prompt.authenticate(info)
+                    } else {
+                        // Per-use: the authentication is bound to THIS Signature as a CryptoObject -
+                        // the Keystore then lets exactly this object sign once. Fail closed if the
+                        // per-use path somehow arrived without one: an unbound "per-use" ceremony
+                        // would be a silent policy downgrade.
+                        val signature = request.signature
+                            ?: throw KeystoreException(
+                                "A per-use authentication must bind to its signature",
+                                errorCode = "user_authentication_unavailable",
+                            )
+                        prompt.authenticate(info, BiometricPrompt.CryptoObject(signature))
+                    }
                 }
             }
         }

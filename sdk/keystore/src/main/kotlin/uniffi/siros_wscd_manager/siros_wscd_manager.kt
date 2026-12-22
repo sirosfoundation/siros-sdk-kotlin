@@ -651,7 +651,7 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
 internal interface UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`authenticationValiditySeconds`: Int,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -1051,7 +1051,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_export_softkey_container(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_generate_android_keystore_key_with_challenge(`ptr`: Long,`attestationChallenge`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_generate_android_keystore_key_with_challenge(`ptr`: Long,`attestationChallenge`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`policy`: RustBuffer.ByValue,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_generate_key(`ptr`: Long,`algorithm`: RustBuffer.ByValue,`auth`: Long,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1274,7 +1274,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_export_softkey_container() and 0xFFFF) != 12042) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_generate_android_keystore_key_with_challenge() and 0xFFFF) != 16056) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_generate_android_keystore_key_with_challenge() and 0xFFFF) != 59659) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_generate_key() and 0xFFFF) != 35191) {
@@ -1298,7 +1298,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_migrate_key() and 0xFFFF) != 11675) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_android_keystore_plugin() and 0xFFFF) != 51641) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_android_keystore_plugin() and 0xFFFF) != 55419) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_register_android_keystore_plugin_with_state() and 0xFFFF) != 16128) {
@@ -1343,7 +1343,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_constructor_ffiwscdmanager_new() and 0xFFFF) != 60490) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_generate() and 0xFFFF) != 1229) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_generate() and 0xFFFF) != 46261) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiandroidkeystorecallback_certificate_chain() and 0xFFFF) != 25141) {
@@ -1913,8 +1913,10 @@ public interface FfiWscdManagerInterface {
     
     /**
      * Generate a key with the Android Keystore plugin under a
-     * CALLER-SUPPLIED attestation challenge, instead of the random one
-     * `generate_key`/`generate_key_for_level` use.
+     * CALLER-SUPPLIED attestation challenge and a REQUIRED host-supplied
+     * key policy (issue #183), instead of the random challenge and
+     * manager-invented policy `generate_key`/`generate_key_for_level` use
+     * for other plugins.
      *
      * **This is what Wallet Instance Attestation's instance-key
      * provisioning must use.** Per siros-sdk-kotlin #312's
@@ -1924,9 +1926,12 @@ public interface FfiWscdManagerInterface {
      * the host side and pass it here as `attestation_challenge`. Never use
      * `generate_key_with_plugin("android-keystore", ...)` for WIA: it
      * would attest under a random challenge the backend's fixed formula
-     * cannot reproduce, making the attestation unverifiable.
+     * cannot reproduce, making the attestation unverifiable. The POLICY is
+     * equally the host's: the Keystore bakes exactly `policy` into the
+     * key, the attestation chain discloses it, and the backend's gate
+     * decides — siros-wscd-manager never invents or downgrades one.
      */
-    fun `generateAndroidKeystoreKeyWithChallenge`(`attestationChallenge`: kotlin.ByteArray, `algorithm`: FfiAlgorithm, `progress`: FfiProgressCallback): FfiGeneratedKey
+    fun `generateAndroidKeystoreKeyWithChallenge`(`attestationChallenge`: kotlin.ByteArray, `algorithm`: FfiAlgorithm, `policy`: FfiKeyPolicy, `progress`: FfiProgressCallback): FfiGeneratedKey
     
     /**
      * Generate a new key pair.
@@ -2004,12 +2009,11 @@ public interface FfiWscdManagerInterface {
      * Register the Android Keystore plugin under
      * [`crate::plugins::android_keystore::PLUGIN_ID`] (`"android-keystore"`).
      *
-     * One instance serves both WIA's forced path
-     * (`get_plugin_by_id("android-keystore")`/`generate_key_with_plugin`)
-     * and KA's pluggable path (`generate_key_for_level`/`resolve_for_generate`) -
-     * see [`crate::plugins::android_keystore::AndroidKeystorePlugin`]'s doc
-     * comment. Register it exactly once per process, like every other
-     * plugin.
+     * Register it exactly once per process, like every other plugin. The
+     * plugin's keys are made only through host-policy-carrying entries —
+     * WIA's [`generate_android_keystore_key_with_challenge`] (issue #183:
+     * the generic `generate_key`/`generate_key_with_plugin` paths have no
+     * policy source and are refused for this plugin).
      */
     fun `registerAndroidKeystorePlugin`(`callback`: FfiAndroidKeystoreCallback)
     
@@ -2470,8 +2474,10 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
     
     /**
      * Generate a key with the Android Keystore plugin under a
-     * CALLER-SUPPLIED attestation challenge, instead of the random one
-     * `generate_key`/`generate_key_for_level` use.
+     * CALLER-SUPPLIED attestation challenge and a REQUIRED host-supplied
+     * key policy (issue #183), instead of the random challenge and
+     * manager-invented policy `generate_key`/`generate_key_for_level` use
+     * for other plugins.
      *
      * **This is what Wallet Instance Attestation's instance-key
      * provisioning must use.** Per siros-sdk-kotlin #312's
@@ -2481,9 +2487,12 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * the host side and pass it here as `attestation_challenge`. Never use
      * `generate_key_with_plugin("android-keystore", ...)` for WIA: it
      * would attest under a random challenge the backend's fixed formula
-     * cannot reproduce, making the attestation unverifiable.
+     * cannot reproduce, making the attestation unverifiable. The POLICY is
+     * equally the host's: the Keystore bakes exactly `policy` into the
+     * key, the attestation chain discloses it, and the backend's gate
+     * decides — siros-wscd-manager never invents or downgrades one.
      */
-    @Throws(FfiWscdException::class)override fun `generateAndroidKeystoreKeyWithChallenge`(`attestationChallenge`: kotlin.ByteArray, `algorithm`: FfiAlgorithm, `progress`: FfiProgressCallback): FfiGeneratedKey {
+    @Throws(FfiWscdException::class)override fun `generateAndroidKeystoreKeyWithChallenge`(`attestationChallenge`: kotlin.ByteArray, `algorithm`: FfiAlgorithm, `policy`: FfiKeyPolicy, `progress`: FfiProgressCallback): FfiGeneratedKey {
             return FfiConverterTypeFfiGeneratedKey.lift(
     callWithHandle {
     uniffiRustCallWithError(FfiWscdException) { _status ->
@@ -2492,6 +2501,7 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
         
         FfiConverterByteArray.lower(`attestationChallenge`),
         FfiConverterTypeFfiAlgorithm.lower(`algorithm`),
+        FfiConverterTypeFfiKeyPolicy.lower(`policy`),
         FfiConverterTypeFfiProgressCallback.lower(`progress`),_status)
 }
     }
@@ -2677,12 +2687,11 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
      * Register the Android Keystore plugin under
      * [`crate::plugins::android_keystore::PLUGIN_ID`] (`"android-keystore"`).
      *
-     * One instance serves both WIA's forced path
-     * (`get_plugin_by_id("android-keystore")`/`generate_key_with_plugin`)
-     * and KA's pluggable path (`generate_key_for_level`/`resolve_for_generate`) -
-     * see [`crate::plugins::android_keystore::AndroidKeystorePlugin`]'s doc
-     * comment. Register it exactly once per process, like every other
-     * plugin.
+     * Register it exactly once per process, like every other plugin. The
+     * plugin's keys are made only through host-policy-carrying entries —
+     * WIA's [`generate_android_keystore_key_with_challenge`] (issue #183:
+     * the generic `generate_key`/`generate_key_with_plugin` paths have no
+     * policy source and are refused for this plugin).
      */
     @Throws(FfiWscdException::class)override fun `registerAndroidKeystorePlugin`(`callback`: FfiAndroidKeystoreCallback)
         = 
@@ -3601,6 +3610,73 @@ public object FfiConverterTypeFfiKeyInfo: FfiConverterRustBuffer<FfiKeyInfo> {
             FfiConverterTypeFfiAlgorithm.write(value.`algorithm`, buf)
             FfiConverterString.write(value.`pluginId`, buf)
             FfiConverterLong.write(value.`createdAt`, buf)
+    }
+}
+
+
+
+/**
+ * The key policy a HOST supplies for an android-keystore key generation
+ * (issue #183): siros-wscd-manager NEVER invents one — every member is the
+ * host's decision, the Keystore bakes exactly these into the key and its
+ * attestation chain, and go-wallet-backend's instance-key gate reads them
+ * back (the trust decision stays the backend's). The SDKs expose this as
+ * settings; the sample apps expose it in their settings UI. Generation
+ * entries take it as a REQUIRED parameter — there is no default.
+ */
+data class FfiKeyPolicy (
+    /**
+     * Per-use user authentication methods: `"biometric"` (STRONG biometric
+     * on Android) and/or `"device_credential"`. Empty = no per-use user
+     * authentication.
+     */
+    var `userAuthenticationMethods`: List<kotlin.String>
+    , 
+    /**
+     * Seconds one successful `"device_credential"` authentication unlocks
+     * the key (0 = per-use authentication). A window > 0 is only valid with
+     * `"device_credential"`-only methods: the platform has no validity
+     * window for STRONG biometric keys — the crate refuses the combination
+     * at the boundary, never a silent downgrade.
+     */
+    var `authenticationValiditySeconds`: kotlin.UInt
+    , 
+    /**
+     * Whether the device must be unlocked at signing time.
+     */
+    var `unlockedDeviceRequired`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiKeyPolicy: FfiConverterRustBuffer<FfiKeyPolicy> {
+    override fun read(buf: ByteBuffer): FfiKeyPolicy {
+        return FfiKeyPolicy(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiKeyPolicy) = (
+            FfiConverterSequenceString.allocationSize(value.`userAuthenticationMethods`) +
+            FfiConverterUInt.allocationSize(value.`authenticationValiditySeconds`) +
+            FfiConverterBoolean.allocationSize(value.`unlockedDeviceRequired`)
+    )
+
+    override fun write(value: FfiKeyPolicy, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`userAuthenticationMethods`, buf)
+            FfiConverterUInt.write(value.`authenticationValiditySeconds`, buf)
+            FfiConverterBoolean.write(value.`unlockedDeviceRequired`, buf)
     }
 }
 
@@ -5629,9 +5705,13 @@ public interface FfiAndroidKeystoreCallback {
     
     /**
      * `algorithm` is `ES256` (secp256r1, SHA-256) or `ES384` (secp384r1,
-     * SHA-384); `strong_box` is never set for `ES384`.
+     * SHA-384); `strong_box` is never set for `ES384`. The KEY POLICY
+     * (`user_authentication_methods`, `authentication_validity_seconds`,
+     * `unlocked_device_required`) is the host SDK's own setting, threaded
+     * through this crate untouched (issue #183): the host MUST bake exactly
+     * these into the key — its attestation chain discloses them.
      */
-    fun `generate`(`alias`: kotlin.String, `algorithm`: FfiAlgorithm, `attestationChallenge`: kotlin.ByteArray?, `strongBox`: kotlin.Boolean, `userAuthenticationMethods`: List<kotlin.String>, `unlockedDeviceRequired`: kotlin.Boolean): FfiAndroidKeystoreSecurityLevel
+    fun `generate`(`alias`: kotlin.String, `algorithm`: FfiAlgorithm, `attestationChallenge`: kotlin.ByteArray?, `strongBox`: kotlin.Boolean, `userAuthenticationMethods`: List<kotlin.String>, `authenticationValiditySeconds`: kotlin.UInt, `unlockedDeviceRequired`: kotlin.Boolean): FfiAndroidKeystoreSecurityLevel
     
     fun `certificateChain`(`alias`: kotlin.String): List<kotlin.ByteArray>
     
@@ -5662,7 +5742,7 @@ public interface FfiAndroidKeystoreCallback {
 // Put the implementation in an object so we don't pollute the top-level namespace
 internal object uniffiCallbackInterfaceFfiAndroidKeystoreCallback {
     internal object `generate`: UniffiCallbackInterfaceFfiAndroidKeystoreCallbackMethod0 {
-        override fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+        override fun callback(`uniffiHandle`: Long,`alias`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`attestationChallenge`: RustBuffer.ByValue,`strongBox`: Byte,`userAuthenticationMethods`: RustBuffer.ByValue,`authenticationValiditySeconds`: Int,`unlockedDeviceRequired`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeFfiAndroidKeystoreCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`generate`(
@@ -5671,6 +5751,7 @@ internal object uniffiCallbackInterfaceFfiAndroidKeystoreCallback {
                     FfiConverterOptionalByteArray.lift(`attestationChallenge`),
                     FfiConverterBoolean.lift(`strongBox`),
                     FfiConverterSequenceString.lift(`userAuthenticationMethods`),
+                    FfiConverterUInt.lift(`authenticationValiditySeconds`),
                     FfiConverterBoolean.lift(`unlockedDeviceRequired`),
                 )
             }

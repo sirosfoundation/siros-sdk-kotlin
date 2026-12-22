@@ -321,6 +321,62 @@ fun DiagnosticsSection(settings: DiagnosticsSettings) {
     }
 }
 
+/**
+ * The WIA instance key's policy section: every knob of the host's key policy
+ * (siros-wscd-manager #183) as a setting. The strict per-use shape is the
+ * highest assurance (one biometric ceremony per signature — a flow that signs
+ * N times prompts N times); the windowed device-credential shape is one
+ * unlock per flow. The attestation chain discloses exactly what is chosen
+ * here, and the backend's instance-key gate decides whether it qualifies —
+ * nothing silently downgrades.
+ */
+@Composable
+fun WiaKeyPolicySection(settings: WiaKeyPolicySettings) {
+    var windowText by remember(settings.windowSeconds) { mutableStateOf(settings.windowSeconds.toString()) }
+    SectionCard(title = "WIA Instance Key Policy") {
+        ToggleRow(
+            label = "Per-use biometric (strict)",
+            description = "Strong biometric or device credential for EVERY signature — the highest assurance an attested hardware key offers.",
+            checked = settings.mode == "strict",
+            onCheckedChange = { if (it) settings.onModeChange("strict") },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            label = "Device credential window",
+            description = "ONE device-credential unlock per flow: one authentication opens the key for the window below. The attestation discloses the weaker policy.",
+            checked = settings.mode == "window",
+            onCheckedChange = { if (it) settings.onModeChange("window") },
+        )
+        if (settings.mode == "window") {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = windowText,
+                onValueChange = {
+                    windowText = it
+                    it.toIntOrNull()?.let(settings.onWindowSecondsChange)
+                },
+                label = { Text("Window (seconds)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            label = "No user authentication",
+            description = "The key never asks for the user. Hardware-bound but user-unbound — the backend's gate may refuse it for high-assurance credentials.",
+            checked = settings.mode == "none",
+            onCheckedChange = { if (it) settings.onModeChange("none") },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            label = "Require unlocked device",
+            description = "No signing while the phone is locked.",
+            checked = settings.unlockedRequired,
+            onCheckedChange = settings.onUnlockedRequiredChange,
+        )
+    }
+}
+
 /** A label/description/switch row, the section toggles' shared shape. */
 @Composable
 private fun ToggleRow(
