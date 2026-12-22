@@ -218,6 +218,7 @@
     <string name="devices_refresh">Atualizar</string>
     <string name="devices_this_device">Este dispositivo</string>
     <string name="devices_instance_id">ID da instância</string>
+    <string name="wscd_user_auth_title">Confirme que é você para assinar</string>
     <string name="devices_wscd_type">Armazenamento de chaves</string>
     <string name="devices_last_attested">Última atestação</string>
     <string name="devices_status_reason">Motivo</string>

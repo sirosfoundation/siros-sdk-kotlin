@@ -218,6 +218,7 @@
     <string name="devices_refresh">Päivitä</string>
     <string name="devices_this_device">Tämä laite</string>
     <string name="devices_instance_id">Instanssitunnus</string>
+    <string name="wscd_user_auth_title">Vahvista henkilöllisyutesi allekirjoittaaksesi</string>
     <string name="devices_wscd_type">Avainten säilytys</string>
     <string name="devices_last_attested">Viimeksi todennettu</string>
     <string name="devices_status_reason">Syy</string>

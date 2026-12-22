@@ -294,6 +294,10 @@
     <string name="devices_this_device">This device</string>
     <string name="devices_instance_id">Instance ID</string>
     <string name="devices_wscd_type">Key storage</string>
+    <!-- The BiometricPrompt title for the per-use user authentication the
+         android-keystore WSCD plugin's WIA instance key demands at signing
+         time (WalletConfig.androidKeystoreAuthenticator). -->
+    <string name="wscd_user_auth_title">Confirm it\'s you to sign</string>
     <string name="devices_last_attested">Last attested</string>
     <string name="devices_status_reason">Reason</string>
     <string name="devices_status_active">Active</string>

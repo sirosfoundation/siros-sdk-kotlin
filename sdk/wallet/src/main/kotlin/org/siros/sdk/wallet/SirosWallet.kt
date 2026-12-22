@@ -3479,7 +3479,21 @@ class SirosWallet private constructor(
      */
     private fun ensureAndroidKeystorePluginRegistered(wscd: WscdManager) {
         if (!androidKeystorePluginRegistered) {
-            wscd.registerAndroidKeystorePlugin()
+            // The manager provisions the WIA instance key per-use user-authenticated
+            // (biometric/device-credential) and expects the host to run that ceremony
+            // inside the plugin's sign callback — registration without an authenticator
+            // hands the wallet a key that can never sign (every use fails "auth
+            // required", the WIA degrades to unattested, and the fallback-less proof
+            // sign fails the flow). Fail loud at registration, not at first sign.
+            val authenticator = config.androidKeystoreAuthenticator
+            if (authenticator == null) {
+                Timber.w(
+                    "Registering the android-keystore WSCD plugin without a user authenticator " +
+                        "(WalletConfig.androidKeystoreAuthenticator): its keys require per-use " +
+                        "user authentication and every sign on them will fail 'auth required'",
+                )
+            }
+            wscd.registerAndroidKeystorePlugin(authenticator = authenticator)
             androidKeystorePluginRegistered = true
         }
     }
@@ -7840,6 +7854,31 @@ class SirosWallet private constructor(
         override suspend fun requestAttestation(flowId: String, params: org.siros.sdk.transport.wmp.openid4x.EngineAttestationParams): org.siros.sdk.transport.wmp.openid4x.EngineAttestationResult {
             requireLive()
             return handleWmpAttestation(flowId, params)
+        }
+
+        // Issue #59 (wallet-core): the LOCAL engine's Host-port form of the same
+        // client-held response keys the remote profile's onResponseEncryptionKey/
+        // onDecryptCredentialResponse answer. Without these overrides the
+        // interface's null default made the in-process engine fall back to its
+        // OWN ephemeral pair: the engine decrypted the issuer's JWE itself,
+        // flagged the completion credential_response_encrypted, and the
+        // delivered-metadata gate refused what the wallet never opened
+        // (RESPONSE_UNAVAILABLE — the GDC diploma refusal, 2026-12-22). The
+        // carrier differs; the handlers behind it are the same wallet code.
+        override suspend fun requestResponseEncryptionKey(
+            flowId: String,
+            params: org.siros.sdk.transport.wmp.openid4x.EngineResponseEncryptionKeyParams,
+        ): org.siros.sdk.transport.wmp.openid4x.EngineResponseEncryptionKeyResult {
+            requireLive()
+            return handleWmpResponseEncryptionKey(flowId, params)
+        }
+
+        override suspend fun requestDecryptCredentialResponse(
+            flowId: String,
+            params: org.siros.sdk.transport.wmp.openid4x.EngineDecryptCredentialResponseParams,
+        ): org.siros.sdk.transport.wmp.openid4x.EngineDecryptCredentialResponseResult {
+            requireLive()
+            return handleWmpDecryptCredentialResponse(flowId, params)
         }
 
         override fun onProgress(flowId: String, step: String, detail: String?) {

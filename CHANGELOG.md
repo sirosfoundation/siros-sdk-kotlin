@@ -5,6 +5,18 @@ All notable changes to the SIROS SDK for Android will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed (SDK)
+
+- **The android-keystore WSCD plugin is registered with the host's user authenticator, never raw.** `SirosWallet.ensureAndroidKeystorePluginRegistered` called `WscdManager.registerAndroidKeystorePlugin()` with the default `authenticator = null`, but siros-wscd-manager provisions the WIA instance key per-use user-authenticated (biometric/device-credential) *by design* and expects the host to run that ceremony inside the plugin's sign callback — so the challenge-bound instance key the plugin generated could never sign: every use failed `auth required: no authenticator was configured`. WIA degraded silently to unattested, client-held DPoP to "unavailable" (all graceful, so tests stayed green), and the one ask with no fallback — the OID4VCI proof sign, whose JWK the engine had already published — failed the whole issuance flow (the 2026-12-22 GDC diploma regression). New `WalletConfig.androidKeystoreAuthenticator` carries the host's `UserAuthenticator` into the registration; a null there now logs a warning at registration time. siros-wscd-manager stays the sole key interface: this only supplies the ceremony callback its plugin contract demands.
+- **`WscdKeystoreAdapter.signJwsSignature` throws the refusals it can name instead of collapsing them into the fail-closed null** (the Swift twin's contract): `key_not_found`, `unsupported_algorithm` and the WSCD's own typed errors (auth required/cancelled, plugin, serialization) now reach the ask's flow error verbatim. The swallowed cause is what cost the GDC diploma regression its diagnosis: the flow died naming "This keystore cannot sign an engine proof's signing input", never "auth required".
+- **The LOCAL engine answers wallet-core #59's client-held response-encryption asks** (`response_encryption_key`/`decrypt_credential_response`): the wallet's private local-engine ask handler (`WalletEngineAskHandler`) overrides them and routes to the same `handleWmpResponseEncryptionKey`/`handleWmpDecryptCredentialResponse` the remote profile uses. The interface's null default had made the in-process engine fall back to its OWN ephemeral pair — the engine decrypted the issuer's JWE itself, flagged the completion `credential_response_encrypted`, and the delivered-metadata gate refused what the wallet never opened: `RESPONSE_UNAVAILABLE`, the second GDC diploma refusal (unmasked once the proof-sign regression was fixed). Local and remote engines now answer every ask identically; pinned by `WmpLocalEngineAskParityTest` (issue #183's sibling rule: both carriers, both SDKs).
+
+### Fixed (sample app)
+
+- `MainActivity` is a `FragmentActivity` and the wallet is configured with a `BiometricPromptAuthenticator` (`androidKeystoreAuthenticator`), so the WIA instance key's per-use ceremony is a real biometric prompt at signing time (the user is present — they just came back from the browser). Emulators keep the degraded path (a prompt can't be satisfied over ADB).
+
 ## [0.32.1] - 2026-12-22
 
 ### Added (sample app)

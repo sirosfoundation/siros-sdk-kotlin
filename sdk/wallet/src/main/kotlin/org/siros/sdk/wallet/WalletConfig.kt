@@ -14,6 +14,7 @@ import org.siros.sdk.credentials.CredentialStore
 import org.siros.sdk.keystore.Iso18045AssuranceScheme
 import org.siros.sdk.keystore.KeystoreManager
 import org.siros.sdk.keystore.NativeAttestationProvider
+import org.siros.sdk.keystore.UserAuthenticator
 import org.siros.sdk.keystore.WscdAssuranceScheme
 
 /**
@@ -141,6 +142,23 @@ data class WalletConfig(
     val httpClient: OkHttpClient? = null,
     val urlRewriter: ((String) -> String)? = null,
     val requireUserAuth: Boolean = true,
+    /**
+     * The user authenticator the wallet registers with the `android-keystore`
+     * WSCD plugin ([WscdManager.registerAndroidKeystorePlugin]) when that
+     * plugin's challenge-bound WIA instance-key path runs. The manager
+     * provisions the WIA instance key per-use user-authenticated by design
+     * (siros-wscd-manager bakes biometric/device-credential into its
+     * generation and expects the host to run the ceremony inside the plugin's
+     * sign callback) — without an authenticator here the key can never sign:
+     * every use fails `auth required`, the WIA silently degrades to
+     * unattested and the one ask with no fallback (the OID4VCI proof sign)
+     * fails the flow. siros-wscd-manager stays the sole key interface; this
+     * only supplies the ceremony callback its plugin contract demands.
+     * [org.siros.sdk.keystore.BiometricPromptAuthenticator] is the ready-made
+     * implementation. Null keeps today's degraded behavior and logs a warning
+     * at registration.
+     */
+    val androidKeystoreAuthenticator: UserAuthenticator? = null,
     val keystore: KeystoreManager? = null,
     val nativeAttestationProvider: NativeAttestationProvider? = null,
     /** Engine WebSocket URL. Defaults to backendUrl with port replaced by 8082. */
