@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -36,10 +38,10 @@ import androidx.compose.ui.unit.dp
  * comment (iOS registers redirect schemes statically; a runtime-added
  * backend there could never complete its own login).
  *
- * Switching is a LOGOUT: the wallet's account, credentials and cached trust
- * belong to the backend they came from, so the switch confirms, materializes
- * the profile into the connection settings, and disconnects - the user then
- * logs into the switched-to backend (WalletViewModel.switchBackend).
+ * Signed-in switching is a LOGOUT: the wallet's account, credentials and
+ * cached trust belong to the backend they came from, so [confirmSwitch] keeps
+ * the confirmation before materializing and disconnecting. Pre-login uses the
+ * same card with [confirmSwitch] false: no session exists to lose.
  */
 @Composable
 fun BackendRegistryCard(
@@ -48,6 +50,8 @@ fun BackendRegistryCard(
     onSaveBackend: (org.siros.sdk.sample.BackendProfile) -> Unit,
     onDeleteBackend: (String) -> Unit,
     onSwitchBackend: (String) -> Unit,
+    /** Signed-in switches confirm because they log out; pre-login switches do not. */
+    confirmSwitch: Boolean = true,
 ) {
     // The dialog's working state: null = closed, else the profile being
     // added or edited (a copy the fields mutate; saving hands it back).
@@ -81,9 +85,15 @@ fun BackendRegistryCard(
                         modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = isCurrent, onClick = {
-                            if (!isCurrent) pendingSwitch = profile
-                        })
+                        RadioButton(
+                            selected = isCurrent,
+                            onClick = {
+                                if (!isCurrent) {
+                                    if (confirmSwitch) pendingSwitch = profile else onSwitchBackend(profile.id)
+                                }
+                            },
+                            modifier = Modifier.semantics { contentDescription = "Use ${profile.name}" },
+                        )
                         Column {
                             Text(
                                 profile.name,
