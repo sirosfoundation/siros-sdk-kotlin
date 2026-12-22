@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -126,7 +127,14 @@ fun WalletChrome(
 /** Mark and product name on the left, the signed-in user's wallet on the right. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun WalletHeader(displayName: String?, displayNameOverride: String?, onBrand: Boolean, onAccount: () -> Unit, onEditDisplayName: () -> Unit = {}) {
+fun WalletHeader(
+    displayName: String?,
+    displayNameOverride: String?,
+    onBrand: Boolean,
+    onAccount: () -> Unit,
+    onEditDisplayName: () -> Unit = {},
+    onSettings: (() -> Unit)? = null,
+) {
     val background = if (onBrand) SirosDesign.mobileBrand else MaterialTheme.colorScheme.background
     val foreground = if (onBrand) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground
     Column(modifier = Modifier.fillMaxWidth().background(background).statusBarsPadding()) {
@@ -155,36 +163,47 @@ fun WalletHeader(displayName: String?, displayNameOverride: String?, onBrand: Bo
                 maxLines = 1,
             )
             Spacer(modifier = Modifier.weight(1f).width(12.dp))
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(CardCorner))
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClick = onAccount,
-                        // Long-press: rename the FULL header string
-                        // ("<name>'s Wallet") - the local override.
-                        onLongClick = onEditDisplayName,
+            if (onSettings != null) {
+                IconButton(onClick = onSettings) {
+                    Icon(
+                        Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.nav_settings),
+                        tint = foreground,
+                        modifier = Modifier.size(24.dp),
                     )
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.AccountCircle, contentDescription = null, tint = foreground, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    // The override is the FULL header string ("demo's
-                    // Wallet"), shown verbatim; blank/absent = derive from
-                    // the account's own display name as before.
-                    text = displayNameOverride?.takeIf { it.isNotBlank() }
-                        ?: if (displayName.isNullOrBlank()) {
-                            stringResource(R.string.header_my_wallet)
-                        } else {
-                            stringResource(R.string.header_wallet_of, displayName)
-                        },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(CardCorner))
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClick = onAccount,
+                            // Long-press: rename the FULL header string
+                            // ("<name>'s Wallet") - the local override.
+                            onLongClick = onEditDisplayName,
+                        )
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.AccountCircle, contentDescription = null, tint = foreground, modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        // The override is the FULL header string ("demo's
+                        // Wallet"), shown verbatim; blank/absent = derive from
+                        // the account's own display name as before.
+                        text = displayNameOverride?.takeIf { it.isNotBlank() }
+                            ?: if (displayName.isNullOrBlank()) {
+                                stringResource(R.string.header_my_wallet)
+                            } else {
+                                stringResource(R.string.header_wallet_of, displayName)
+                            },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = foreground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         if (!onBrand) HorizontalDivider(color = MaterialTheme.colorScheme.outline)

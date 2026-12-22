@@ -1378,6 +1378,7 @@ fun LoginScreen(
                 displayNameOverride = null,
                 onBrand = true,
                 onAccount = { if (showPreLoginSettings) showSettingsSheet = true },
+                onSettings = if (showPreLoginSettings) ({ showSettingsSheet = true }) else null,
             )
         },
     ) { padding ->
