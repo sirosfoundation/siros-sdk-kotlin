@@ -54,6 +54,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -526,6 +527,8 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
             backends = viewModel.knownBackends.collectAsState().value,
             currentBackendId = viewModel.currentBackendId.collectAsState().value,
             onSwitchBackend = viewModel::switchBackend,
+            onSaveBackend = viewModel::saveBackendProfile,
+            onDeleteBackend = viewModel::deleteBackendProfile,
             preferLocalReaderTrustEvaluation = preferLocalReaderTrustEvaluationState,
             readerTrustRootCertificatePem = readerTrustRootCertificatePemState,
             engineLocalEnabled = engineLocalEnabledState,
@@ -1297,11 +1300,13 @@ fun LoginScreen(
     wmpEngineMode: org.siros.sdk.wallet.WmpEngineMode,
     wmpSendUrl: String,
     wmpSseUrl: String,
-    // The registered backends to pick between before signing in (the
-    // pre-login picker materializes a profile into the connection fields).
+    // The registered backends to manage before signing in (switching
+    // materializes a profile into the connection fields).
     backends: List<org.siros.sdk.sample.BackendProfile> = emptyList(),
     currentBackendId: String? = null,
     onSwitchBackend: (String) -> Unit = {},
+    onSaveBackend: (org.siros.sdk.sample.BackendProfile) -> Unit = {},
+    onDeleteBackend: (String) -> Unit = {},
     preferLocalReaderTrustEvaluation: Boolean = false,
     readerTrustRootCertificatePem: String = "",
     engineLocalEnabled: Boolean = true,
@@ -1344,6 +1349,8 @@ fun LoginScreen(
             backends = backends,
             currentBackendId = currentBackendId,
             onSwitchBackend = onSwitchBackend,
+            onSaveBackend = onSaveBackend,
+            onDeleteBackend = onDeleteBackend,
             preferLocalReaderTrustEvaluation = preferLocalReaderTrustEvaluation,
             readerTrustRootCertificatePem = readerTrustRootCertificatePem,
             engineLocalEnabled = engineLocalEnabled,
@@ -1378,6 +1385,7 @@ fun LoginScreen(
                 displayNameOverride = null,
                 onBrand = true,
                 onAccount = { if (showPreLoginSettings) showSettingsSheet = true },
+                onSettings = if (showPreLoginSettings) ({ showSettingsSheet = true }) else null,
             )
         },
     ) { padding ->
@@ -1438,6 +1446,18 @@ fun LoginScreen(
                                 singleLine = true,
                                 enabled = !isLoading,
                                 shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = LocalContentColor.current,
+                                    unfocusedTextColor = LocalContentColor.current,
+                                    disabledTextColor = LocalContentColor.current,
+                                    focusedLabelColor = LocalContentColor.current,
+                                    unfocusedLabelColor = LocalContentColor.current,
+                                    disabledLabelColor = LocalContentColor.current,
+                                    cursorColor = LocalContentColor.current,
+                                    focusedSupportingTextColor = LocalContentColor.current,
+                                    unfocusedSupportingTextColor = LocalContentColor.current,
+                                    disabledSupportingTextColor = LocalContentColor.current,
+                                ),
                                 supportingText = { Text("${registerName.toByteArray().size}/64") },
                             )
                             Button(
@@ -1557,12 +1577,14 @@ fun PreLoginSettingsSheet(
     wmpEngineMode: org.siros.sdk.wallet.WmpEngineMode,
     wmpSendUrl: String,
     wmpSseUrl: String,
-    // The registered backends to pick between before signing in (switch
-    // materializes the profile into the fields below and disconnects -
-    // there is no wallet to disconnect yet, so it just sets the target).
+    // The registered backends to manage before signing in (switch
+    // materializes the profile into the fields below; with no wallet yet,
+    // it only sets the target).
     backends: List<org.siros.sdk.sample.BackendProfile> = emptyList(),
     currentBackendId: String? = null,
     onSwitchBackend: (String) -> Unit = {},
+    onSaveBackend: (org.siros.sdk.sample.BackendProfile) -> Unit = {},
+    onDeleteBackend: (String) -> Unit = {},
     preferLocalReaderTrustEvaluation: Boolean = false,
     readerTrustRootCertificatePem: String = "",
     engineLocalEnabled: Boolean = true,
@@ -1613,50 +1635,17 @@ fun PreLoginSettingsSheet(
                 color = SirosDesign.secondaryText,
             )
 
-            // The registered backends first: picking one materializes it
-            // into the fields below (and the prefs they persist), so the
-            // login that follows runs against the picked backend. No
-            // confirmation dialog pre-login - there is no session to lose.
-            if (backends.isNotEmpty()) {
-                Column {
-                    Text(
-                        "Known backends",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SirosDesign.secondaryText,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    backends.forEach { profile ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(
-                                    selected = profile.id == currentBackendId,
-                                    onClick = { onSwitchBackend(profile.id) },
-                                )
-                                Column {
-                                    Text(
-                                        profile.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Text(
-                                        "${profile.backendUrl} · ${profile.tenantId}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = SirosDesign.secondaryText,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // Full backend management before registration: add, edit,
+            // delete and switch profiles. Switching materializes the choice
+            // without a logout confirmation because no session exists yet.
+            BackendRegistryCard(
+                backends = backends,
+                currentBackendId = currentBackendId,
+                onSaveBackend = onSaveBackend,
+                onDeleteBackend = onDeleteBackend,
+                onSwitchBackend = onSwitchBackend,
+                confirmSwitch = false,
+            )
 
             OutlinedTextField(
                 value = editBackendUrl,
