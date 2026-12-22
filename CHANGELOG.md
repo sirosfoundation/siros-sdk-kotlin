@@ -5,6 +5,17 @@ All notable changes to the SIROS SDK for Android will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.1] - 2026-12-22
+
+### Added (sample app)
+
+- **Full backend-profile management before login (#504)** — the pre-login settings sheet now supports adding, editing, deleting, and switching named backend profiles, each with its own backend URL, tenant ID, and engine override. Pre-login switches apply immediately; signed-in switches keep their logout confirmation.
+
+### Fixed (sample app)
+
+- **The pre-login settings gear is restored (#504)** — the shared-header redesign had replaced it with the signed-in account action. Signed-in headers are unchanged.
+- **Registration-field contrast (#504)** — the display-name input, label, cursor, and supporting counter now use the dark authentication-card content color instead of low-contrast theme defaults.
+
 ## [0.32.0] - 2026-12-21
 
 ### Added (sample app)
