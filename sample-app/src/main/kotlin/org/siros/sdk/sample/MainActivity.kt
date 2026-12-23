@@ -2363,6 +2363,10 @@ fun SettingsTab(
                     SettingsSection.TRUST -> {
                         TrustSection(settings = trustSettings)
                         Spacer(modifier = Modifier.height(16.dp))
+                        // The WIA instance key's policy (siros-wscd-manager #183):
+                        // the key-storage choice's own knobs belong with them.
+                        WiaKeyPolicySection(settings = wiaKeyPolicySettings)
+                        Spacer(modifier = Modifier.height(16.dp))
                         // Security Keys folded into Security & Trust
                         // (2026-11-16 review): the key-storage choices are
                         // part of the trust surface. The WSCD screen and the
@@ -2403,7 +2407,6 @@ fun SettingsTab(
                         onButton = onShowDevices,
                     )
                     SettingsSection.DIAGNOSTICS -> DiagnosticsSection(settings = diagnosticsSettings)
-                    SettingsSection.WIA_KEY_POLICY -> WiaKeyPolicySection(settings = wiaKeyPolicySettings)
                     SettingsSection.DANGER -> SettingsDangerSection(
                         deletingAccount = deletingAccount,
                         onDeleteAccount = onDeleteAccount,
@@ -2431,7 +2434,6 @@ enum class SettingsSection(val label: String) {
     PROFILES("Profiles"),
     DEVICES("Devices"),
     DIAGNOSTICS("Diagnostics"),
-    WIA_KEY_POLICY("WIA Key Policy"),
     DANGER("Danger Zone"),
 }
 
@@ -2515,9 +2517,8 @@ private fun SettingsMenu(
 private fun SettingsSection.description(): String = when (this) {
     SettingsSection.GENERAL -> "This account, this app: facts, appearance, passkeys, other accounts."
     SettingsSection.BACKENDS -> "Every known backend, the current one, and the connection tuning."
-    SettingsSection.TRUST -> "Reader (RICAL) and issuer (VICAL) trust; the key storages (WSCD)."
+    SettingsSection.TRUST -> "Reader (RICAL) and issuer (VICAL) trust; the key storages (WSCD) and the WIA key policy."
     SettingsSection.CREDENTIALS -> "Consumption policy, BBS types, TS12 transaction data."
-    SettingsSection.WIA_KEY_POLICY -> "The WIA instance key's policy: authentication per use or per flow, the unlocked-device rule."
     SettingsSection.REQUEST_POLICY -> "Non-disclosure, expected origins, signed requests."
     SettingsSection.ZKP -> "BBS blind credentials."
     SettingsSection.PROFILES -> "TS12 transaction data; the presentation-behavior profiles."

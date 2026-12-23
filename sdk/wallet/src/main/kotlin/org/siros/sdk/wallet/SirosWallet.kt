@@ -3469,6 +3469,36 @@ class SirosWallet private constructor(
     @Volatile
     private var androidKeystorePluginRegistered = false
 
+    /** The WSCD plugin id the wallet's instance key lives under. */
+    private val androidKeystorePluginId: String get() = "android-keystore"
+
+    /**
+     * Seal the android-keystore plugin's CURRENT state (the kid↔alias map, sealed with the
+     * account-derived WSCD state key) into the account's container, so the next process
+     * restores THIS instance key instead of regenerating a new identity. Without this the
+     * instance key churns at every fresh login, and everything bound to the old key breaks
+     * across restarts: stored refresh-token grants (invalid_grant), the client-held DPoP
+     * asks (answering unavailable), credential expiry evaluations — the 2026-12-23 cascade.
+     * Call after every change to the plugin's keys (generation, rotation, retirement).
+     */
+    private suspend fun persistAndroidKeystorePluginState(wscd: WscdManager) {
+        val adapter = keystore as? WscdKeystoreAdapter ?: return
+        try {
+            val stateKey = adapter.getOrCreateWscdStateKey()
+            val sealed = wscd.exportAndroidKeystoreState(stateKey)
+            adapter.setWscdCredentialsState(
+                androidKeystorePluginId,
+                java.util.Base64.getEncoder().encodeToString(sealed),
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best-effort: the state re-seals on the next change, and the restore path
+            // falls back to a fresh registration when the entry is missing or unreadable.
+            Timber.w(e, "Sealing the android-keystore plugin state into the container failed")
+        }
+    }
+
     /**
      * Registers the `android-keystore` WSCD plugin on [wscd] (a no-op after the first successful call) so
      * [WscdManager.generateAndroidKeystoreKeyWithChallenge] - and, afterwards, plain [KeystoreManager.sign]/
@@ -3499,6 +3529,45 @@ class SirosWallet private constructor(
     }
 
     /**
+     * [ensureAndroidKeystorePluginRegistered], preferring the account's persisted plugin
+     * state: the android-keystore plugin's kid↔alias map lives only in process memory, so
+     * a fresh registration would make [ensureInstanceKeyId]'s "recorded but missing from the
+     * keystore" check regenerate a NEW instance key at every login — invalidating every
+     * stored grant (invalid_grant), DPoP binding and credential expiry bound to the old
+     * key (the 2026-12-23 cascade). The sealed state travels in the account's container,
+     * sealed with the same account-derived key [persistAndroidKeystorePluginState] used.
+     */
+    private suspend fun ensureAndroidKeystorePluginRegisteredWithState(wscd: WscdManager) {
+        if (androidKeystorePluginRegistered) return
+        val authenticator = config.androidKeystoreAuthenticator
+        if (authenticator == null) {
+            Timber.w(
+                "Registering the android-keystore WSCD plugin without a user authenticator " +
+                    "(WalletConfig.androidKeystoreAuthenticator): its keys require per-use " +
+                    "user authentication and every sign on them will fail 'auth required'",
+            )
+        }
+        val adapter = keystore as? WscdKeystoreAdapter
+        val persisted = adapter?.exportWscdCredentialsState()?.get(androidKeystorePluginId)
+        if (adapter != null && persisted != null) {
+            try {
+                wscd.registerAndroidKeystorePluginWithState(
+                    java.util.Base64.getDecoder().decode(persisted),
+                    adapter.getOrCreateWscdStateKey(),
+                    authenticator = authenticator,
+                )
+                androidKeystorePluginRegistered = true
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Restoring the android-keystore plugin state failed; registering fresh")
+            }
+        }
+        ensureAndroidKeystorePluginRegistered(wscd)
+    }
+
+    /**
      * Generates this installation's instance key. When the keystore can bind a key to an attestation challenge - a WSCD-backed
      * [keystore] (via the `android-keystore` plugin, [WscdManager.generateAndroidKeystoreKeyWithChallenge] - the fixed, forced
      * path real Android Key Attestation always uses, independent of whichever WSCD plugin the deployment has selected for
@@ -3521,11 +3590,16 @@ class SirosWallet private constructor(
                     val serverExpiresAt = challengeResponse["expires_at"]?.jsonPrimitive?.longOrNull?.let { it * 1000 }
                     val challengeHash = InstanceKeyEvidence.challengeHash(c)
                     val keyId = if (wscd != null) {
-                        ensureAndroidKeystorePluginRegistered(wscd)
+                        ensureAndroidKeystorePluginRegisteredWithState(wscd)
                         // The HOST's key policy (siros-wscd-manager #183: the manager never invents
                         // one): the Keystore bakes exactly this into the key and its attestation
                         // chain, and the backend's instance-key gate reads it back and decides.
-                        wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash, config.androidKeystoreWiaKeyPolicy)
+                        val generated = wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash, config.androidKeystoreWiaKeyPolicy)
+                        // The plugin's state (kid↔alias) lives only in process memory: seal it
+                        // into the account's container or the next login regenerates a NEW identity
+                        // and every stored grant/DPoP binding breaks (the 2026-12-23 cascade).
+                        persistAndroidKeystorePluginState(wscd)
+                        generated
                     } else {
                         keystore.generateAttestedKey("ES256", challengeHash)
                     }
