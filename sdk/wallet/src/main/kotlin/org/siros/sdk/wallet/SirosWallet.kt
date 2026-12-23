@@ -1961,6 +1961,14 @@ class SirosWallet private constructor(
         keystore.unlock(prfOutput.first, privateData, hkdfSalt, hkdfInfo, prfSaltBytes)
         unlockAvailableKeystores(prfOutput.first, privateData, hkdfSalt, hkdfInfo, prfSaltBytes)
 
+        // A fresh login is a new authentication state: drop the display cache's
+        // negative entries, whose failures were fetched under the PREVIOUS state —
+        // the 2026-12-23 churn had auth-failing fetches negative-cache the diploma's
+        // display document for ~24h, its SVG never rendering long after the auth was
+        // healthy again. Hits stay (a fetched document is as good as the network that
+        // served it); the misses refetch immediately under the fresh state.
+        (displayMetadataCache as? FileFetchCache)?.purgeMisses()
+
         // Register the android-keystore plugin EAGERLY, restored from the account's
         // persisted state — not lazily at the first instance-key use. The credential
         // cards' key binding (CredentialInstance.hasKey) reads the keystore's key list

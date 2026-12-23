@@ -40,6 +40,27 @@ class FileFetchCacheTest {
     }
 
     @Test
+    fun `purgeMisses drops the misses and keeps the hits`() = runTest {
+        val cache = FileFetchCache(file())
+        cache.put("hit", FetchBackoff.recordHit("""{"vct":"a"}""", nowMillis = 1000))
+        cache.put("miss", FetchBackoff.recordMiss(null, nowMillis = 2000))
+
+        cache.purgeMisses()
+
+        // The hit stays: a fetched document is as good as the network that
+        // served it. The miss is gone — the 2026-12-23 case: the failure was
+        // fetched under a broken authentication state and kept the diploma's
+        // display document refused for ~24h after the state was fixed.
+        assertEquals(FetchCacheStatus.HIT, cache.get("hit")!!.status)
+        assertNull(cache.get("miss"))
+
+        // And the purge survives a "process restart".
+        val reopened = FileFetchCache(file())
+        assertEquals(FetchCacheStatus.HIT, reopened.get("hit")!!.status)
+        assertNull(reopened.get("miss"))
+    }
+
+    @Test
     fun `a corrupt file is treated as empty and then overwritten cleanly`() = runTest {
         val f = file()
         f.parentFile!!.mkdirs()

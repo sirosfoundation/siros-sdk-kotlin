@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import org.siros.sdk.credentials.FetchCacheStatus
 import org.siros.sdk.credentials.FetchCache
 import org.siros.sdk.credentials.FetchCacheEntry
 import timber.log.Timber
@@ -84,6 +85,23 @@ class FileFetchCache(
             } catch (e: Exception) {
                 Timber.w(e, "FileFetchCache: failed to delete ${file.name}")
             }
+        }
+    }
+
+    /**
+     * Drop every negative ([FetchCacheStatus.MISS]) entry. A fresh login is a new
+     * authentication state: the failures that produced those entries — fetched while
+     * a broken instance key was failing the issuer's auth (the 2026-12-23 churn:
+     * the diploma's display document stayed negative-cached for ~24h after the fix,
+     * its SVG never rendering) — say nothing about the state that just began. Hits
+     * stay: a successfully fetched document is as good as the network that served it.
+     */
+    suspend fun purgeMisses() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val map = loadLocked()
+            val before = map.size
+            map.values.removeIf { it.status == FetchCacheStatus.MISS }
+            if (map.size != before) persistLocked(map)
         }
     }
 
