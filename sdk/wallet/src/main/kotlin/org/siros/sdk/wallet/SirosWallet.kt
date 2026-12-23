@@ -9976,8 +9976,28 @@ class SirosWallet private constructor(
             else -> requestedKey ?: keystore.publicKeyJwk(null, params.algorithm, false)?.keyId
                 ?: throw WalletException("This keystore cannot name its default proof key for an unnamed sign ask")
         }
-        val signature = keystore.signJwsSignature(keyId, params.toSignBytes, params.algorithm ?: "ES256")
-            ?: throw WalletException("This keystore cannot sign an engine proof's signing input")
+        val signature = try {
+            keystore.signJwsSignature(keyId, params.toSignBytes, params.algorithm ?: "ES256")
+                ?: throw WalletException("This keystore cannot sign an engine proof's signing input")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The proof/client-assertion sign is the ONE ask with no fallback:
+            // its failure IS the flow's failure, whatever the engine does next.
+            // The UI must never outlive it — the 2026-12-23 on-device hang had
+            // the spinner running forever because the engine never emitted a
+            // terminal event after the cancelled ask (filed on wallet-core).
+            // The reset ladder is idempotent: a later engine error event
+            // re-runs it harmlessly.
+            runCatching { resetIssuanceGuards() }
+            runCatching { returnToReadyState() }
+            eventListener?.onFlowError(
+                flowId = parentFlowId,
+                errorMessage = "The flow's proof could not be signed with $keyId: ${e.message}",
+                redirectUri = null,
+            )
+            throw WalletException("The flow's proof could not be signed with $keyId: ${e.message}", e)
+        }
         Timber.i("Proof signed for flow $parentFlowId (key=$keyId)")
         return signature
     }

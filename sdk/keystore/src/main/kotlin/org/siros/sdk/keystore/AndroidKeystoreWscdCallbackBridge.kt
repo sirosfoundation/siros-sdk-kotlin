@@ -165,8 +165,18 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         }
         if (methods.isNotEmpty()) {
             // Per-use: the ceremony binds to THIS Signature as a CryptoObject —
-            // the Keystore then lets exactly this object sign once.
-            prompt(alias, methods, backend.newSignature(alias), validity)
+            // the Keystore then lets exactly this ONE object sign. The sign below
+            // MUST use this very object: a fresh one was never authenticated,
+            // and using it means every instance-key sign fails AFTER its prompt
+            // — the morning build's total issuance break, found on-device
+            // 2026-12-23.
+            val bound = backend.newSignature(alias)
+            prompt(alias, methods, bound, validity)
+            val der = wrapPlatformExceptions("Android Keystore could not sign with $alias") {
+                bound.update(data)
+                bound.sign()
+            }
+            return EcdsaSignatures.derToRawLowS(der, curve)
         }
         val der = wrapPlatformExceptions("Android Keystore could not sign with $alias") {
             val signature = backend.newSignature(alias)
