@@ -6,6 +6,7 @@ import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -33,10 +34,15 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             val level: AndroidKeystoreSigner.SecurityLevel,
             val methods: Set<AndroidKeystoreSigner.AuthenticationMethod>,
             val keyPair: java.security.KeyPair,
+            /** The policy window this entry was generated with (siros-wscd-manager #183). */
+            val authenticationValiditySeconds: Int = 0,
         )
 
         private val entries = linkedMapOf<String, Entry>()
         val deleted = mutableListOf<String>()
+
+        /** When > 0, the next N newSignature calls throw UserNotAuthenticatedException — the windowed-key refusal (#510's shape). */
+        var failNewSignatureNTimes: Int = 0
 
         override fun generate(
             alias: String,
@@ -50,7 +56,7 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             if (strongBox && !strongBoxAvailable) throw AndroidKeyStoreBackend.StrongBoxUnavailable()
             val level = if (strongBox) AndroidKeystoreSigner.SecurityLevel.STRONGBOX else AndroidKeystoreSigner.SecurityLevel.TRUSTED_ENVIRONMENT
             val keyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(EcCurve.fromJwsAlgorithm(algorithm).jcaCurve)) }.generateKeyPair()
-            entries[alias] = Entry(level, userAuthenticationMethods, keyPair)
+            entries[alias] = Entry(level, userAuthenticationMethods, keyPair, authenticationValiditySeconds)
             return level
         }
 
@@ -65,8 +71,19 @@ class AndroidKeystoreWscdCallbackBridgeTest {
 
         override fun userAuthenticationMethods(alias: String): Set<AndroidKeystoreSigner.AuthenticationMethod> = entries.getValue(alias).methods
 
-        override fun newSignature(alias: String): Signature =
-            Signature.getInstance(EcCurve.of(publicKey(alias)).jcaSignature).apply { initSign(entries.getValue(alias).keyPair.private) }
+        override fun userAuthenticationValidity(alias: String): Int = entries.getValue(alias).authenticationValiditySeconds
+
+        override fun newSignature(alias: String): Signature {
+            // The Keystore refuses a windowed key's use AT initSign time (#510's
+            // finding: a try that started after newSignature() never reaches its
+            // own catch) — so the refusal is simulated here, before the Signature
+            // exists, exactly where the real one throws.
+            if (failNewSignatureNTimes > 0) {
+                failNewSignatureNTimes--
+                throw android.security.keystore.UserNotAuthenticatedException("window closed (fake)")
+            }
+            return Signature.getInstance(EcCurve.of(publicKey(alias)).jcaSignature).apply { initSign(entries.getValue(alias).keyPair.private) }
+        }
 
         override fun aliases(): List<String> = entries.keys.toList()
 
@@ -127,6 +144,70 @@ class AndroidKeystoreWscdCallbackBridgeTest {
             update(data)
         }
         assertTrue("the raw r||s signature must verify under the key's own public half", verifier.verify(der))
+    }
+
+    @Test
+    fun sign_onAWindowedKey_insideAnOpenWindow_promptsNobody() {
+        val backend = FakeBackend()
+        var prompts = 0
+        val bridge = AndroidKeystoreWscdCallbackBridge(backend, authenticator = { _ ->
+            prompts++
+            AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
+        })
+        bridge.generate(
+            "a", FfiAlgorithm.ES256, null,
+            strongBox = true,
+            userAuthenticationMethods = listOf("device_credential"),
+            unlockedDeviceRequired = true,
+            authenticationValiditySeconds = 30u,
+        )
+
+        val data = "hello".toByteArray()
+        val raw = bridge.sign("a", FfiAlgorithm.ES256, data)
+
+        // The whole point of the policy window (#183): a signature inside an open
+        // window needs NO ceremony at all — the eight-prompts-per-issuance bug.
+        assertEquals(0, prompts)
+        assertEquals(64, raw.size)
+    }
+
+    @Test
+    fun sign_onAWindowedKey_promptsOnlyOnTheKeystoresRefusal_andRetriesWithAFreshSignature() {
+        val backend = FakeBackend()
+        // The Keystore refuses the key's use at initSign time (#510: the refusal
+        // fires before the Signature exists, so the try must cover newSignature).
+        backend.failNewSignatureNTimes = 1
+        val requests = mutableListOf<UserAuthenticationRequest>()
+        val bridge = AndroidKeystoreWscdCallbackBridge(backend, authenticator = { request ->
+            requests.add(request)
+            AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
+        })
+        bridge.generate(
+            "a", FfiAlgorithm.ES256, null,
+            strongBox = true,
+            userAuthenticationMethods = listOf("device_credential"),
+            unlockedDeviceRequired = true,
+            authenticationValiditySeconds = 30u,
+        )
+
+        val data = "hello".toByteArray()
+        val raw = bridge.sign("a", FfiAlgorithm.ES256, data)
+
+        // ONE prompt, without a CryptoObject (the platform has no crypto-bound
+        // device-credential prompt), carrying the key's own window.
+        assertEquals(1, requests.size)
+        assertNull("the windowed prompt must not bind a CryptoObject", requests.first().signature)
+        assertEquals(30, requests.first().authenticationValiditySeconds)
+        assertEquals(setOf(AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL), requests.first().allowed)
+        // The retry used a FRESH Signature: had it reused the half-consumed one,
+        // this verification fails (it would have signed data || data).
+        val r = java.math.BigInteger(1, raw.copyOfRange(0, 32))
+        val s = java.math.BigInteger(1, raw.copyOfRange(32, 64))
+        val verifier = Signature.getInstance("SHA256withECDSA").apply {
+            initVerify(backend.publicKey("a"))
+            update(data)
+        }
+        assertTrue("the retried signature must verify as exactly one pass over the data", verifier.verify(derEncode(r, s)))
     }
 
     @Test
