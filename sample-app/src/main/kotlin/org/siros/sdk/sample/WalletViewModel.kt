@@ -4264,16 +4264,22 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
             // signing moment (the user is present: they just came back from the
             // browser). Emulators can't satisfy a biometric prompt over ADB, so
             // there the plugin keeps its degraded unattested behavior instead.
-            androidKeystoreAuthenticator = if (isEmulator) null else BiometricPromptAuthenticator(
-                // The CURRENT activity, resolved at prompt time (#512): a capture made here
-                // would die with the first rotation and every later ceremony would fail
-                // AuthCancelled on a destroyed activity.
-                activity = { currentActivity as FragmentActivity },
-                title = activity.getString(R.string.wscd_user_auth_title),
-            ),
+            wscdUserAuthenticator = if (isEmulator) {
+                org.siros.sdk.keystore.WscdUserAuthenticator.None
+            } else {
+                // Custom, not PlatformDefault: the sample resolves the CURRENT activity at
+                // prompt time (#512) — the wallet's own default captures its creation-time
+                // activity, which dies with the first rotation.
+                org.siros.sdk.keystore.WscdUserAuthenticator.Custom(
+                    BiometricPromptAuthenticator(
+                        activity = { currentActivity as FragmentActivity },
+                        title = activity.getString(R.string.wscd_user_auth_title),
+                    ),
+                )
+            },
             // The WIA instance key's policy from the settings (siros-wscd-manager
             // #183: host-supplied, never manager-invented — see updateWiaKeyPolicy).
-            androidKeystoreWiaKeyPolicy = wiaKeyPolicy(),
+            wscdWiaKeyPolicy = wiaKeyPolicy(),
             keystore = keystore,
             nativeAttestationProvider = nativeAttestationProvider,
             urlRewriter = if (proxyUrl.isNotBlank()) { url ->

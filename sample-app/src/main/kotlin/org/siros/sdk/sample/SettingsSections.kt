@@ -333,17 +333,17 @@ fun DiagnosticsSection(settings: DiagnosticsSettings) {
 @Composable
 fun WiaKeyPolicySection(settings: WiaKeyPolicySettings) {
     var windowText by remember(settings.windowSeconds) { mutableStateOf(settings.windowSeconds.toString()) }
-    SectionCard(title = "WIA Instance Key Policy") {
+    SectionCard(title = "Device key — how often am I asked?") {
         ToggleRow(
-            label = "Per-use biometric (strict)",
-            description = "Strong biometric or device credential for EVERY signature — the highest assurance an attested hardware key offers.",
+            label = "Confirm every time",
+            description = "Your face or device code is checked before every signature. Highest security; a flow that signs several times will ask several times.",
             checked = settings.mode == "strict",
             onCheckedChange = { if (it) settings.onModeChange("strict") },
         )
         Spacer(modifier = Modifier.height(8.dp))
         ToggleRow(
-            label = "Biometric window (one prompt)",
-            description = "ONE face prompt per flow: a weak-class biometric key with a validity window — every signature inside the window needs no ceremony. Never a PIN pad. The attestation discloses the weaker policy.",
+            label = "Confirm once per flow",
+            description = "One face check covers every signature within the time window below. Weaker proof: the issuer sees which mode you chose and may refuse it for high-security credentials.",
             checked = settings.mode == "window",
             onCheckedChange = { if (it) settings.onModeChange("window") },
         )
@@ -355,22 +355,22 @@ fun WiaKeyPolicySection(settings: WiaKeyPolicySettings) {
                     windowText = it
                     it.toIntOrNull()?.let(settings.onWindowSecondsChange)
                 },
-                label = { Text("Window (seconds)") },
+                label = { Text("Confirmations valid for (seconds)") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
         ToggleRow(
-            label = "No user authentication",
-            description = "The key never asks for the user. Hardware-bound but user-unbound — the backend's gate may refuse it for high-assurance credentials.",
+            label = "Never ask",
+            description = "Nothing is asked when signing. The key is still bound to this device, but not to you — issuers may refuse credentials issued this way.",
             checked = settings.mode == "none",
             onCheckedChange = { if (it) settings.onModeChange("none") },
         )
         Spacer(modifier = Modifier.height(8.dp))
         ToggleRow(
-            label = "Require unlocked device",
-            description = "No signing while the phone is locked.",
+            label = "Require an unlocked phone",
+            description = "Signing is refused while the phone is locked.",
             checked = settings.unlockedRequired,
             onCheckedChange = settings.onUnlockedRequiredChange,
         )

@@ -642,7 +642,8 @@ class InstanceKeyEvidenceFlowTest {
             "config" to WalletConfig(
                 backendUrl = "https://wallet.example.com",
                 redirectUri = "siros-sample://callback",
-                androidKeystoreAuthenticator = authenticator,
+                wscdUserAuthenticator = authenticator?.let(org.siros.sdk.keystore.WscdUserAuthenticator::Custom)
+                    ?: org.siros.sdk.keystore.WscdUserAuthenticator.None,
             ),
         )
         wallet.instanceKeyClock = { 1_000_000L }
@@ -734,7 +735,7 @@ class InstanceKeyEvidenceFlowTest {
             "config" to WalletConfig(
                 backendUrl = "https://wallet.example.com",
                 redirectUri = "siros-sample://callback",
-                androidKeystoreWiaKeyPolicy = policy,
+                wscdWiaKeyPolicy = policy,
             ),
         )
         wallet.instanceKeyClock = { 1_000_000L }

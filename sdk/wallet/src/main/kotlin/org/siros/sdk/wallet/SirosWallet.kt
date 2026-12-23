@@ -3534,24 +3534,40 @@ class SirosWallet private constructor(
      */
     private fun ensureAndroidKeystorePluginRegistered(wscd: WscdManager) {
         if (!androidKeystorePluginRegistered) {
-            // The manager provisions the WIA instance key per-use user-authenticated
-            // (biometric/device-credential) and expects the host to run that ceremony
-            // inside the plugin's sign callback — registration without an authenticator
-            // hands the wallet a key that can never sign (every use fails "auth
-            // required", the WIA degrades to unattested, and the fallback-less proof
-            // sign fails the flow). Fail loud at registration, not at first sign.
-            val authenticator = config.androidKeystoreAuthenticator
-            if (authenticator == null) {
-                Timber.w(
-                    "Registering the android-keystore WSCD plugin without a user authenticator " +
-                        "(WalletConfig.androidKeystoreAuthenticator): its keys require per-use " +
-                        "user authentication and every sign on them will fail 'auth required'",
-                )
-            }
-            wscd.registerAndroidKeystorePlugin(authenticator = authenticator)
+            wscd.registerAndroidKeystorePlugin(authenticator = resolveWscdUserAuthenticator())
             androidKeystorePluginRegistered = true
         }
     }
+
+    /**
+     * H2/H3 (docs/wscd-wia-settings-harmonization.md): the ceremony layer resolves
+     * here — the platform's own prompt by default, the host's custom one, or the
+     * explicit dead-key opt-out. The manager provisions the device key per-use
+     * user-authenticated BY DESIGN and expects the host to run that ceremony inside
+     * the plugin's sign callback; the null default of earlier releases handed the
+     * wallet a key that could never sign (the 2026-12-22 GDC regression's root), so
+     * the platform prompt is now the DEFAULT and "no ceremony" is a deliberate,
+     * warned choice.
+     */
+    private fun resolveWscdUserAuthenticator(): org.siros.sdk.keystore.UserAuthenticator? =
+        when (val ceremony = config.wscdUserAuthenticator) {
+            is org.siros.sdk.keystore.WscdUserAuthenticator.PlatformDefault ->
+                // The wallet's own best effort: the activity it was created with. A host
+                // whose activity recreates (rotation) should supply Custom with a
+                // live-activity source — the sample's rotation-safe wiring (#512).
+                org.siros.sdk.keystore.BiometricPromptAuthenticator(
+                    activity = { activity as androidx.fragment.app.FragmentActivity },
+                    title = org.siros.sdk.keystore.WscdUserAuthenticator.DEFAULT_PROMPT_TITLE,
+                )
+            is org.siros.sdk.keystore.WscdUserAuthenticator.Custom -> ceremony.authenticator
+            is org.siros.sdk.keystore.WscdUserAuthenticator.None -> {
+                Timber.w(
+                    "WalletConfig.wscdUserAuthenticator = NONE: the device key's plugin keys " +
+                        "require per-use user authentication and every sign on them will fail 'auth required'",
+                )
+                null
+            }
+        }
 
     /**
      * [ensureAndroidKeystorePluginRegistered], preferring the account's persisted plugin
@@ -3564,14 +3580,7 @@ class SirosWallet private constructor(
      */
     private suspend fun ensureAndroidKeystorePluginRegisteredWithState(wscd: WscdManager) {
         if (androidKeystorePluginRegistered) return
-        val authenticator = config.androidKeystoreAuthenticator
-        if (authenticator == null) {
-            Timber.w(
-                "Registering the android-keystore WSCD plugin without a user authenticator " +
-                    "(WalletConfig.androidKeystoreAuthenticator): its keys require per-use " +
-                    "user authentication and every sign on them will fail 'auth required'",
-            )
-        }
+        val authenticator = resolveWscdUserAuthenticator()
         val adapter = keystore as? WscdKeystoreAdapter
         val persisted = adapter?.exportWscdCredentialsState()?.get(androidKeystorePluginId)
         if (adapter != null && persisted != null) {
@@ -3619,7 +3628,7 @@ class SirosWallet private constructor(
                         // The HOST's key policy (siros-wscd-manager #183: the manager never invents
                         // one): the Keystore bakes exactly this into the key and its attestation
                         // chain, and the backend's instance-key gate reads it back and decides.
-                        val generated = wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash, config.androidKeystoreWiaKeyPolicy)
+                        val generated = wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash, config.wscdWiaKeyPolicy)
                         // The plugin's state (kid↔alias) lives only in process memory: seal it
                         // into the account's container or the next login regenerates a NEW identity
                         // and every stored grant/DPoP binding breaks (the 2026-12-23 cascade).
