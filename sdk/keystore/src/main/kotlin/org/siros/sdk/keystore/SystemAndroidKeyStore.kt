@@ -40,7 +40,20 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
         }
         if (userAuthenticationMethods.isNotEmpty()) {
             builder.setUserAuthenticationRequired(true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK in userAuthenticationMethods &&
+                authenticationValiditySeconds > 0
+            ) {
+                // The BIOMETRIC WINDOW (siros-wscd-manager #186): the legacy
+                // timeout API is the platform's shape for a key that accepts
+                // a BIOMETRIC OR the device credential within the window —
+                // the parameterized setUserAuthenticationParameters has only
+                // STRONG and DEVICE_CREDENTIAL flags (no weak bit exists in
+                // KeyProperties), and the credential-only form would force
+                // the lockscreen PIN pad this product never surfaces. The
+                // prompt offers the face; a Class 3 unlock satisfies it.
+                @Suppress("DEPRECATION")
+                builder.setUserAuthenticationValidityDurationSeconds(authenticationValiditySeconds)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 // The host's policy window verbatim (0: one authentication per use, bound to that use's
                 // CryptoObject; >0: one device-credential authentication unlocks the key for that many
                 // seconds — siros-wscd-manager #183's policy, never invented here).

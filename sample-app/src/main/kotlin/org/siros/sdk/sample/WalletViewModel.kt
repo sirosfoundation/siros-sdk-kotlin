@@ -1608,7 +1608,13 @@ class WalletViewModel(private val activity: Activity) : ViewModel() {
     /** The settings' [org.siros.sdk.keystore.WscdKeyPolicy] form — what buildWalletConfig hands the wallet. */
     private fun wiaKeyPolicy(): org.siros.sdk.keystore.WscdKeyPolicy {
         val methods = when (_wiaKeyPolicyMode.value) {
-            "window" -> setOf(org.siros.sdk.keystore.AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL)
+            // The biometric window: the weak-class biometric + device credential
+            // (the platform's window-compatible set, siros-wscd-manager #186) —
+            // ONE face prompt per flow, never the lockscreen PIN.
+            "window" -> setOf(
+                org.siros.sdk.keystore.AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK,
+                org.siros.sdk.keystore.AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL,
+            )
             "none" -> emptySet()
             else -> setOf(
                 org.siros.sdk.keystore.AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC,

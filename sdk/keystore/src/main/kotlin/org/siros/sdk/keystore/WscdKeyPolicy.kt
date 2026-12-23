@@ -26,8 +26,23 @@ class WscdKeyPolicy(
     init {
         require(authenticationValiditySeconds >= 0) { "authenticationValiditySeconds must not be negative" }
         if (authenticationValiditySeconds > 0) {
-            require(AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC !in userAuthenticationMethods) {
-                "a validity window (authenticationValiditySeconds > 0) is incompatible with BIOMETRIC (STRONG) methods"
+            // The platform's window-compatible set: weak biometrics and/or the
+            // device credential. A class 3 biometric (face, fingerprint)
+            // satisfies the weak class, so the windowed shape prompts with the
+            // face ONCE per flow — the STRONG class is per-use by platform
+            // design, and a windowed credential-only key's ceremony is the
+            // lockscreen PIN pad, which this product never surfaces
+            // (siros-wscd-manager #186, the 2026-12-23 design error).
+            for (method in userAuthenticationMethods) {
+                require(method != AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC) {
+                    "a validity window (authenticationValiditySeconds > 0) is incompatible with BIOMETRIC (STRONG) methods"
+                }
+                require(
+                    method == AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK ||
+                        method == AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
+                ) {
+                    "a validity window may only name BIOMETRIC_WEAK or DEVICE_CREDENTIAL, not $method"
+                }
             }
             require(userAuthenticationMethods.isNotEmpty()) {
                 "a validity window must name what one authentication unlocks (no methods given)"
@@ -53,6 +68,7 @@ class WscdKeyPolicy(
             userAuthenticationMethods = userAuthenticationMethods.map {
                 when (it) {
                     AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC -> "biometric"
+                    AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK -> "biometric_weak"
                     AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL -> "device_credential"
                 }
             },
@@ -77,13 +93,18 @@ class WscdKeyPolicy(
         )
 
         /**
-         * The windowed shape: one device-credential authentication unlocks the key for
-         * [windowSeconds] — ONE ceremony per flow instead of one per signature. The attestation
-         * chain discloses exactly this weaker policy, and the backend's gate decides whether the
-         * deployment accepts it — the host never silently downgrades.
+         * The biometric window: ONE biometric prompt per flow. A weak-class
+         * (Class 2) biometric key with a validity window — the platform's
+         * documented window-compatible set, which a Class 3 face/fingerprint
+         * unlock satisfies: the user is prompted with their face once, and
+         * every signature inside [windowSeconds] needs no ceremony at all.
+         * Never the lockscreen PIN pad (siros-wscd-manager #186).
          */
-        fun deviceCredentialWindow(windowSeconds: Int): WscdKeyPolicy = WscdKeyPolicy(
-            userAuthenticationMethods = setOf(AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL),
+        fun biometricWindow(windowSeconds: Int): WscdKeyPolicy = WscdKeyPolicy(
+            userAuthenticationMethods = setOf(
+                AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK,
+                AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL,
+            ),
             authenticationValiditySeconds = windowSeconds,
             unlockedDeviceRequired = true,
         )

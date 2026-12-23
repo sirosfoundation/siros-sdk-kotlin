@@ -156,6 +156,15 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
         /** A strong (class 3) biometric: an inherence factor. */
         BIOMETRIC,
 
+        /**
+         * A weak (class 2) biometric: the biometric class that CAN open a
+         * validity window — the platform's documented window-compatible set is
+         * weak biometrics and/or the device credential. A class 3 biometric
+         * (face, fingerprint) satisfies it, so a weak-biometric windowed key
+         * prompts with the face ONCE per flow — never the lockscreen PIN.
+         */
+        BIOMETRIC_WEAK,
+
         /** The device PIN, pattern or password: a knowledge factor. Per use from Android 11. */
         DEVICE_CREDENTIAL,
     }
@@ -566,6 +575,9 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
         internal fun keystoreAuthTypes(methods: Set<AuthenticationMethod>): Int {
             var types = 0
             if (AuthenticationMethod.BIOMETRIC in methods) types = types or android.security.keystore.KeyProperties.AUTH_BIOMETRIC_STRONG
+            // BIOMETRIC_WEAK has no KeyProperties flag: the weak class is expressed by the
+            // KEY's own shape (the legacy timeout API accepts biometric-or-credential within
+            // the window), not by an auth-type bit — see SystemAndroidKeyStore.generate.
             if (AuthenticationMethod.DEVICE_CREDENTIAL in methods) types = types or android.security.keystore.KeyProperties.AUTH_DEVICE_CREDENTIAL
             return types
         }
@@ -593,6 +605,7 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
 
         internal fun userAuthenticationName(method: AuthenticationMethod): String = when (method) {
             AuthenticationMethod.BIOMETRIC -> "biometric"
+            AuthenticationMethod.BIOMETRIC_WEAK -> "biometric_weak"
             AuthenticationMethod.DEVICE_CREDENTIAL -> "device_credential"
         }
 
@@ -601,7 +614,8 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
             AuthenticationFactor(AuthenticationCategory.POSSESSION, POSSESSION_METHOD),
             when (method) {
                 // Android does not say which biometric (fingerprint, face) or credential (PIN, pattern, password).
-                AuthenticationMethod.BIOMETRIC -> AuthenticationFactor(AuthenticationCategory.INHERENCE, "other")
+                AuthenticationMethod.BIOMETRIC, AuthenticationMethod.BIOMETRIC_WEAK ->
+                    AuthenticationFactor(AuthenticationCategory.INHERENCE, "other")
                 AuthenticationMethod.DEVICE_CREDENTIAL -> AuthenticationFactor(AuthenticationCategory.KNOWLEDGE, "other")
             },
         )

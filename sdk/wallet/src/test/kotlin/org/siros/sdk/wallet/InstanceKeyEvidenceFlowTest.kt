@@ -717,7 +717,7 @@ class InstanceKeyEvidenceFlowTest {
         // setting IS what the Keystore bakes into the key and its attestation chain.
         // The windowed device-credential shape is the one-ceremony-per-flow policy the
         // eight-prompt GDC run demanded; the strict per-use shape is the default.
-        val policy = org.siros.sdk.keystore.WscdKeyPolicy.deviceCredentialWindow(30)
+        val policy = org.siros.sdk.keystore.WscdKeyPolicy.biometricWindow(30)
         val keystore = mockk<KeystoreManager>(relaxed = true, moreInterfaces = arrayOf(WscdManager::class))
         val wscd = keystore as WscdManager
         every { wscd.registerAndroidKeystorePlugin(any(), any()) } just Runs

@@ -342,8 +342,8 @@ fun WiaKeyPolicySection(settings: WiaKeyPolicySettings) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         ToggleRow(
-            label = "Device credential window",
-            description = "ONE device-credential unlock per flow: one authentication opens the key for the window below. The attestation discloses the weaker policy.",
+            label = "Biometric window (one prompt)",
+            description = "ONE face prompt per flow: a weak-class biometric key with a validity window — every signature inside the window needs no ceremony. Never a PIN pad. The attestation discloses the weaker policy.",
             checked = settings.mode == "window",
             onCheckedChange = { if (it) settings.onModeChange("window") },
         )

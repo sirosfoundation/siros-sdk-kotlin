@@ -194,11 +194,19 @@ class AndroidKeystoreWscdCallbackBridgeTest {
         val raw = bridge.sign("a", FfiAlgorithm.ES256, data)
 
         // ONE prompt, without a CryptoObject (the platform has no crypto-bound
-        // device-credential prompt), carrying the key's own window.
+        // prompt for a windowed key), carrying the key's window and the window's
+        // own method set — the weak biometric class is always named (the readback
+        // may not carry it; the window's semantics are biometric-OR-credential).
         assertEquals(1, requests.size)
         assertNull("the windowed prompt must not bind a CryptoObject", requests.first().signature)
         assertEquals(30, requests.first().authenticationValiditySeconds)
-        assertEquals(setOf(AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL), requests.first().allowed)
+        assertEquals(
+            setOf(
+                AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL,
+                AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK,
+            ),
+            requests.first().allowed,
+        )
         // The retry used a FRESH Signature: had it reused the half-consumed one,
         // this verification fails (it would have signed data || data).
         val r = java.math.BigInteger(1, raw.copyOfRange(0, 32))

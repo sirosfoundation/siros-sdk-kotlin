@@ -156,7 +156,12 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
                 first.update(data)
                 first.sign()
             } catch (e: UserNotAuthenticatedException) {
-                prompt(alias, methods, null, validity)
+                // The window's own semantics are biometric-OR-credential: the prompt
+                // offers the FACE (the weak class — a Class 3 unlock satisfies it),
+                // with the credential as the fallback. The readback's method set may
+                // not carry the weak class (KeyProperties has no weak bit), so the
+                // windowed prompt always names it.
+                prompt(alias, methods + AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK, null, validity)
                 val second = backend.newSignature(alias)
                 second.update(data)
                 second.sign()
@@ -245,6 +250,7 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
 
     private fun AndroidKeystoreSigner.AuthenticationMethod.toWireName(): String = when (this) {
         AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC -> "biometric"
+        AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK -> "biometric_weak"
         AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL -> "device_credential"
     }
 
@@ -256,6 +262,7 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
      */
     private fun String.toAuthenticationMethodOrNull(): AndroidKeystoreSigner.AuthenticationMethod? = when (this) {
         "biometric" -> AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC
+        "biometric_weak" -> AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK
         "device_credential" -> AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
         else -> null
     }
