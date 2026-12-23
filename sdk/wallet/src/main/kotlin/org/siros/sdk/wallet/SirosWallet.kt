@@ -1961,6 +1961,23 @@ class SirosWallet private constructor(
         keystore.unlock(prfOutput.first, privateData, hkdfSalt, hkdfInfo, prfSaltBytes)
         unlockAvailableKeystores(prfOutput.first, privateData, hkdfSalt, hkdfInfo, prfSaltBytes)
 
+        // Register the android-keystore plugin EAGERLY, restored from the account's
+        // persisted state — not lazily at the first instance-key use. The credential
+        // cards' key binding (CredentialInstance.hasKey) reads the keystore's key list
+        // at render time, and a not-yet-registered plugin makes a live diploma read as
+        // keyless/exhausted — the shadow overlay with Renew/Delete on a fresh credential
+        // (found on-device 2026-12-23). Best-effort: a failure here leaves the lazy
+        // path in generateInstanceKey as the fallback and never blocks login.
+        (keystore as? WscdManager)?.let { wscd ->
+            try {
+                ensureAndroidKeystorePluginRegisteredWithState(wscd)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Eager android-keystore plugin registration failed; the lazy path remains")
+            }
+        }
+
         // Scope session store to this account
         val accountId = "${config.tenantId}:${userId}"
         sessionStore.activeAccountId = accountId

@@ -2402,7 +2402,7 @@ fun SettingsTab(
                     }
                     SettingsSection.DEVICES -> SettingsLinkCard(
                         title = "Devices",
-                        description = "This account's wallet instances (SID-AUTH-06).",
+                        description = "This account's wallet instances: the wallets signed in to this account.",
                         button = "Manage devices",
                         onButton = onShowDevices,
                     )
