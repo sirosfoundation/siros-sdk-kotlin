@@ -248,11 +248,8 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         AndroidKeystoreSigner.SecurityLevel.UNKNOWN -> FfiAndroidKeystoreSecurityLevel.UNKNOWN
     }
 
-    private fun AndroidKeystoreSigner.AuthenticationMethod.toWireName(): String = when (this) {
-        AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC -> "biometric"
-        AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK -> "biometric_weak"
-        AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL -> "device_credential"
-    }
+    private fun AndroidKeystoreSigner.AuthenticationMethod.toWireName(): String =
+        WscdKeyPolicy.wireNames.getValue(this)
 
     /**
      * The reverse of [toWireName] - `null` for an unrecognized string, which
@@ -260,12 +257,8 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
      * silently dropping the method (see [generate]'s doc comment on why
      * dropping is unsafe).
      */
-    private fun String.toAuthenticationMethodOrNull(): AndroidKeystoreSigner.AuthenticationMethod? = when (this) {
-        "biometric" -> AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC
-        "biometric_weak" -> AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK
-        "device_credential" -> AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
-        else -> null
-    }
+    private fun String.toAuthenticationMethodOrNull(): AndroidKeystoreSigner.AuthenticationMethod? =
+        WscdKeyPolicy.wireNames.entries.firstOrNull { it.value == this }?.key
 
     /**
      * The curve of an algorithm the Android Keystore plugin asks for: ES256 or ES384. Anything else is refused - the OKP variants

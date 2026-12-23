@@ -65,18 +65,23 @@ class WscdKeyPolicy(
     /** The manager's wire form: exactly the members siros-wscd-manager's FfiKeyPolicy carries. */
     internal fun toFfi(): uniffi.siros_wscd_manager.FfiKeyPolicy =
         uniffi.siros_wscd_manager.FfiKeyPolicy(
-            userAuthenticationMethods = userAuthenticationMethods.map {
-                when (it) {
-                    AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC -> "biometric"
-                    AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK -> "biometric_weak"
-                    AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL -> "device_credential"
-                }
-            },
+            userAuthenticationMethods = userAuthenticationMethods.map { wireNames.getValue(it) },
             authenticationValiditySeconds = authenticationValiditySeconds.toUInt(),
             unlockedDeviceRequired = unlockedDeviceRequired,
         )
 
     companion object {
+        /**
+         * H8: the ONE wire vocabulary on this side of the FFI — the exact strings
+         * siros-wscd-manager's KeyPolicy::validate accepts (v0.18.1). The manager is
+         * the authority: a method without a wire name here cannot be expressed to it.
+         */
+        val wireNames: Map<AndroidKeystoreSigner.AuthenticationMethod, String> = mapOf(
+            AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC to "biometric",
+            AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK to "biometric_weak",
+            AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL to "device_credential",
+        )
+
         /**
          * The strict shape the pre-#183 hard-coding described: per-use STRONG biometric or device
          * credential, unlocked device — one ceremony per signature. The highest assurance an
