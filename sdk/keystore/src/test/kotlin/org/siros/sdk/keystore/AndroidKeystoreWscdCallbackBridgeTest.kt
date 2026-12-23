@@ -260,6 +260,60 @@ class AndroidKeystoreWscdCallbackBridgeTest {
     }
 
     @Test
+    fun sign_whenTheAuthenticatorItselfFails_throwsAuthCancelledNotTheRawException() {
+        val backend = FakeBackend()
+        val authenticator = UserAuthenticator { _ -> throw java.io.IOException("sensor offline") }
+        val bridge = AndroidKeystoreWscdCallbackBridge(backend, authenticator)
+        bridge.generate(
+            "a",
+            FfiAlgorithm.ES256,
+            null,
+            strongBox = true,
+            userAuthenticationMethods = listOf("biometric"),
+            unlockedDeviceRequired = false,
+            authenticationValiditySeconds = 0u,
+        )
+
+        try {
+            bridge.sign("a", FfiAlgorithm.ES256, "hello".toByteArray())
+            fail("expected FfiWscdException.AuthCancelled")
+        } catch (e: FfiWscdException.AuthCancelled) {
+            // The ceremony's own failure is the user's cancellation as far
+            // as the manager is concerned — a raw exception must not cross
+            // the FFI as an UnexpectedUniFFICallbackError.
+            assertTrue(e.message!!.contains("user authentication failed or was cancelled"))
+            assertTrue(e.message!!.contains("sensor offline"))
+        }
+    }
+
+    @Test
+    fun sign_whenTheAuthenticatorAnswersAMethodTheKeyDoesNotAllow_throwsAuthCancelled() {
+        val backend = FakeBackend()
+        val authenticator = UserAuthenticator { _ ->
+            AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
+        }
+        val bridge = AndroidKeystoreWscdCallbackBridge(backend, authenticator)
+        bridge.generate(
+            "a",
+            FfiAlgorithm.ES256,
+            null,
+            strongBox = true,
+            userAuthenticationMethods = listOf("biometric"),
+            unlockedDeviceRequired = false,
+            authenticationValiditySeconds = 0u,
+        )
+
+        try {
+            bridge.sign("a", FfiAlgorithm.ES256, "hello".toByteArray())
+            fail("expected FfiWscdException.AuthCancelled")
+        } catch (e: FfiWscdException.AuthCancelled) {
+            // The key answers for what it was generated with: a ceremony
+            // that returns something else is a refusal, never a downgrade.
+            assertTrue(e.message!!.contains("does not allow"))
+        }
+    }
+
+    @Test
     fun publicKeyJwk_returnsAParseableEcJwk() {
         val backend = FakeBackend()
         val bridge = AndroidKeystoreWscdCallbackBridge(backend)

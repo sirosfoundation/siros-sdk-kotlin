@@ -41,6 +41,7 @@ import org.siros.sdk.keystore.AttestationChain
 import org.siros.sdk.keystore.KeyInfo
 import org.siros.sdk.keystore.KeystoreManager
 import org.siros.sdk.keystore.UserAuthenticator
+import org.siros.sdk.keystore.WscdKeystoreAdapter
 import org.siros.sdk.keystore.WscdManager
 
 /** Instance-key evidence in the WIA flow (go-wallet-backend pull 486): one key per challenge, a NEW key and challenge on failure. */
@@ -744,5 +745,119 @@ class InstanceKeyEvidenceFlowTest {
         generateInstanceKey(wallet)
 
         assertEquals(policy, captured.captured)
+    }
+
+    // ── the plugin state's seal/restore: the 2026-12-23 instance-key churn cascade's fix ──
+
+    /**
+     * A WSCD-backed keystore that is ALSO a [WscdKeystoreAdapter] — what the live
+     * app always builds — so the plugin-state seal/restore paths run ([wscdRig]'s
+     * KeystoreManager+WscdManager mock bails at the `as? WscdKeystoreAdapter` cast,
+     * which is exactly why those paths went untested until the churn cascade).
+     *
+     * [persistedPluginState]: the account container's sealed `android-keystore`
+     * entry, as a previous login's [WscdKeystoreAdapter.setWscdCredentialsState]
+     * wrote it. [sealThrows]/[restoreThrows] drive the two best-effort catches.
+     */
+    private fun adapterRig(
+        persistedPluginState: String? = null,
+        sealThrows: Boolean = false,
+        restoreThrows: Boolean = false,
+    ): Pair<SirosWallet, WscdKeystoreAdapter> {
+        val adapter = mockk<WscdKeystoreAdapter>(relaxed = true)
+        val sealedPluginState = ByteArray(64) { 7 }
+        val stateKey = ByteArray(32) { (it + 3).toByte() }
+        coEvery { adapter.exportWscdCredentialsState() } returns
+            if (persistedPluginState != null) mapOf("android-keystore" to persistedPluginState) else emptyMap()
+        coEvery { adapter.getOrCreateWscdStateKey() } returns stateKey
+        every { adapter.exportAndroidKeystoreState(stateKey) } answers {
+            if (sealThrows) throw RuntimeException("the container is sealed read-only") else sealedPluginState
+        }
+        if (restoreThrows) {
+            every { adapter.registerAndroidKeystorePluginWithState(any(), any(), any(), any()) } throws
+                RuntimeException("the persisted state did not authenticate")
+        }
+        coEvery { adapter.generateAndroidKeystoreKeyWithChallenge(any(), any()) } returns "android-key-1"
+        val api = mockk<BackendApiClient>(relaxed = true)
+        coEvery { api.requestWIAChallenge() } returns buildJsonObject { put("challenge", JsonPrimitive("C-wscd-1")) }
+        val wallet = SirosWalletTest().newWallet(
+            "keystore" to adapter,
+            "apiClient" to api,
+            "instanceKeyMutex" to kotlinx.coroutines.sync.Mutex(),
+            "wiaMutex" to kotlinx.coroutines.sync.Mutex(),
+            "dpopBoundInstanceKeys" to java.util.concurrent.ConcurrentHashMap.newKeySet<String>(),
+            "config" to WalletConfig(
+                backendUrl = "https://wallet.example.com",
+                redirectUri = "siros-sample://callback",
+                wscdUserAuthenticator = org.siros.sdk.keystore.WscdUserAuthenticator.None,
+            ),
+        )
+        wallet.instanceKeyClock = { 1_000_000L }
+        wallet.deviceStateFingerprint = { "os-1" }
+        return wallet to adapter
+    }
+
+    @Test
+    fun afterAGenerationThePluginsStateIsSealedIntoTheAccountContainer() {
+        // The plugin's kid↔alias map lives only in process memory: without
+        // this seal the next login regenerates a NEW instance key and every
+        // stored grant (invalid_grant), DPoP binding and credential expiry
+        // bound to the old key breaks — the 2026-12-23 cascade.
+        val (wallet, adapter) = adapterRig()
+
+        assertEquals("android-key-1", generateInstanceKey(wallet))
+
+        coVerify(exactly = 1) { adapter.getOrCreateWscdStateKey() }
+        coVerify(exactly = 1) { adapter.exportAndroidKeystoreState(ByteArray(32) { (it + 3).toByte() }) }
+        coVerify(exactly = 1) {
+            adapter.setWscdCredentialsState(
+                "android-keystore",
+                java.util.Base64.getEncoder().encodeToString(ByteArray(64) { 7 }),
+            )
+        }
+    }
+
+    @Test
+    fun aSealFailureNeverFailsTheGeneration_theStateResealsOnTheNextChange() {
+        val (wallet, adapter) = adapterRig(sealThrows = true)
+
+        // Best-effort by design: the generation itself must succeed, and the
+        // next change (rotation, retirement) re-seals.
+        assertEquals("android-key-1", generateInstanceKey(wallet))
+        coVerify(exactly = 0) { adapter.setWscdCredentialsState(any(), any()) }
+    }
+
+    @Test
+    fun aPersistedPluginStateIsRestored_theWalletKeepsTheIdentityTheAccountAlreadyHas() {
+        val persisted = java.util.Base64.getEncoder().encodeToString(ByteArray(64) { 9 })
+        val (wallet, adapter) = adapterRig(persistedPluginState = persisted)
+
+        assertEquals("android-key-1", generateInstanceKey(wallet))
+
+        // Restored from the container — never a fresh registration, which
+        // would make ensureInstanceKeyId's "recorded but missing" check
+        // churn a new identity at every login.
+        verify(exactly = 1) {
+            adapter.registerAndroidKeystorePluginWithState(
+                ByteArray(64) { 9 },
+                ByteArray(32) { (it + 3).toByte() },
+                any(),
+                any(),
+            )
+        }
+        verify(exactly = 0) { adapter.registerAndroidKeystorePlugin(any(), any()) }
+    }
+
+    @Test
+    fun aFailedRestoreFallsBackToAFreshRegistration_theKeyStillGenerates() {
+        val persisted = java.util.Base64.getEncoder().encodeToString(ByteArray(64) { 9 })
+        val (wallet, adapter) = adapterRig(persistedPluginState = persisted, restoreThrows = true)
+
+        assertEquals("android-key-1", generateInstanceKey(wallet))
+
+        // The restore's failure (wrong key, modified ciphertext, legacy
+        // plaintext) must degrade to the fresh path, never to no plugin.
+        verify(exactly = 1) { adapter.registerAndroidKeystorePluginWithState(any(), any(), any(), any()) }
+        verify(exactly = 1) { adapter.registerAndroidKeystorePlugin(any(), any()) }
     }
 }

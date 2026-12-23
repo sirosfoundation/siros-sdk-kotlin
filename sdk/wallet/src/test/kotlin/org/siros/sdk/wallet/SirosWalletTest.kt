@@ -10612,6 +10612,93 @@ class SirosWalletTest {
 
     private class StopHere : RuntimeException()
 
+    // ── the eager android-keystore plugin registration at login (the shadow-card fix) ──
+
+    /**
+     * finishLogin's reflection shape, stopping right after the eager
+     * registration's section (at the first write past it, `userId =`).
+     */
+    private fun finishLogin_stoppingAtUserIdWrite(wallet: SirosWallet) {
+        val method = SirosWallet::class.declaredMemberFunctions.first { it.name == "finishLogin" }
+        method.isAccessible = true
+        val params = method.parameters.associateWith<kotlin.reflect.KParameter, Any?> {
+            when (it.name) {
+                null -> wallet
+                "userId" -> "u1"
+                "credId" -> byteArrayOf(1)
+                "prfOutput" -> org.siros.sdk.auth.PrfOutput(ByteArray(32) { 3 })
+                "prefetchedPrivateData" -> "container".toByteArray()
+                else -> null
+            }
+        }.filter { (p, v) -> v != null || p.name == null || !p.isOptional }
+        try {
+            kotlinx.coroutines.runBlocking { method.callSuspendBy(params) }
+            org.junit.Assert.fail("expected to stop at the userId write")
+        } catch (e: java.lang.reflect.InvocationTargetException) {
+            if (e.cause !is StopHere) throw e
+        } catch (_: StopHere) {
+        }
+    }
+
+    @Test
+    fun finishLogin_registersTheAndroidKeystorePluginEagerly_fromThePersistedState() = runTest(dispatcher) {
+        // The credential cards' key binding (CredentialInstance.hasKey) reads
+        // the keystore's key list at render time: a not-yet-registered plugin
+        // makes a live diploma read as keyless/exhausted — the shadow card
+        // with Renew/Delete on a fresh credential (found on-device
+        // 2026-12-23). The registration must happen at LOGIN, restored from
+        // the account's sealed state, not lazily at the first use.
+        val adapter = mockk<org.siros.sdk.keystore.WscdKeystoreAdapter>(relaxed = true)
+        val sealed = ByteArray(64) { 9 }
+        val stateKey = ByteArray(32) { (it + 3).toByte() }
+        coEvery { adapter.exportWscdCredentialsState() } returns
+            mapOf("android-keystore" to java.util.Base64.getEncoder().encodeToString(sealed))
+        coEvery { adapter.getOrCreateWscdStateKey() } returns stateKey
+        val sessionStore = mockk<SessionStore>(relaxed = true)
+        val b64 = java.util.Base64.getEncoder()
+        every { sessionStore.hkdfSalt } returns b64.encodeToString(ByteArray(32))
+        every { sessionStore.hkdfInfo } returns b64.encodeToString(ByteArray(32))
+        every { sessionStore.prfSalt } returns b64.encodeToString(ByteArray(32))
+        every { sessionStore.userId = any() } throws StopHere()
+        val wallet = newWallet(
+            "keystore" to adapter, "sessionStore" to sessionStore,
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com", redirectUri = "siros-sample://callback"),
+            "accountRegistry" to mockk<AccountRegistry>(relaxed = true),
+        )
+
+        finishLogin_stoppingAtUserIdWrite(wallet)
+
+        verify(exactly = 1) {
+            adapter.registerAndroidKeystorePluginWithState(sealed, stateKey, any(), any())
+        }
+        verify(exactly = 0) { adapter.registerAndroidKeystorePlugin(any(), any()) }
+    }
+
+    @Test
+    fun finishLogin_survivesAFailedEagerRegistration_theLazyPathRemains() = runTest(dispatcher) {
+        // Best-effort by design: a failure here (the container unreadable,
+        // the state not authenticating) leaves the lazy path in
+        // generateInstanceKey as the fallback and never blocks login.
+        val adapter = mockk<org.siros.sdk.keystore.WscdKeystoreAdapter>(relaxed = true)
+        coEvery { adapter.exportWscdCredentialsState() } throws RuntimeException("the container is unreadable")
+        val sessionStore = mockk<SessionStore>(relaxed = true)
+        val b64 = java.util.Base64.getEncoder()
+        every { sessionStore.hkdfSalt } returns b64.encodeToString(ByteArray(32))
+        every { sessionStore.hkdfInfo } returns b64.encodeToString(ByteArray(32))
+        every { sessionStore.prfSalt } returns b64.encodeToString(ByteArray(32))
+        every { sessionStore.userId = any() } throws StopHere()
+        val wallet = newWallet(
+            "keystore" to adapter, "sessionStore" to sessionStore,
+            "config" to WalletConfig(backendUrl = "https://wallet.example.com", redirectUri = "siros-sample://callback"),
+            "accountRegistry" to mockk<AccountRegistry>(relaxed = true),
+        )
+
+        finishLogin_stoppingAtUserIdWrite(wallet)
+
+        verify(exactly = 0) { adapter.registerAndroidKeystorePluginWithState(any(), any(), any(), any()) }
+        verify(exactly = 0) { adapter.registerAndroidKeystorePlugin(any(), any()) }
+    }
+
     @Test
     fun finishLogin_unlocks_with_the_logging_in_passkeys_own_hkdf_values() = runTest(dispatcher) {
         val a = TwoPasskeyAccount()

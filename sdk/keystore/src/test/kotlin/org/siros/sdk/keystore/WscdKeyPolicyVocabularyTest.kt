@@ -39,6 +39,18 @@ class WscdKeyPolicyVocabularyTest {
             }
         }
     }
+
+    @Test
+    fun theSignersOwnMethodNamesAreTheSameVocabulary() {
+        // userAuthenticationName feeds the SCA factors and the attestation
+        // readback — a second spelling of the same strings would drift.
+        AndroidKeystoreSigner.AuthenticationMethod.entries.forEach { method ->
+            assertEquals(
+                WscdKeyPolicy.wireNames.getValue(method),
+                AndroidKeystoreSigner.userAuthenticationName(method),
+            )
+        }
+    }
 }
 
 /** The wire vocabulary, in one place: [AndroidKeystoreSigner.AuthenticationMethod] ↔ the manager's strings. */
