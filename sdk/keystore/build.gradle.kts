@@ -73,7 +73,12 @@ dependencies {
     // the FfiAndroidKeystoreCallback.generate callback threads the window;
     // the generic generate path refuses android-keystore keys (policy is
     // host-supplied or nothing, never manager-invented).
-    implementation("org.siros:siros-wscd-manager:0.17.0")
+    // 0.18.1 (2026-12-23): the state-restore reconciliation accepts the
+    // biometric classes modulo the weak/strong naming — a biometric-window
+    // key (0.18.0) reported its biometric as STRONG live (KeyProperties has
+    // no weak bit) and from_state refused the sealed state, churning the
+    // instance key at every login.
+    implementation("org.siros:siros-wscd-manager:0.18.1")
     // JNA is required by UniFFI-generated Kotlin bindings.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Circuits fetched from go-zk-circuits (see ZkCircuitClient, sdk/credentials)
