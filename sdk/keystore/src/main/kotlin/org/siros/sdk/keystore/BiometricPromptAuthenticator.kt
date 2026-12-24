@@ -3,6 +3,7 @@ package org.siros.sdk.keystore
 
 import android.os.Build
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
@@ -81,7 +82,17 @@ class BiometricPromptAuthenticator @JvmOverloads constructor(
                     val callback = object : BiometricPrompt.AuthenticationCallback() {
                         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                             val method = when (result.authenticationType) {
-                                BiometricPrompt.AUTHENTICATION_RESULT_TYPE_BIOMETRIC -> AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC
+                                BiometricPrompt.AUTHENTICATION_RESULT_TYPE_BIOMETRIC ->
+                                    // A biometric result reports the class the POLICY asked for:
+                                    // STRONG when the strong class was in the allowed set, the
+                                    // weak (windowable) class otherwise — never a method the
+                                    // request did not name (the used-check below would then
+                                    // refuse the very authentication the prompt just performed).
+                                    if (AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC in request.allowed) {
+                                        AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC
+                                    } else {
+                                        AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK
+                                    }
                                 BiometricPrompt.AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL ->
                                     AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
                                 else -> null
@@ -121,7 +132,25 @@ class BiometricPromptAuthenticator @JvmOverloads constructor(
                         cleanup()
                         prompt.cancelAuthentication()
                     }
-                    prompt.authenticate(info, BiometricPrompt.CryptoObject(request.signature))
+                    if (request.authenticationValiditySeconds > 0) {
+                        // A WINDOWED device-credential key (siros-wscd-manager #183's policy): the
+                        // platform has no crypto-bound device-credential prompt, so this opens the
+                        // window without a CryptoObject — every signature inside it needs no
+                        // ceremony at all. Never `CryptoObject` here: it would throw, and binding
+                        // per-use semantics to a windowed key is exactly the eight-prompts bug.
+                        prompt.authenticate(info)
+                    } else {
+                        // Per-use: the authentication is bound to THIS Signature as a CryptoObject -
+                        // the Keystore then lets exactly this object sign once. Fail closed if the
+                        // per-use path somehow arrived without one: an unbound "per-use" ceremony
+                        // would be a silent policy downgrade.
+                        val signature = request.signature
+                            ?: throw KeystoreException(
+                                "A per-use authentication must bind to its signature",
+                                errorCode = "user_authentication_unavailable",
+                            )
+                        prompt.authenticate(info, BiometricPrompt.CryptoObject(signature))
+                    }
                 }
             }
         }
@@ -134,6 +163,7 @@ class BiometricPromptAuthenticator @JvmOverloads constructor(
         fun authenticatorsFor(allowed: Set<AndroidKeystoreSigner.AuthenticationMethod>, sdk: Int): Int {
             var a = 0
             if (AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC in allowed) a = a or BIOMETRIC_STRONG
+            if (AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK in allowed) a = a or BIOMETRIC_WEAK
             if (AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL in allowed && sdk >= Build.VERSION_CODES.R) {
                 a = a or DEVICE_CREDENTIAL
             }

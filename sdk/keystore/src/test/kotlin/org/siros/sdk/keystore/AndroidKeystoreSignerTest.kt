@@ -75,6 +75,7 @@ class AndroidKeystoreSignerTest {
             strongBox: Boolean,
             userAuthenticationMethods: Set<AuthenticationMethod>,
             unlockedDeviceRequired: Boolean,
+            authenticationValiditySeconds: Int,
         ): SecurityLevel {
             generatedOn = Thread.currentThread().name
             if (strongBox && !strongBoxAvailable) throw AndroidKeyStoreBackend.StrongBoxUnavailable()

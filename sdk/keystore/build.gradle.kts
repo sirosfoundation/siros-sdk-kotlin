@@ -67,7 +67,18 @@ dependencies {
     // the FFI key-form vocabulary #480's key abstraction is fed by.
     // 0.15.0 (2026-12-09): ES384 software holder keys + the Android
     // Keystore callback bridge's ES384 API (siros-wscd-manager #172).
-    implementation("org.siros:siros-wscd-manager:0.16.0")
+    // 0.17.0 (2026-12-23): the HOST's key policy (issue #183) —
+    // generateAndroidKeystoreKeyWithChallenge takes a REQUIRED FfiKeyPolicy
+    // (user-authentication methods, validity window, unlocked-device rule);
+    // the FfiAndroidKeystoreCallback.generate callback threads the window;
+    // the generic generate path refuses android-keystore keys (policy is
+    // host-supplied or nothing, never manager-invented).
+    // 0.18.1 (2026-12-23): the state-restore reconciliation accepts the
+    // biometric classes modulo the weak/strong naming — a biometric-window
+    // key (0.18.0) reported its biometric as STRONG live (KeyProperties has
+    // no weak bit) and from_state refused the sealed state, churning the
+    // instance key at every login.
+    implementation("org.siros:siros-wscd-manager:0.18.1")
     // JNA is required by UniFFI-generated Kotlin bindings.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Circuits fetched from go-zk-circuits (see ZkCircuitClient, sdk/credentials)

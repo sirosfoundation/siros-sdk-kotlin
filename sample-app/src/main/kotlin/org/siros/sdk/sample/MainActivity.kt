@@ -170,6 +170,10 @@ class MainActivity : FragmentActivity() {
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     viewModel = viewModel(factory = vmFactory)
+                    // #512: the ViewModel outlives activity recreations (rotation); everything
+                    // that shows UI (the BiometricPrompt ceremony) resolves the CURRENT activity
+                    // through this, never the one captured at construction.
+                    viewModel.currentActivity = this@MainActivity
                     LaunchedEffect(Unit) {
                         dispatchIncomingUri(intent?.data)
                         // The launching intent is handled once: an activity re-created later (a configuration change, a return from the
@@ -1228,6 +1232,35 @@ fun WalletScreen(viewModel: WalletViewModel, onVerify: () -> Unit) {
                                 journalMaxEntries = viewModel.journalMaxEntries.collectAsState().value,
                                 onJournalMaxEntries = viewModel::updateJournalMaxEntries,
                             ),
+                            // The WIA instance key's policy (siros-wscd-manager #183):
+                            // every knob of the host's key policy, applied at the
+                            // next wallet construction.
+                            wiaKeyPolicySettings = WiaKeyPolicySettings(
+                                mode = viewModel.wiaKeyPolicyMode.collectAsState().value,
+                                onModeChange = { mode ->
+                                    viewModel.updateWiaKeyPolicy(
+                                        mode,
+                                        viewModel.wiaKeyPolicyWindowSeconds.value,
+                                        viewModel.wiaKeyPolicyUnlockedRequired.value,
+                                    )
+                                },
+                                windowSeconds = viewModel.wiaKeyPolicyWindowSeconds.collectAsState().value,
+                                onWindowSecondsChange = { seconds ->
+                                    viewModel.updateWiaKeyPolicy(
+                                        viewModel.wiaKeyPolicyMode.value,
+                                        seconds,
+                                        viewModel.wiaKeyPolicyUnlockedRequired.value,
+                                    )
+                                },
+                                unlockedRequired = viewModel.wiaKeyPolicyUnlockedRequired.collectAsState().value,
+                                onUnlockedRequiredChange = { unlocked ->
+                                    viewModel.updateWiaKeyPolicy(
+                                        viewModel.wiaKeyPolicyMode.value,
+                                        viewModel.wiaKeyPolicyWindowSeconds.value,
+                                        unlocked,
+                                    )
+                                },
+                            ),
                             preferLocalReaderTrustEvaluation = viewModel.preferLocalReaderTrustEvaluation.collectAsState().value,
                             onUpdatePreferLocalReaderTrustEvaluation = viewModel::updatePreferLocalReaderTrustEvaluation,
                             readerTrustRootCertificatePem = viewModel.readerTrustRootCertificatePem.collectAsState().value,
@@ -2189,6 +2222,7 @@ fun SettingsTab(
     // The Diagnostics bundle (SettingsSections.kt): the diagnostic toggles
     // + the journal cap, moved out of the Account card 2026-11-16.
     diagnosticsSettings: DiagnosticsSettings = DiagnosticsSettings(),
+    wiaKeyPolicySettings: WiaKeyPolicySettings = WiaKeyPolicySettings(),
     // The Profiles bundle (2026-11-16 review): TS12 transaction data - the
     // presentation-behavior profiles, their own sub-menu.
     transactionDataEnabled: Boolean = false,
@@ -2329,6 +2363,10 @@ fun SettingsTab(
                     SettingsSection.TRUST -> {
                         TrustSection(settings = trustSettings)
                         Spacer(modifier = Modifier.height(16.dp))
+                        // The WIA instance key's policy (siros-wscd-manager #183):
+                        // the key-storage choice's own knobs belong with them.
+                        WiaKeyPolicySection(settings = wiaKeyPolicySettings)
+                        Spacer(modifier = Modifier.height(16.dp))
                         // Security Keys folded into Security & Trust
                         // (2026-11-16 review): the key-storage choices are
                         // part of the trust surface. The WSCD screen and the
@@ -2364,7 +2402,7 @@ fun SettingsTab(
                     }
                     SettingsSection.DEVICES -> SettingsLinkCard(
                         title = "Devices",
-                        description = "This account's wallet instances (SID-AUTH-06).",
+                        description = "This account's wallet instances: the wallets signed in to this account.",
                         button = "Manage devices",
                         onButton = onShowDevices,
                     )
@@ -2479,7 +2517,7 @@ private fun SettingsMenu(
 private fun SettingsSection.description(): String = when (this) {
     SettingsSection.GENERAL -> "This account, this app: facts, appearance, passkeys, other accounts."
     SettingsSection.BACKENDS -> "Every known backend, the current one, and the connection tuning."
-    SettingsSection.TRUST -> "Reader (RICAL) and issuer (VICAL) trust; the key storages (WSCD)."
+    SettingsSection.TRUST -> "Reader (RICAL) and issuer (VICAL) trust; the key storages (WSCD) and the WIA key policy."
     SettingsSection.CREDENTIALS -> "Consumption policy, BBS types, TS12 transaction data."
     SettingsSection.REQUEST_POLICY -> "Non-disclosure, expected origins, signed requests."
     SettingsSection.ZKP -> "BBS blind credentials."

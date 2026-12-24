@@ -72,6 +72,25 @@ data class DiagnosticsSettings(
     val journalMaxEntries: Int = 10,
     val onJournalMaxEntries: (Int) -> Unit = {},
 )
+
+/**
+ * The WIA instance key's policy section (siros-wscd-manager #183: the
+ * manager never invents a key policy — the host states it, the Keystore
+ * bakes it into the key and its attestation chain, and the backend's
+ * instance-key gate reads it back and decides). EVERY knob of the policy,
+ * per the tree-root AGENTS.md rule.
+ */
+data class WiaKeyPolicySettings(
+    /** "strict" (per-use biometric+device credential) | "window" (one device-credential unlock per flow) | "none". */
+    val mode: String = "strict",
+    val onModeChange: (String) -> Unit = {},
+    /** The window in seconds, when the mode is "window". */
+    val windowSeconds: Int = 30,
+    val onWindowSecondsChange: (Int) -> Unit = {},
+    /** Whether signing requires an unlocked device. */
+    val unlockedRequired: Boolean = true,
+    val onUnlockedRequiredChange: (Boolean) -> Unit = {},
+)
 /**
  * The post-login Connection editor: the pre-login sheet's fields, opened
  * from the Backends section (the tester's 2026-12-04 finding: the

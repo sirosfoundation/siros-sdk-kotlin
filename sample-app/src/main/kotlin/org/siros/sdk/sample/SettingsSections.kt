@@ -321,6 +321,62 @@ fun DiagnosticsSection(settings: DiagnosticsSettings) {
     }
 }
 
+/**
+ * The WIA instance key's policy section: every knob of the host's key policy
+ * (siros-wscd-manager #183) as a setting. The strict per-use shape is the
+ * highest assurance (one biometric ceremony per signature — a flow that signs
+ * N times prompts N times); the windowed device-credential shape is one
+ * unlock per flow. The attestation chain discloses exactly what is chosen
+ * here, and the backend's instance-key gate decides whether it qualifies —
+ * nothing silently downgrades.
+ */
+@Composable
+fun WiaKeyPolicySection(settings: WiaKeyPolicySettings) {
+    var windowText by remember(settings.windowSeconds) { mutableStateOf(settings.windowSeconds.toString()) }
+    SectionCard(title = "Device key — how often am I asked?") {
+        ToggleRow(
+            label = "Confirm every time",
+            description = "Your face or device code is checked before every signature. Highest security; a flow that signs several times will ask several times.",
+            checked = settings.mode == "strict",
+            onCheckedChange = { if (it) settings.onModeChange("strict") },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            label = "Confirm once per flow",
+            description = "One face check covers every signature within the time window below. Weaker proof: the issuer sees which mode you chose and may refuse it for high-security credentials.",
+            checked = settings.mode == "window",
+            onCheckedChange = { if (it) settings.onModeChange("window") },
+        )
+        if (settings.mode == "window") {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = windowText,
+                onValueChange = {
+                    windowText = it
+                    it.toIntOrNull()?.let(settings.onWindowSecondsChange)
+                },
+                label = { Text("Confirmations valid for (seconds)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            label = "Never ask",
+            description = "Nothing is asked when signing. The key is still bound to this device, but not to you — issuers may refuse credentials issued this way.",
+            checked = settings.mode == "none",
+            onCheckedChange = { if (it) settings.onModeChange("none") },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            label = "Require an unlocked phone",
+            description = "Signing is refused while the phone is locked.",
+            checked = settings.unlockedRequired,
+            onCheckedChange = settings.onUnlockedRequiredChange,
+        )
+    }
+}
+
 /** A label/description/switch row, the section toggles' shared shape. */
 @Composable
 private fun ToggleRow(

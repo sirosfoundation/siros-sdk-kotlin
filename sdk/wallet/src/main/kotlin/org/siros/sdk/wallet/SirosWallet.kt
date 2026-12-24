@@ -1961,6 +1961,31 @@ class SirosWallet private constructor(
         keystore.unlock(prfOutput.first, privateData, hkdfSalt, hkdfInfo, prfSaltBytes)
         unlockAvailableKeystores(prfOutput.first, privateData, hkdfSalt, hkdfInfo, prfSaltBytes)
 
+        // A fresh login is a new authentication state: drop the display cache's
+        // negative entries, whose failures were fetched under the PREVIOUS state —
+        // the 2026-12-23 churn had auth-failing fetches negative-cache the diploma's
+        // display document for ~24h, its SVG never rendering long after the auth was
+        // healthy again. Hits stay (a fetched document is as good as the network that
+        // served it); the misses refetch immediately under the fresh state.
+        (displayMetadataCache as? FileFetchCache)?.purgeMisses()
+
+        // Register the android-keystore plugin EAGERLY, restored from the account's
+        // persisted state — not lazily at the first instance-key use. The credential
+        // cards' key binding (CredentialInstance.hasKey) reads the keystore's key list
+        // at render time, and a not-yet-registered plugin makes a live diploma read as
+        // keyless/exhausted — the shadow overlay with Renew/Delete on a fresh credential
+        // (found on-device 2026-12-23). Best-effort: a failure here leaves the lazy
+        // path in generateInstanceKey as the fallback and never blocks login.
+        (keystore as? WscdManager)?.let { wscd ->
+            try {
+                ensureAndroidKeystorePluginRegisteredWithState(wscd)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Eager android-keystore plugin registration failed; the lazy path remains")
+            }
+        }
+
         // Scope session store to this account
         val accountId = "${config.tenantId}:${userId}"
         sessionStore.activeAccountId = accountId
@@ -3469,6 +3494,36 @@ class SirosWallet private constructor(
     @Volatile
     private var androidKeystorePluginRegistered = false
 
+    /** The WSCD plugin id the wallet's instance key lives under. */
+    private val androidKeystorePluginId: String get() = "android-keystore"
+
+    /**
+     * Seal the android-keystore plugin's CURRENT state (the kid↔alias map, sealed with the
+     * account-derived WSCD state key) into the account's container, so the next process
+     * restores THIS instance key instead of regenerating a new identity. Without this the
+     * instance key churns at every fresh login, and everything bound to the old key breaks
+     * across restarts: stored refresh-token grants (invalid_grant), the client-held DPoP
+     * asks (answering unavailable), credential expiry evaluations — the 2026-12-23 cascade.
+     * Call after every change to the plugin's keys (generation, rotation, retirement).
+     */
+    private suspend fun persistAndroidKeystorePluginState(wscd: WscdManager) {
+        val adapter = keystore as? WscdKeystoreAdapter ?: return
+        try {
+            val stateKey = adapter.getOrCreateWscdStateKey()
+            val sealed = wscd.exportAndroidKeystoreState(stateKey)
+            adapter.setWscdCredentialsState(
+                androidKeystorePluginId,
+                java.util.Base64.getEncoder().encodeToString(sealed),
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best-effort: the state re-seals on the next change, and the restore path
+            // falls back to a fresh registration when the entry is missing or unreadable.
+            Timber.w(e, "Sealing the android-keystore plugin state into the container failed")
+        }
+    }
+
     /**
      * Registers the `android-keystore` WSCD plugin on [wscd] (a no-op after the first successful call) so
      * [WscdManager.generateAndroidKeystoreKeyWithChallenge] - and, afterwards, plain [KeystoreManager.sign]/
@@ -3479,23 +3534,71 @@ class SirosWallet private constructor(
      */
     private fun ensureAndroidKeystorePluginRegistered(wscd: WscdManager) {
         if (!androidKeystorePluginRegistered) {
-            // The manager provisions the WIA instance key per-use user-authenticated
-            // (biometric/device-credential) and expects the host to run that ceremony
-            // inside the plugin's sign callback — registration without an authenticator
-            // hands the wallet a key that can never sign (every use fails "auth
-            // required", the WIA degrades to unattested, and the fallback-less proof
-            // sign fails the flow). Fail loud at registration, not at first sign.
-            val authenticator = config.androidKeystoreAuthenticator
-            if (authenticator == null) {
-                Timber.w(
-                    "Registering the android-keystore WSCD plugin without a user authenticator " +
-                        "(WalletConfig.androidKeystoreAuthenticator): its keys require per-use " +
-                        "user authentication and every sign on them will fail 'auth required'",
-                )
-            }
-            wscd.registerAndroidKeystorePlugin(authenticator = authenticator)
+            wscd.registerAndroidKeystorePlugin(authenticator = resolveWscdUserAuthenticator())
             androidKeystorePluginRegistered = true
         }
+    }
+
+    /**
+     * H2/H3 (docs/wscd-wia-settings-harmonization.md): the ceremony layer resolves
+     * here — the platform's own prompt by default, the host's custom one, or the
+     * explicit dead-key opt-out. The manager provisions the device key per-use
+     * user-authenticated BY DESIGN and expects the host to run that ceremony inside
+     * the plugin's sign callback; the null default of earlier releases handed the
+     * wallet a key that could never sign (the 2026-12-22 GDC regression's root), so
+     * the platform prompt is now the DEFAULT and "no ceremony" is a deliberate,
+     * warned choice.
+     */
+    private fun resolveWscdUserAuthenticator(): org.siros.sdk.keystore.UserAuthenticator? =
+        when (val ceremony = config.wscdUserAuthenticator) {
+            is org.siros.sdk.keystore.WscdUserAuthenticator.PlatformDefault ->
+                // The wallet's own best effort: the activity it was created with. A host
+                // whose activity recreates (rotation) should supply Custom with a
+                // live-activity source — the sample's rotation-safe wiring (#512).
+                org.siros.sdk.keystore.BiometricPromptAuthenticator(
+                    activity = { activity as androidx.fragment.app.FragmentActivity },
+                    title = org.siros.sdk.keystore.WscdUserAuthenticator.DEFAULT_PROMPT_TITLE,
+                )
+            is org.siros.sdk.keystore.WscdUserAuthenticator.Custom -> ceremony.authenticator
+            is org.siros.sdk.keystore.WscdUserAuthenticator.None -> {
+                Timber.w(
+                    "WalletConfig.wscdUserAuthenticator = NONE: the device key's plugin keys " +
+                        "require per-use user authentication and every sign on them will fail 'auth required'",
+                )
+                null
+            }
+        }
+
+    /**
+     * [ensureAndroidKeystorePluginRegistered], preferring the account's persisted plugin
+     * state: the android-keystore plugin's kid↔alias map lives only in process memory, so
+     * a fresh registration would make [ensureInstanceKeyId]'s "recorded but missing from the
+     * keystore" check regenerate a NEW instance key at every login — invalidating every
+     * stored grant (invalid_grant), DPoP binding and credential expiry bound to the old
+     * key (the 2026-12-23 cascade). The sealed state travels in the account's container,
+     * sealed with the same account-derived key [persistAndroidKeystorePluginState] used.
+     */
+    private suspend fun ensureAndroidKeystorePluginRegisteredWithState(wscd: WscdManager) {
+        if (androidKeystorePluginRegistered) return
+        val authenticator = resolveWscdUserAuthenticator()
+        val adapter = keystore as? WscdKeystoreAdapter
+        val persisted = adapter?.exportWscdCredentialsState()?.get(androidKeystorePluginId)
+        if (adapter != null && persisted != null) {
+            try {
+                wscd.registerAndroidKeystorePluginWithState(
+                    java.util.Base64.getDecoder().decode(persisted),
+                    adapter.getOrCreateWscdStateKey(),
+                    authenticator = authenticator,
+                )
+                androidKeystorePluginRegistered = true
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Restoring the android-keystore plugin state failed; registering fresh")
+            }
+        }
+        ensureAndroidKeystorePluginRegistered(wscd)
     }
 
     /**
@@ -3521,8 +3624,16 @@ class SirosWallet private constructor(
                     val serverExpiresAt = challengeResponse["expires_at"]?.jsonPrimitive?.longOrNull?.let { it * 1000 }
                     val challengeHash = InstanceKeyEvidence.challengeHash(c)
                     val keyId = if (wscd != null) {
-                        ensureAndroidKeystorePluginRegistered(wscd)
-                        wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash)
+                        ensureAndroidKeystorePluginRegisteredWithState(wscd)
+                        // The HOST's key policy (siros-wscd-manager #183: the manager never invents
+                        // one): the Keystore bakes exactly this into the key and its attestation
+                        // chain, and the backend's instance-key gate reads it back and decides.
+                        val generated = wscd.generateAndroidKeystoreKeyWithChallenge(challengeHash, config.wscdWiaKeyPolicy)
+                        // The plugin's state (kid↔alias) lives only in process memory: seal it
+                        // into the account's container or the next login regenerates a NEW identity
+                        // and every stored grant/DPoP binding breaks (the 2026-12-23 cascade).
+                        persistAndroidKeystorePluginState(wscd)
+                        generated
                     } else {
                         keystore.generateAttestedKey("ES256", challengeHash)
                     }
@@ -9973,8 +10084,28 @@ class SirosWallet private constructor(
             else -> requestedKey ?: keystore.publicKeyJwk(null, params.algorithm, false)?.keyId
                 ?: throw WalletException("This keystore cannot name its default proof key for an unnamed sign ask")
         }
-        val signature = keystore.signJwsSignature(keyId, params.toSignBytes, params.algorithm ?: "ES256")
-            ?: throw WalletException("This keystore cannot sign an engine proof's signing input")
+        val signature = try {
+            keystore.signJwsSignature(keyId, params.toSignBytes, params.algorithm ?: "ES256")
+                ?: throw WalletException("This keystore cannot sign an engine proof's signing input")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The proof/client-assertion sign is the ONE ask with no fallback:
+            // its failure IS the flow's failure, whatever the engine does next.
+            // The UI must never outlive it — the 2026-12-23 on-device hang had
+            // the spinner running forever because the engine never emitted a
+            // terminal event after the cancelled ask (filed on wallet-core).
+            // The reset ladder is idempotent: a later engine error event
+            // re-runs it harmlessly.
+            runCatching { resetIssuanceGuards() }
+            runCatching { returnToReadyState() }
+            eventListener?.onFlowError(
+                flowId = parentFlowId,
+                errorMessage = "The flow's proof could not be signed with $keyId: ${e.message}",
+                redirectUri = null,
+            )
+            throw WalletException("The flow's proof could not be signed with $keyId: ${e.message}", e)
+        }
         Timber.i("Proof signed for flow $parentFlowId (key=$keyId)")
         return signature
     }

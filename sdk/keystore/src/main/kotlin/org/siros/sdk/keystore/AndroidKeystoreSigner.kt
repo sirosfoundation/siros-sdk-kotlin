@@ -29,6 +29,12 @@ interface AndroidKeyStoreBackend {
      * and returns the [AndroidKeystoreSigner.SecurityLevel] it was confirmed at. [userAuthenticationMethods] (empty for none)
      * and [unlockedDeviceRequired] are enforced by the Keystore itself for every later use of the key.
      *
+     * [authenticationValiditySeconds] is the HOST's policy window (siros-wscd-manager #183 — never invented here):
+     * one successful `device_credential` authentication unlocks the key for this many seconds, instead of one
+     * ceremony per signature. `0` is per-use. A window > 0 is only valid with `device_credential`-only methods —
+     * the platform has no validity window for STRONG biometric keys, and the manager refuses the combination at its
+     * own boundary before this is reached.
+     *
      * Before Android 12 the Keystore cannot tell StrongBox apart from the TEE in its own reporting: a key generated with
      * [strongBox] `true` that does not throw is StrongBox (nothing else could have accepted that request), so implementations
      * report [AndroidKeystoreSigner.SecurityLevel.STRONGBOX] for it even pre-12, while a key queried later with no memory of
@@ -41,6 +47,7 @@ interface AndroidKeyStoreBackend {
         strongBox: Boolean,
         userAuthenticationMethods: Set<AndroidKeystoreSigner.AuthenticationMethod> = emptySet(),
         unlockedDeviceRequired: Boolean = true,
+        authenticationValiditySeconds: Int = 0,
     ): AndroidKeystoreSigner.SecurityLevel
 
     /** The certificate chain of [alias] as DER, leaf first (empty when the alias has none). */
@@ -53,6 +60,14 @@ interface AndroidKeyStoreBackend {
 
     /** The per-use authentication [alias] requires, or empty when it needs none. */
     fun userAuthenticationMethods(alias: String): Set<AndroidKeystoreSigner.AuthenticationMethod>
+
+    /**
+     * The seconds one successful device-credential authentication unlocks [alias] for (0 = per-use; the
+     * value the key was generated with — siros-wscd-manager #183's policy window). The sign path uses
+     * it to tell a WINDOWED key (try the signature first; prompt only when the Keystore refuses) from a
+     * per-use one (one ceremony per signature).
+     */
+    fun userAuthenticationValidity(alias: String): Int = 0
 
     /**
      * A [Signature] initialized (`initSign`) for signing with [alias]'s private key, not yet executed. For a key that requires
@@ -140,6 +155,15 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
     enum class AuthenticationMethod {
         /** A strong (class 3) biometric: an inherence factor. */
         BIOMETRIC,
+
+        /**
+         * A weak (class 2) biometric: the biometric class that CAN open a
+         * validity window — the platform's documented window-compatible set is
+         * weak biometrics and/or the device credential. A class 3 biometric
+         * (face, fingerprint) satisfies it, so a weak-biometric windowed key
+         * prompts with the face ONCE per flow — never the lockscreen PIN.
+         */
+        BIOMETRIC_WEAK,
 
         /** The device PIN, pattern or password: a knowledge factor. Per use from Android 11. */
         DEVICE_CREDENTIAL,
@@ -551,6 +575,9 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
         internal fun keystoreAuthTypes(methods: Set<AuthenticationMethod>): Int {
             var types = 0
             if (AuthenticationMethod.BIOMETRIC in methods) types = types or android.security.keystore.KeyProperties.AUTH_BIOMETRIC_STRONG
+            // BIOMETRIC_WEAK has no KeyProperties flag: the weak class is expressed by the
+            // KEY's own shape (the legacy timeout API accepts biometric-or-credential within
+            // the window), not by an auth-type bit — see SystemAndroidKeyStore.generate.
             if (AuthenticationMethod.DEVICE_CREDENTIAL in methods) types = types or android.security.keystore.KeyProperties.AUTH_DEVICE_CREDENTIAL
             return types
         }
@@ -578,6 +605,7 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
 
         internal fun userAuthenticationName(method: AuthenticationMethod): String = when (method) {
             AuthenticationMethod.BIOMETRIC -> "biometric"
+            AuthenticationMethod.BIOMETRIC_WEAK -> "biometric_weak"
             AuthenticationMethod.DEVICE_CREDENTIAL -> "device_credential"
         }
 
@@ -586,7 +614,8 @@ class AndroidKeystoreSigner @JvmOverloads constructor(
             AuthenticationFactor(AuthenticationCategory.POSSESSION, POSSESSION_METHOD),
             when (method) {
                 // Android does not say which biometric (fingerprint, face) or credential (PIN, pattern, password).
-                AuthenticationMethod.BIOMETRIC -> AuthenticationFactor(AuthenticationCategory.INHERENCE, "other")
+                AuthenticationMethod.BIOMETRIC, AuthenticationMethod.BIOMETRIC_WEAK ->
+                    AuthenticationFactor(AuthenticationCategory.INHERENCE, "other")
                 AuthenticationMethod.DEVICE_CREDENTIAL -> AuthenticationFactor(AuthenticationCategory.KNOWLEDGE, "other")
             },
         )

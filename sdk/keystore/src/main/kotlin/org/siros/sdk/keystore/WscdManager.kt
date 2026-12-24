@@ -60,17 +60,16 @@ interface WscdManager : SignerLifecycleManager {
      * Register the Android Keystore plugin: EC P-256 keys backed by this
      * device's own TEE or StrongBox, generated with Android Key Attestation.
      * [backend] defaults to the real [SystemAndroidKeyStore]; [authenticator]
-     * is asked for per-use authentication on a key that requires it (none do
-     * today - see [AndroidKeystoreWscdCallbackBridge]'s doc comment).
+     * is asked for the ceremony on a key whose policy requires one (the
+     * host's [WscdKeyPolicy] names what that is — see
+     * [generateAndroidKeystoreKeyWithChallenge]).
      *
-     * One registered instance serves BOTH Wallet Instance Attestation's
-     * fixed hardware root (always reached via
-     * [generateAndroidKeystoreKeyWithChallenge], never [generateKeyForLevel])
-     * and Key Attestation's pluggable path (via [generateKeyForLevel], when
-     * `"android-keystore"` is one of its candidates) - mirrors how a single
-     * registered `fido2` plugin already serves both a specific credential's
-     * KA and (if ever used that way) other purposes. Register this at most
-     * once per process, like every other plugin.
+     * The plugin's keys are made only through host-policy-carrying entries —
+     * WIA's [generateAndroidKeystoreKeyWithChallenge]. The generic
+     * [generateKeyForLevel] candidate path has no policy source and this
+     * plugin refuses it (siros-wscd-manager #183: policy is host-supplied or
+     * nothing). Register this at most once per process, like every other
+     * plugin.
      */
     fun registerAndroidKeystorePlugin(
         backend: AndroidKeyStoreBackend = SystemAndroidKeyStore(),
@@ -111,9 +110,9 @@ interface WscdManager : SignerLifecycleManager {
 
     /**
      * Generate a key with the Android Keystore plugin under a
-     * CALLER-SUPPLIED Android Key Attestation challenge, instead of the
-     * random one [generateKeyForLevel]/the plain `Signer.generateKey` path
-     * would use.
+     * CALLER-SUPPLIED Android Key Attestation challenge and the HOST's key
+     * policy, instead of the random challenge + manager-invented policy the
+     * level path would use for other plugins.
      *
      * **This is what Wallet Instance Attestation's instance-key
      * provisioning must use** - per the wallet module's
@@ -122,12 +121,16 @@ interface WscdManager : SignerLifecycleManager {
      * server-issued `C`; compute that and pass it as
      * [attestationChallenge]. A random challenge cannot satisfy that fixed
      * formula, making the resulting attestation unverifiable against the
-     * backend's own check.
+     * backend's own check. The POLICY is equally the host's
+     * (siros-wscd-manager #183: never invented in the manager): the Keystore
+     * bakes exactly [policy] into the key, the attestation chain discloses
+     * it, and the backend's instance-key gate decides — the trust decision
+     * stays the backend's, which is the point.
      *
      * @return the new key's id (a JWK thumbprint, like every other
      *   WSCD-generated key).
      */
-    suspend fun generateAndroidKeystoreKeyWithChallenge(attestationChallenge: ByteArray): String
+    suspend fun generateAndroidKeystoreKeyWithChallenge(attestationChallenge: ByteArray, policy: WscdKeyPolicy): String
 
     /**
      * Generate a key that actually meets [requiredLevel], trying each of

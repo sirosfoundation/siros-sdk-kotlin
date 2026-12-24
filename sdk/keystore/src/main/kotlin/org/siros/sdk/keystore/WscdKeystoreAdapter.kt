@@ -253,8 +253,8 @@ class WscdKeystoreAdapter private constructor(
     override fun exportAndroidKeystoreState(stateKey: ByteArray): ByteArray =
         requireWscdManager().exportAndroidKeystoreState(stateKey)
 
-    override suspend fun generateAndroidKeystoreKeyWithChallenge(attestationChallenge: ByteArray): String =
-        requireWscdManager().generateAndroidKeystoreKeyWithChallenge(attestationChallenge)
+    override suspend fun generateAndroidKeystoreKeyWithChallenge(attestationChallenge: ByteArray, policy: WscdKeyPolicy): String =
+        requireWscdManager().generateAndroidKeystoreKeyWithChallenge(attestationChallenge, policy)
 
     override suspend fun generateKeyForLevel(
         requiredLevel: WscdCertificationLevel,

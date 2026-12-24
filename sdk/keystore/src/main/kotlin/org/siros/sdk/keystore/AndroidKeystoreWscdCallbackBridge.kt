@@ -1,6 +1,9 @@
 // Copyright 2026 SIROS Foundation. BSD 2-Clause License.
 package org.siros.sdk.keystore
 
+import android.security.keystore.UserNotAuthenticatedException
+import java.security.Signature
+
 import kotlinx.coroutines.runBlocking
 import org.siros.sdk.credentials.interop.jwkThumbprint
 import timber.log.Timber
@@ -49,6 +52,7 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         attestationChallenge: ByteArray?,
         strongBox: Boolean,
         userAuthenticationMethods: List<String>,
+        authenticationValiditySeconds: UInt,
         unlockedDeviceRequired: Boolean,
     ): FfiAndroidKeystoreSecurityLevel {
         // An unrecognized name is rejected, not dropped: silently generating
@@ -69,7 +73,7 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         }.toSet()
         return wrapPlatformExceptions("generate $alias") {
             try {
-                backend.generate(alias, curve.jwsAlgorithm, attestationChallenge, strongBox, methods, unlockedDeviceRequired).toFfi()
+                backend.generate(alias, curve.jwsAlgorithm, attestationChallenge, strongBox, methods, unlockedDeviceRequired, authenticationValiditySeconds.toInt()).toFfi()
             } catch (e: AndroidKeyStoreBackend.StrongBoxUnavailable) {
                 throw FfiWscdException.StrongBoxUnavailable("StrongBox is unavailable on this device")
             }
@@ -113,6 +117,14 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
      * whole per-use-authentication dance happens here, host-side, in one
      * call - see this class's own doc comment and
      * [AndroidKeystoreCallback]'s Rust-side one for why.
+     *
+     * A WINDOWED key (siros-wscd-manager #183's policy, [validity] > 0) is
+     * tried FIRST: the Keystore accepts the signature whenever a
+     * device-credential authentication happened within the window, so most
+     * signs need no ceremony at all; only the Keystore's own refusal
+     * (the window closed) prompts, without a CryptoObject — binding per-use
+     * semantics to a windowed key is exactly the eight-prompts-per-issuance
+     * bug the policy exists to fix.
      */
     override fun sign(alias: String, algorithm: FfiAlgorithm, data: ByteArray): ByteArray {
         // The digest follows the key's curve; a key on another curve than the
@@ -123,25 +135,84 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
             throw FfiWscdException.Plugin("Android Keystore key $alias is ${curve.jwkCrv}, not a $algorithm key")
         }
         val methods = wrapPlatformExceptions("userAuthenticationMethods $alias") { backend.userAuthenticationMethods(alias) }
-        val signature = wrapPlatformExceptions("could not start a signature with $alias") { backend.newSignature(alias) }
+        val validity = wrapPlatformExceptions("userAuthenticationValidity $alias") { backend.userAuthenticationValidity(alias) }
+        if (methods.isNotEmpty() && validity > 0) {
+            // A WINDOWED key (siros-wscd-manager #183's policy): the Keystore
+            // accepts the signature whenever a device-credential authentication
+            // happened within the window, so most signs need no ceremony at all.
+            // Only the Keystore's own refusal prompts — WITHOUT a CryptoObject:
+            // the platform has no crypto-bound device-credential prompt, and
+            // binding per-use semantics to a windowed key is exactly the
+            // eight-prompts-per-issuance bug the policy exists to fix.
+            //
+            // The WHOLE first attempt — initSign included — sits in the try:
+            // the Keystore refuses a windowed key's use at initSign time, so a
+            // try that started after newSignature() would never reach its own
+            // catch (#510). The retry uses a FRESH Signature: the first one may
+            // be half-consumed (its update() already ran), and reusing it would
+            // sign data || data.
+            val der = try {
+                val first = backend.newSignature(alias)
+                first.update(data)
+                first.sign()
+            } catch (e: UserNotAuthenticatedException) {
+                // The window's own semantics are biometric-OR-credential: the prompt
+                // offers the FACE (the weak class — a Class 3 unlock satisfies it),
+                // with the credential as the fallback. The readback's method set may
+                // not carry the weak class (KeyProperties has no weak bit), so the
+                // windowed prompt always names it.
+                prompt(alias, methods + AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK, null, validity)
+                val second = backend.newSignature(alias)
+                second.update(data)
+                second.sign()
+            }
+            return EcdsaSignatures.derToRawLowS(der, curve)
+        }
         if (methods.isNotEmpty()) {
-            val auth = authenticator
-                ?: throw FfiWscdException.AuthRequired("key $alias requires user authentication and no authenticator was configured")
-            val used = try {
-                runBlocking { auth.authenticate(UserAuthenticationRequest(alias, methods, signature)) }
-            } catch (e: Exception) {
-                Timber.w(e, "User authentication failed for Android Keystore key $alias")
-                throw FfiWscdException.AuthCancelled("user authentication failed or was cancelled: ${e.message}")
+            // Per-use: the ceremony binds to THIS Signature as a CryptoObject —
+            // the Keystore then lets exactly this ONE object sign. The sign below
+            // MUST use this very object: a fresh one was never authenticated,
+            // and using it means every instance-key sign fails AFTER its prompt
+            // — the morning build's total issuance break, found on-device
+            // 2026-12-23.
+            val bound = backend.newSignature(alias)
+            prompt(alias, methods, bound, validity)
+            val der = wrapPlatformExceptions("Android Keystore could not sign with $alias") {
+                bound.update(data)
+                bound.sign()
             }
-            if (used !in methods) {
-                throw FfiWscdException.AuthCancelled("authenticated with $used, which key $alias does not allow")
-            }
+            return EcdsaSignatures.derToRawLowS(der, curve)
         }
         val der = wrapPlatformExceptions("Android Keystore could not sign with $alias") {
+            val signature = backend.newSignature(alias)
             signature.update(data)
             signature.sign()
         }
         return EcdsaSignatures.derToRawLowS(der, curve)
+    }
+
+    /**
+     * The ceremony itself: [UserAuthenticator.authenticate] with the key's own policy shape.
+     * [signature] is null for a windowed key (no CryptoObject exists for the device-credential
+     * prompt); the per-use path passes the exact Signature the Keystore must unlock.
+     */
+    private fun prompt(
+        alias: String,
+        methods: Set<AndroidKeystoreSigner.AuthenticationMethod>,
+        signature: Signature?,
+        validity: Int,
+    ) {
+        val auth = authenticator
+            ?: throw FfiWscdException.AuthRequired("key $alias requires user authentication and no authenticator was configured")
+        val used = try {
+            runBlocking { auth.authenticate(UserAuthenticationRequest(alias, methods, signature, validity)) }
+        } catch (e: Exception) {
+            Timber.w(e, "User authentication failed for Android Keystore key $alias")
+            throw FfiWscdException.AuthCancelled("user authentication failed or was cancelled: ${e.message}")
+        }
+        if (used !in methods) {
+            throw FfiWscdException.AuthCancelled("authenticated with $used, which key $alias does not allow")
+        }
     }
 
     override fun aliases(): List<String> = wrapPlatformExceptions("aliases") { backend.aliases() }
@@ -177,10 +248,8 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
         AndroidKeystoreSigner.SecurityLevel.UNKNOWN -> FfiAndroidKeystoreSecurityLevel.UNKNOWN
     }
 
-    private fun AndroidKeystoreSigner.AuthenticationMethod.toWireName(): String = when (this) {
-        AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC -> "biometric"
-        AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL -> "device_credential"
-    }
+    private fun AndroidKeystoreSigner.AuthenticationMethod.toWireName(): String =
+        WscdKeyPolicy.wireNames.getValue(this)
 
     /**
      * The reverse of [toWireName] - `null` for an unrecognized string, which
@@ -188,11 +257,8 @@ class AndroidKeystoreWscdCallbackBridge @JvmOverloads constructor(
      * silently dropping the method (see [generate]'s doc comment on why
      * dropping is unsafe).
      */
-    private fun String.toAuthenticationMethodOrNull(): AndroidKeystoreSigner.AuthenticationMethod? = when (this) {
-        "biometric" -> AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC
-        "device_credential" -> AndroidKeystoreSigner.AuthenticationMethod.DEVICE_CREDENTIAL
-        else -> null
-    }
+    private fun String.toAuthenticationMethodOrNull(): AndroidKeystoreSigner.AuthenticationMethod? =
+        WscdKeyPolicy.wireNames.entries.firstOrNull { it.value == this }?.key
 
     /**
      * The curve of an algorithm the Android Keystore plugin asks for: ES256 or ES384. Anything else is refused - the OKP variants

@@ -180,9 +180,14 @@ class UniFFISigner internal constructor(
         }
     }
 
-    override suspend fun generateAndroidKeystoreKeyWithChallenge(attestationChallenge: ByteArray): String {
+    override suspend fun generateAndroidKeystoreKeyWithChallenge(attestationChallenge: ByteArray, policy: WscdKeyPolicy): String {
         val result = generateManagedNative({ it.kid }) {
-            ffi.generateAndroidKeystoreKeyWithChallenge(attestationChallenge, FfiAlgorithm.ES256, noOpProgress())
+            ffi.generateAndroidKeystoreKeyWithChallenge(
+                attestationChallenge,
+                FfiAlgorithm.ES256,
+                policy.toFfi(),
+                noOpProgress(),
+            )
         }
         publicKeyCache[result.kid] = result.publicKeyJwk.toByteArray(Charsets.UTF_8)
         return result.kid

@@ -16,6 +16,8 @@ import org.siros.sdk.keystore.KeystoreManager
 import org.siros.sdk.keystore.NativeAttestationProvider
 import org.siros.sdk.keystore.UserAuthenticator
 import org.siros.sdk.keystore.WscdAssuranceScheme
+import org.siros.sdk.keystore.WscdUserAuthenticator
+import org.siros.sdk.keystore.WscdKeyPolicy
 
 /**
  * Configuration for [SirosWallet].
@@ -143,22 +145,34 @@ data class WalletConfig(
     val urlRewriter: ((String) -> String)? = null,
     val requireUserAuth: Boolean = true,
     /**
-     * The user authenticator the wallet registers with the `android-keystore`
-     * WSCD plugin ([WscdManager.registerAndroidKeystorePlugin]) when that
-     * plugin's challenge-bound WIA instance-key path runs. The manager
-     * provisions the WIA instance key per-use user-authenticated by design
-     * (siros-wscd-manager bakes biometric/device-credential into its
-     * generation and expects the host to run the ceremony inside the plugin's
-     * sign callback) — without an authenticator here the key can never sign:
-     * every use fails `auth required`, the WIA silently degrades to
-     * unattested and the one ask with no fallback (the OID4VCI proof sign)
-     * fails the flow. siros-wscd-manager stays the sole key interface; this
-     * only supplies the ceremony callback its plugin contract demands.
-     * [org.siros.sdk.keystore.BiometricPromptAuthenticator] is the ready-made
-     * implementation. Null keeps today's degraded behavior and logs a warning
-     * at registration.
+     * The ceremony callback for the device key's plugin - the "unlock to sign"
+     * prompt. The WSCD plugin provisions the device key per-use
+     * user-authenticated BY DESIGN (its key policy names what unlocks each
+     * use - see [wscdWiaKeyPolicy]), so the ceremony is part of the plugin's
+     * contract: a keystore registered without it yields a key that can never
+     * sign - every use fails "auth required" and the one fallback-less
+     * signature (the issuance proof) fails the whole flow. The wallet
+     * therefore DEFAULTS to the platform's own authenticator
+     * ([org.siros.sdk.keystore.BiometricPromptAuthenticator] over the wallet's
+     * activity); pass an explicit one to customize the prompt, or
+     * [WscdUserAuthenticator.NONE] to opt out deliberately (a dead device key
+     * - the null default of earlier releases, kept only as the explicit
+     * "never" choice).
      */
-    val androidKeystoreAuthenticator: UserAuthenticator? = null,
+    val wscdUserAuthenticator: WscdUserAuthenticator = WscdUserAuthenticator.platformDefault(),
+    /**
+     * The device key's own policy (siros-wscd-manager #183: the manager never
+     * invents one - the host states it, the Keystore bakes exactly it into the
+     * key and its attestation chain, and the issuer's gate reads it back and
+     * decides). A SETTINGS surface per the tree-root AGENTS.md rule: the SDK
+     * exposes it here, the sample apps expose every knob in their settings UI.
+     * The default is the strict per-use shape - the highest assurance an
+     * attested hardware key offers;
+     * [org.siros.sdk.keystore.WscdKeyPolicy.biometricWindow] is the
+     * one-unlock-per-flow shape ("confirm once per flow" - the weaker-but-
+     * honest policy the issuer may refuse).
+     */
+    val wscdWiaKeyPolicy: WscdKeyPolicy = WscdKeyPolicy.strictPerUse(),
     val keystore: KeystoreManager? = null,
     val nativeAttestationProvider: NativeAttestationProvider? = null,
     /** Engine WebSocket URL. Defaults to backendUrl with port replaced by 8082. */

@@ -25,6 +25,7 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
         strongBox: Boolean,
         userAuthenticationMethods: Set<AndroidKeystoreSigner.AuthenticationMethod>,
         unlockedDeviceRequired: Boolean,
+        authenticationValiditySeconds: Int,
     ): AndroidKeystoreSigner.SecurityLevel {
         val curve = EcCurve.fromJwsAlgorithm(algorithm)
         val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
@@ -39,9 +40,31 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
         }
         if (userAuthenticationMethods.isNotEmpty()) {
             builder.setUserAuthenticationRequired(true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // Timeout 0: one authentication per use, bound to that use's CryptoObject.
-                builder.setUserAuthenticationParameters(0, AndroidKeystoreSigner.keystoreAuthTypes(userAuthenticationMethods))
+            if (AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC_WEAK in userAuthenticationMethods &&
+                authenticationValiditySeconds > 0
+            ) {
+                // The BIOMETRIC WINDOW (siros-wscd-manager #186): the legacy
+                // timeout API is the platform's shape for a key that accepts
+                // a BIOMETRIC OR the device credential within the window —
+                // the parameterized setUserAuthenticationParameters has only
+                // STRONG and DEVICE_CREDENTIAL flags (no weak bit exists in
+                // KeyProperties), and the credential-only form would force
+                // the lockscreen PIN pad this product never surfaces. The
+                // prompt offers the face; a Class 3 unlock satisfies it.
+                @Suppress("DEPRECATION")
+                builder.setUserAuthenticationValidityDurationSeconds(authenticationValiditySeconds)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // The host's policy window verbatim (0: one authentication per use, bound to that use's
+                // CryptoObject; >0: one device-credential authentication unlocks the key for that many
+                // seconds — siros-wscd-manager #183's policy, never invented here).
+                builder.setUserAuthenticationParameters(
+                    authenticationValiditySeconds,
+                    AndroidKeystoreSigner.keystoreAuthTypes(userAuthenticationMethods),
+                )
+            } else if (authenticationValiditySeconds > 0) {
+                // The pre-R spelling of the same windowed form (device credential implicit).
+                @Suppress("DEPRECATION")
+                builder.setUserAuthenticationValidityDurationSeconds(authenticationValiditySeconds)
             } else {
                 // Before Android 11, -1 means: a biometric for every use.
                 @Suppress("DEPRECATION")
@@ -73,6 +96,13 @@ class SystemAndroidKeyStore : AndroidKeyStoreBackend {
         } else {
             setOf(AndroidKeystoreSigner.AuthenticationMethod.BIOMETRIC)
         }
+    }
+
+    override fun userAuthenticationValidity(alias: String): Int {
+        val info = keyInfo(alias) ?: return 0
+        if (!info.isUserAuthenticationRequired) return 0
+        // The getter's own convention: 0 is "authentication required for every use", >0 the window.
+        return info.userAuthenticationValidityDurationSeconds
     }
 
     override fun newSignature(alias: String): Signature {
