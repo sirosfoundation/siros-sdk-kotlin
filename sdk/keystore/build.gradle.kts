@@ -78,7 +78,16 @@ dependencies {
     // key (0.18.0) reported its biometric as STRONG live (KeyProperties has
     // no weak bit) and from_state refused the sealed state, churning the
     // instance key at every login.
-    implementation("org.siros:siros-wscd-manager:0.18.1")
+    // 0.19.0 (2026-12-25): the apple-se policy (issue #185, #183's twin)
+    // — the apple-se generation is policy-carrying and required, the
+    // generic policy-less path refuses for that plugin, and the new
+    // generateSecureEnclaveKey(policy) entry is WIA's iOS instance-key
+    // path. The Android-facing surface is UNCHANGED (FfiKeyPolicy's
+    // docs gain the apple-se vocabulary; the android checksums are
+    // identical), so this is the release-alignment pin: one release line
+    // with the Swift twin (#390). The vendored bindings regenerate from
+    // the release's bindings.zip (byte-verified).
+    implementation("org.siros:siros-wscd-manager:0.19.0")
     // JNA is required by UniFFI-generated Kotlin bindings.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Circuits fetched from go-zk-circuits (see ZkCircuitClient, sdk/credentials)

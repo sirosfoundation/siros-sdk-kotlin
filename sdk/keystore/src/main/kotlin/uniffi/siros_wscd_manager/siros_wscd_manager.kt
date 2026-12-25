@@ -693,7 +693,7 @@ internal interface UniffiCallbackInterfaceFfiProgressCallbackMethod0 : com.sun.j
     fun callback(`uniffiHandle`: Long,`progress`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`requireUserPresence`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -921,6 +921,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_generate_key_with_plugin(
     ): Int
+    external fun uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_generate_secure_enclave_key(
+    ): Int
     external fun uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_import_softkey_container(
     ): Int
     external fun uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_lifecycle_status(
@@ -1058,6 +1060,8 @@ internal object UniffiLib {
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_generate_key_for_level(`ptr`: Long,`requiredLevel`: RustBuffer.ByValue,`candidatePluginIds`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`auth`: Long,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_generate_key_with_plugin(`ptr`: Long,`pluginId`: RustBuffer.ByValue,`algorithm`: RustBuffer.ByValue,`auth`: Long,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_generate_secure_enclave_key(`ptr`: Long,`policy`: RustBuffer.ByValue,`progress`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_import_softkey_container(`ptr`: Long,`container`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1286,6 +1290,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_generate_key_with_plugin() and 0xFFFF) != 23888) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_generate_secure_enclave_key() and 0xFFFF) != 42358) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiwscdmanager_import_softkey_container() and 0xFFFF) != 44885) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1385,7 +1392,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffiprogresscallback_on_progress() and 0xFFFF) != 5963) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_generate_key() and 0xFFFF) != 16748) {
+    if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_generate_key() and 0xFFFF) != 3425) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_siros_wscd_manager_checksum_method_ffisecureenclavecallback_public_key() and 0xFFFF) != 22675) {
@@ -1981,6 +1988,30 @@ public interface FfiWscdManagerInterface {
      * configuration or plugin registration order.
      */
     fun `generateKeyWithPlugin`(`pluginId`: kotlin.String, `algorithm`: FfiAlgorithm, `auth`: FfiAuthCallback, `progress`: FfiProgressCallback): FfiGeneratedKey
+    
+    /**
+     * Generate a Secure Enclave signing key under the HOST's key policy
+     * (issue #185, the apple-se twin of #183's
+     * [`generate_android_keystore_key_with_challenge`]).
+     *
+     * **WIA's instance-key path on iOS uses this entry.** The POLICY is
+     * the host's, required and never invented: on this platform it
+     * resolves to the key's `SecAccessControl` user-presence bit —
+     * `user_presence` prompts on every use, its absence trades prompts
+     * for a weaker attestation, and the backend's instance-key gate
+     * reads whichever the host chose and decides. The platform's other
+     * constraints are refused at the boundary, never silently dropped:
+     * the Secure Enclave has no validity-window key shape and no
+     * unlocked-device rule, and its only per-use method vocabulary is
+     * `user_presence`. The generic `generate_key`/`generate_key_with_plugin`
+     * paths have no policy source and are refused for this plugin.
+     *
+     * Unlike the android twin there is no attestation challenge: the
+     * Secure Enclave carries no per-key attestation, and WIA's iOS
+     * evidence is the App Attest assertion the plugin produces over its
+     * own challenge at reading time.
+     */
+    fun `generateSecureEnclaveKey`(`policy`: FfiKeyPolicy, `progress`: FfiProgressCallback): FfiGeneratedKey
     
     /**
      * Import a softkey container (JSON bytes), replacing the current softkey state.
@@ -2599,6 +2630,44 @@ open class FfiWscdManager: Disposable, AutoCloseable, FfiWscdManagerInterface
         FfiConverterString.lower(`pluginId`),
         FfiConverterTypeFfiAlgorithm.lower(`algorithm`),
         FfiConverterTypeFfiAuthCallback.lower(`auth`),
+        FfiConverterTypeFfiProgressCallback.lower(`progress`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Generate a Secure Enclave signing key under the HOST's key policy
+     * (issue #185, the apple-se twin of #183's
+     * [`generate_android_keystore_key_with_challenge`]).
+     *
+     * **WIA's instance-key path on iOS uses this entry.** The POLICY is
+     * the host's, required and never invented: on this platform it
+     * resolves to the key's `SecAccessControl` user-presence bit —
+     * `user_presence` prompts on every use, its absence trades prompts
+     * for a weaker attestation, and the backend's instance-key gate
+     * reads whichever the host chose and decides. The platform's other
+     * constraints are refused at the boundary, never silently dropped:
+     * the Secure Enclave has no validity-window key shape and no
+     * unlocked-device rule, and its only per-use method vocabulary is
+     * `user_presence`. The generic `generate_key`/`generate_key_with_plugin`
+     * paths have no policy source and are refused for this plugin.
+     *
+     * Unlike the android twin there is no attestation challenge: the
+     * Secure Enclave carries no per-key attestation, and WIA's iOS
+     * evidence is the App Attest assertion the plugin produces over its
+     * own challenge at reading time.
+     */
+    @Throws(FfiWscdException::class)override fun `generateSecureEnclaveKey`(`policy`: FfiKeyPolicy, `progress`: FfiProgressCallback): FfiGeneratedKey {
+            return FfiConverterTypeFfiGeneratedKey.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiWscdException) { _status ->
+    UniffiLib.uniffi_siros_wscd_manager_fn_method_ffiwscdmanager_generate_secure_enclave_key(
+        it,
+        
+        FfiConverterTypeFfiKeyPolicy.lower(`policy`),
         FfiConverterTypeFfiProgressCallback.lower(`progress`),_status)
 }
     }
@@ -3616,33 +3685,38 @@ public object FfiConverterTypeFfiKeyInfo: FfiConverterRustBuffer<FfiKeyInfo> {
 
 
 /**
- * The key policy a HOST supplies for an android-keystore key generation
- * (issue #183): siros-wscd-manager NEVER invents one — every member is the
- * host's decision, the Keystore bakes exactly these into the key and its
- * attestation chain, and go-wallet-backend's instance-key gate reads them
- * back (the trust decision stays the backend's). The SDKs expose this as
+ * The key policy a HOST supplies for a hardware-key generation (issue
+ * #183, its apple-se twin #185): siros-wscd-manager NEVER invents one —
+ * every member is the host's decision, the plugin bakes exactly these
+ * into the key (the Keystore into the key and its attestation chain;
+ * the Secure Enclave into the key's `SecAccessControl` user-presence
+ * bit), and go-wallet-backend's instance-key gate reads them back (the
+ * trust decision stays the backend's). The SDKs expose this as
  * settings; the sample apps expose it in their settings UI. Generation
  * entries take it as a REQUIRED parameter — there is no default.
  */
 data class FfiKeyPolicy (
     /**
      * Per-use user authentication methods: `"biometric"` (STRONG biometric
-     * on Android) and/or `"device_credential"`. Empty = no per-use user
-     * authentication.
+     * on Android), `"biometric_weak"` (the window-compatible class) and/or
+     * `"device_credential"` on android-keystore; `"user_presence"` on
+     * apple-se (the Secure Enclave's only per-use method). Empty = no
+     * per-use user authentication.
      */
     var `userAuthenticationMethods`: List<kotlin.String>
     , 
     /**
      * Seconds one successful `"device_credential"` authentication unlocks
-     * the key (0 = per-use authentication). A window > 0 is only valid with
-     * `"device_credential"`-only methods: the platform has no validity
-     * window for STRONG biometric keys — the crate refuses the combination
-     * at the boundary, never a silent downgrade.
+     * the key (0 = per-use authentication). A window > 0 is only valid
+     * with `"device_credential"`-compatible methods, and only on
+     * android-keystore — the Secure Enclave has no validity-window key
+     * shape.
      */
     var `authenticationValiditySeconds`: kotlin.UInt
     , 
     /**
-     * Whether the device must be unlocked at signing time.
+     * Whether the device must be unlocked at signing time
+     * (android-keystore; the Secure Enclave has no unlocked-device rule).
      */
     var `unlockedDeviceRequired`: kotlin.Boolean
     
@@ -6273,7 +6347,13 @@ public object FfiConverterTypeFfiProgressCallback: FfiConverterCallbackInterface
  */
 public interface FfiSecureEnclaveCallback {
     
-    fun `generateKey`(`keyTag`: kotlin.String): FfiSecureEnclavePublicKey
+    /**
+     * `require_user_presence` is the HOST's key policy (issue #185),
+     * validated by the generation entry: the implementation bakes it
+     * into the key's `SecAccessControl` at creation — CryptoKit has no
+     * post-creation policy.
+     */
+    fun `generateKey`(`keyTag`: kotlin.String, `requireUserPresence`: kotlin.Boolean): FfiSecureEnclavePublicKey
     
     fun `publicKey`(`keyTag`: kotlin.String): FfiSecureEnclavePublicKey
     
@@ -6296,11 +6376,12 @@ public interface FfiSecureEnclaveCallback {
 // Put the implementation in an object so we don't pollute the top-level namespace
 internal object uniffiCallbackInterfaceFfiSecureEnclaveCallback {
     internal object `generateKey`: UniffiCallbackInterfaceFfiSecureEnclaveCallbackMethod0 {
-        override fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+        override fun callback(`uniffiHandle`: Long,`keyTag`: RustBuffer.ByValue,`requireUserPresence`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeFfiSecureEnclaveCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`generateKey`(
                     FfiConverterString.lift(`keyTag`),
+                    FfiConverterBoolean.lift(`requireUserPresence`),
                 )
             }
             val writeReturn = { value: FfiSecureEnclavePublicKey -> uniffiOutReturn.setValue(FfiConverterTypeFfiSecureEnclavePublicKey.lower(value)) }
