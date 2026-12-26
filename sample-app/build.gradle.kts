@@ -13,7 +13,10 @@ android {
         applicationId = "org.siros.sdk.sample"
         minSdk = 28
         targetSdk = 36
-        versionCode = 51
+        // Bumped in EVERY release PR together with versionName — the Play
+        // Store's internal track refuses a reused code (v0.32.2 and
+        // v0.32.3's uploads both failed on 51, uploaded once by v0.32.1).
+        versionCode = 52
         versionName = "0.32.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
