@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **siros-wscd-manager v0.18.1 → v0.19.0** (#523, the release-alignment pin): the apple-se policy — the apple-se twin of #183, siros-wscd-manager #185. The Android-facing FFI surface is unchanged (every android checksum identical; the delta in the regenerated vendored bindings is exactly the apple-se additions — `generateSecureEnclaveKey(policy)`, the SE callback's `requireUserPresence`); the pin keeps one release line with the Swift SDK (siros-sdk-swift #390, released as its v0.26.5). The vendored bindings regenerate from the release's `bindings.zip` (byte-verified); `apiCheck` records the SE callback's signature.
+
 ### Added (SDK)
 
 - **The WIA instance key's policy is the HOST's, as settings (siros-wscd-manager #183, v0.17.0–v0.18.1).** siros-wscd-manager no longer invents or hard-codes a key policy: `WscdManager.generateAndroidKeystoreKeyWithChallenge` takes a required `WscdKeyPolicy` — the per-use user-authentication methods (`biometric`/`biometric_weak`/`device_credential`), the `authenticationValiditySeconds` window, and the unlocked-device rule — and the wallet passes `WalletConfig.wscdWiaKeyPolicy` through verbatim. The Keystore bakes exactly it into the key and its attestation chain; the backend's instance-key gate reads it back and decides. The default is the strict per-use shape (`WscdKeyPolicy.strictPerUse()`); `WscdKeyPolicy.biometricWindow(seconds)` is the one-face-prompt-per-flow shape. The generic `generateKeyForLevel` path no longer generates android-keystore keys (the plugin refuses policy-less generation).
