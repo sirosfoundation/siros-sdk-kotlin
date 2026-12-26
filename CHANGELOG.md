@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.3] - 2026-12-26
+
 ### Security
 
 - **siros-wscd-manager v0.18.1 → v0.19.0** (#523, the release-alignment pin): the apple-se policy — the apple-se twin of #183, siros-wscd-manager #185. The Android-facing FFI surface is unchanged (every android checksum identical; the delta in the regenerated vendored bindings is exactly the apple-se additions — `generateSecureEnclaveKey(policy)`, the SE callback's `requireUserPresence`); the pin keeps one release line with the Swift SDK (siros-sdk-swift #390, released as its v0.26.5). The vendored bindings regenerate from the release's `bindings.zip` (byte-verified); `apiCheck` records the SE callback's signature.
 
 - **wallet-core v0.19.1 → v0.20.0** — ONE shared wallet core across native, browser and headless presentations (wallet-core #406, replacing #366): one Rust implementation of credential registration, matching, consent and presentation for browser, native, headless and CLI wallets, with the wallet rechecking the exact copies and disclosures the user approved before signing. The FFI is **additive** to v0.19.1's — `createEngine` gains an OPTIONAL `issuance: IssuanceHost?` (defaulting to null, so existing callers compile and behave unchanged), `FetchPurpose` gains `AS_JWKS`, and the new surface (the `Wallet`/`WalletMatcher` objects, the `IssuanceHost`/`PresentationHost`/`ProofHost`/`CircuitDownload` ports, the `Review*` consent vocabulary, `register_credential(s)`/`verify_issued`/the proof-job functions, ~90 new types) is untouched by this SDK's hand-written code — zero functions, records or types removed (verified against the v0.19.1 bindings). The vendored `uniffi.engine_adapter_sdk` bindings regenerate from the release's `bindings.zip` (byte-verified); `apiCheck` records the new surface. The new surface's adoption (the shared-core presentation path behind this SDK's wrappers) is the presentation work's next wave, deliberately not this pin.
+
+## [0.32.2] - 2026-12-24
 
 ### Added (SDK)
 
